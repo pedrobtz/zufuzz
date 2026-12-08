@@ -17,7 +17,7 @@
 # exactly that reason.
 
 on:
-  # No `push:` and no `schedule:` (CLAUDE.md, Continuous integration).
+  # No `push:`: a pull request already checks its merge with main.
   # `labeled`/`unlabeled` so that a CI label reruns it.
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]

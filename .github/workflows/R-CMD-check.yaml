@@ -1,7 +1,10 @@
 on:
-  # No `push:`: a pull request already checks its merge with main. No
-  # `schedule:` either, since the repository is private (CLAUDE.md,
-  # Continuous integration); run main on demand with workflow_dispatch.
+  # No `push:`: a pull request already checks its merge with main. Main is
+  # checked by the weekly schedule (zufuzz's slot, Saturday 13:00 UTC), which
+  # skips a commit it has already checked, and on demand:
+  # `gh workflow run R-CMD-check.yaml --ref main`.
+  schedule:
+    - cron: "29 13 * * 6"
   workflow_dispatch:
   # `labeled`/`unlabeled` so that adding or removing a CI label (`full-ci`,
   # `ci:minimal`, `skip-ci:<workflow>`) reruns it.
@@ -32,8 +35,8 @@ jobs:
       # only knitr, rmarkdown and testthat, so this checks that nothing
       # else leaks in.
       nosuggests: true
-      # Quick on pull requests; full on a manual dispatch and on a pull
-      # request labelled `full-ci`.
+      # Quick on pull requests; full on the schedule, a manual dispatch and a
+      # pull request labelled `full-ci`.
       profile: auto
 
   # The only leg with a real engine: AFL++ from apt, so the

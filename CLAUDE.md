@@ -355,8 +355,7 @@ The package's own, both gated by `changes.yml`:
   `sanitizers.yml` runs the test suite under ASan; this proves a real
   sanitized process writes the report `R/sanitizer.R` parses.
 
-One deliberate deviation from the shared CI rules: **no weekly
-`schedule:`.** The repository is private, where Actions minutes are
-metered, as for zuint. Run the full set on demand:
-`gh workflow run R-CMD-check.yaml --ref main` and
+zufuzz's weekly slot is Saturday 13:00 UTC: R-CMD-check at 13:29,
+coverage at 13:41, native-checks at 13:59, each in the full profile. Run the
+full set on demand with `gh workflow run R-CMD-check.yaml --ref main` and
 `gh workflow run native-checks.yml --ref main`.

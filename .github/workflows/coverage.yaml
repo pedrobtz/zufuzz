@@ -1,6 +1,8 @@
 on:
-  # No `push:` and no `schedule:` (CLAUDE.md, Continuous integration); run
-  # main on demand with workflow_dispatch.
+  # No `push:`. Weekly on main, in zufuzz's slot, and on demand; the badge
+  # follows.
+  schedule:
+    - cron: "41 13 * * 6"
   workflow_dispatch:
   pull_request:
 

@@ -1,12 +1,14 @@
 # The C layer (counters.c, protocol_afl.c, fdp.c, init.c) under UBSan,
 # ASan, valgrind, LTO, gctorture and rchk, plus GCC's analyzer and CRAN's
-# special checks. Quick on pull requests; full on a manual dispatch and on a
-# pull request labelled `full-ci`. `profile` goes to the workflows it
-# changes: quick skips the asan containers, valgrind and cran-special, and
+# special checks. Quick on pull requests; full on the schedule, a manual
+# dispatch and a pull request labelled `full-ci`. `profile` goes to the
+# workflows it changes: quick skips the asan containers, valgrind and cran-special, and
 # runs gctorture at its wide quick step.
 on:
-  # No `push:` and no `schedule:` (CLAUDE.md, Continuous integration); run
-  # main on demand: `gh workflow run native-checks.yml --ref main`.
+  # No `push:`. Weekly in zufuzz's slot, Saturday 13:00 UTC, and on demand:
+  # `gh workflow run native-checks.yml --ref main`.
+  schedule:
+    - cron: "59 13 * * 6"
   workflow_dispatch:
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
