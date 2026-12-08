@@ -162,8 +162,9 @@ Probes are `.Call(<embedded NativeSymbolInfo>, id)` into a routine with three
 | `afl` | `map[id ^ prev]++; prev = id >> 1` | the attached supervisor's shm |
 | `libfuzzer` | `region[id]++` | the companion, via an exported accessor |
 
-Dense site IDs (Stage 2) make the AFL edge map collision-free below 64 K
-sites, better than python-afl's hashing.
+Dense site IDs (Stage 2) give every site its own map slot below 64 K sites,
+unlike python-afl's hashing. Edges still collide, as in AFL itself
+(`id ^ prev`), and past 65,536 sites the IDs wrap with no warning.
 
 Conditions are entered only to rewrite comparison calls (`==`, `identical`,
 `%in%`, `startsWith`, string `switch`, fixed `grepl`) into wrappers that
