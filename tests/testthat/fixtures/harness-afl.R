@@ -2,7 +2,9 @@
 # same file runs as an AFL worker when a supervisor is attached, and as
 # run-once when one is not, with nothing changed.
 lib <- Sys.getenv("ZUFUZZ_TEST_LIB")
-if (nzchar(lib)) .libPaths(c(lib, .libPaths()))
+if (nzchar(lib)) {
+  .libPaths(c(lib, .libPaths()))
+}
 library(zufuzz)
 
 # Instrumented so the campaign has something to steer by: a nested prefix an

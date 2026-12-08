@@ -54,7 +54,9 @@ test_that("counter k is bumped for input byte k", {
   on.exit(withr_teardown(), add = TRUE)
 
   input <- as.raw(c(0x00, 0x07, 0x07, 0xff))
-  for (byte in input) counter_probe(as.integer(byte))
+  for (byte in input) {
+    counter_probe(as.integer(byte))
+  }
 
   hits <- counter_hits()
   expect_identical(hits[[1L]], 1L) # 0x00
@@ -67,7 +69,9 @@ test_that("hit counts wrap at 256, as sancov and AFL both do", {
   reset_counters(2)
   on.exit(withr_teardown(), add = TRUE)
 
-  for (i in seq_len(255)) counter_probe(0)
+  for (i in seq_len(255)) {
+    counter_probe(0)
+  }
   expect_identical(counter_hits()[[1L]], 255L)
 
   # Deliberately NOT saturating. An inline 8-bit counter is `*p += 1` in
@@ -115,7 +119,9 @@ test_that("the AFL sink distinguishes the same sites in a different order", {
     counter_alloc(16)
     map <- raw(64L)
     counter_attach("afl", map)
-    for (id in ids) counter_probe(id)
+    for (id in ids) {
+      counter_probe(id)
+    }
     which(as.integer(map) > 0L)
   }
 

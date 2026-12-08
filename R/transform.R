@@ -93,7 +93,8 @@ transform_expr <- function(expr, path, st) {
     }
 
     out <- as.call(list(
-      as.name("if"), cond,
+      as.name("if"),
+      cond,
       braced(probe_call(id_true), yes$expr),
       no_expr
     ))
@@ -106,7 +107,8 @@ transform_expr <- function(expr, path, st) {
     body_out <- transform_expr(expr[[3L]], c(path, 3L), st)
     st <- body_out$st
     out <- as.call(list(
-      as.name("while"), expr[[2L]],
+      as.name("while"),
+      expr[[2L]],
       braced(probe_call(id), body_out$expr)
     ))
     return(list(expr = out, st = st))
@@ -130,13 +132,17 @@ transform_expr <- function(expr, path, st) {
     body_out <- transform_expr(expr[[4L]], c(path, 4L), st)
     st <- body_out$st
     out <- as.call(list(
-      as.name("for"), expr[[2L]], expr[[3L]],
+      as.name("for"),
+      expr[[2L]],
+      expr[[3L]],
       braced(probe_call(id), body_out$expr)
     ))
     return(list(expr = out, st = st))
   }
 
-  if (fun %in% c("<-", "=", "<<-") && length(expr) >= 3L && is.name(expr[[2L]])) {
+  if (
+    fun %in% c("<-", "=", "<<-") && length(expr) >= 3L && is.name(expr[[2L]])
+  ) {
     rhs <- transform_expr(expr[[3L]], c(path, 3L), st)
     # Rebuilt with as.call() rather than `out[[3L]] <- rhs$expr`. Assigning
     # NULL into a call *removes* that element, so `x <- NULL` would silently

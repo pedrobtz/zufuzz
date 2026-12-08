@@ -39,8 +39,14 @@ test_that("AFL flags map to afl-fuzz options, and unknown ones are refused", {
 
 test_that("the command line puts budgets before the target", {
   argv <- afl_command(
-    "afl-fuzz", "corpus", "out", "h.R", character(), list(),
-    time_limit = 30, runs = Inf
+    "afl-fuzz",
+    "corpus",
+    "out",
+    "h.R",
+    character(),
+    list(),
+    time_limit = 30,
+    runs = Inf
   )
   expect_identical(argv[1:4], c("-i", "corpus", "-o", "out"))
   expect_true("-V" %in% argv)
@@ -54,8 +60,14 @@ test_that("the command line puts budgets before the target", {
   # -E is an execution budget; both budgets make afl-fuzz exit by itself,
   # which is what lets CI run a campaign at all.
   runs_argv <- afl_command(
-    "afl-fuzz", "corpus", "out", "h.R", character(), list(),
-    time_limit = Inf, runs = 500
+    "afl-fuzz",
+    "corpus",
+    "out",
+    "h.R",
+    character(),
+    list(),
+    time_limit = Inf,
+    runs = 500
   )
   expect_true("-E" %in% runs_argv)
   expect_false("-V" %in% runs_argv)
@@ -63,9 +75,15 @@ test_that("the command line puts budgets before the target", {
 
 test_that("a campaign without a corpus is infrastructure, not a crash", {
   result <- run_afl_campaign(
-    harness = "h.R", corpus = NULL, args = character(), dots = list(),
-    time_limit = 5, runs = Inf, artifact_dir = tempfile(),
-    env = character(), quiet = TRUE
+    harness = "h.R",
+    corpus = NULL,
+    args = character(),
+    dots = list(),
+    time_limit = 5,
+    runs = Inf,
+    artifact_dir = tempfile(),
+    env = character(),
+    quiet = TRUE
   )
   # afl-fuzz refuses to start without seeds, and its own message is about
   # directories rather than about what the caller forgot.
@@ -88,27 +106,50 @@ test_that("AFL findings are imported under zufuzz names, leaving AFL's alone", {
 
   crash_bytes <- charToRaw("zf-crash")
   hang_bytes <- charToRaw("zf-hang")
-  writeBin(crash_bytes, file.path(out_dir, "default", "crashes", "id:000000,sig:06"))
-  writeBin(hang_bytes, file.path(out_dir, "default", "hangs", "id:000000,src:000001"))
+  writeBin(
+    crash_bytes,
+    file.path(out_dir, "default", "crashes", "id:000000,sig:06")
+  )
+  writeBin(
+    hang_bytes,
+    file.path(out_dir, "default", "hangs", "id:000000,src:000001")
+  )
   # AFL writes a README into crashes/; it is not a finding.
-  writeLines("not an input", file.path(out_dir, "default", "crashes", "README.txt"))
+  writeLines(
+    "not an input",
+    file.path(out_dir, "default", "crashes", "README.txt")
+  )
 
   import_afl_findings(out_dir, artifacts)
 
-  expect_true(file.exists(file.path(artifacts, artifact_name(crash_bytes, "crash"))))
-  expect_true(file.exists(file.path(artifacts, artifact_name(hang_bytes, "timeout"))))
+  expect_true(file.exists(file.path(
+    artifacts,
+    artifact_name(crash_bytes, "crash")
+  )))
+  expect_true(file.exists(file.path(
+    artifacts,
+    artifact_name(hang_bytes, "timeout")
+  )))
   expect_length(list.files(artifacts, pattern = "^crash-[0-9a-f]+$"), 1L)
   expect_length(list.files(artifacts, pattern = "^timeout-[0-9a-f]+$"), 1L)
 
   # Every artifact has a sidecar, even one the child could not describe, so
   # downstream tooling never has to special-case.
-  sidecar <- read_sidecar(file.path(artifacts, artifact_name(hang_bytes, "timeout")))
+  sidecar <- read_sidecar(file.path(
+    artifacts,
+    artifact_name(hang_bytes, "timeout")
+  ))
   expect_identical(sidecar$kind, "timeout")
   expect_identical(sidecar$engine, "afl")
 
   # AFL's own directory is untouched, so afl-cmin, afl-tmin and afl-whatsup
   # keep working on it.
-  expect_true(file.exists(file.path(out_dir, "default", "crashes", "id:000000,sig:06")))
+  expect_true(file.exists(file.path(
+    out_dir,
+    "default",
+    "crashes",
+    "id:000000,sig:06"
+  )))
 
   # Importing twice must not duplicate.
   import_afl_findings(out_dir, artifacts)
@@ -127,7 +168,10 @@ test_that("parallel-instance output directories are imported too", {
   # -M/-S runs put findings under <out>/<instance>/ rather than <out>/default/.
   dir.create(file.path(out_dir, "secondary01", "crashes"), recursive = TRUE)
   dir.create(artifacts, recursive = TRUE)
-  writeBin(charToRaw("from-a-secondary"), file.path(out_dir, "secondary01", "crashes", "id:000001,sig:06"))
+  writeBin(
+    charToRaw("from-a-secondary"),
+    file.path(out_dir, "secondary01", "crashes", "id:000001,sig:06")
+  )
 
   import_afl_findings(out_dir, artifacts)
   expect_length(list.files(artifacts, pattern = "^crash-[0-9a-f]+$"), 1L)
@@ -142,7 +186,10 @@ test_that("the worker reads its input from the file AFL substituted", {
 })
 
 test_that("attaching fails cleanly when there is no supervisor", {
-  skip_if_not(isTRUE(.Call(C_zufuzz_afl_supported)), "no System V shared memory")
+  skip_if_not(
+    isTRUE(.Call(C_zufuzz_afl_supported)),
+    "no System V shared memory"
+  )
   # A bogus id must be a clean FALSE, not a crash: a harness run by hand
   # should fall back rather than die.
   expect_false(isTRUE(.Call(C_zufuzz_afl_attach, "not-a-real-shm-id", 65536)))
@@ -150,7 +197,10 @@ test_that("attaching fails cleanly when there is no supervisor", {
 })
 
 test_that("the fork server declines when nobody is listening", {
-  skip_if_not(isTRUE(.Call(C_zufuzz_afl_supported)), "no System V shared memory")
+  skip_if_not(
+    isTRUE(.Call(C_zufuzz_afl_supported)),
+    "no System V shared memory"
+  )
   skip_if(nzchar(Sys.getenv("__AFL_SHM_ID")), "a supervisor is attached")
   # Descriptor 199 is not open, so the hello write fails and this returns
   # FALSE rather than blocking forever on a pipe nobody holds. That is what
@@ -162,7 +212,11 @@ test_that("asking for run-once under a supervisor warns", {
   old <- Sys.getenv("__AFL_SHM_ID", unset = NA)
   Sys.setenv(`__AFL_SHM_ID` = "12345")
   on.exit(
-    if (is.na(old)) Sys.unsetenv("__AFL_SHM_ID") else Sys.setenv(`__AFL_SHM_ID` = old),
+    if (is.na(old)) {
+      Sys.unsetenv("__AFL_SHM_ID")
+    } else {
+      Sys.setenv(`__AFL_SHM_ID` = old)
+    },
     add = TRUE
   )
   # The trap this catches: a harness that hardcodes engine = "none" runs its
@@ -170,8 +224,13 @@ test_that("asking for run-once under a supervisor warns", {
   # protocol. Silence here means a campaign that looks like it started and
   # tested nothing.
   expect_warning(
-    fuzz(function(d) NULL, args = character(), engine = "none", quiet = TRUE,
-         artifact_dir = tempfile()),
+    fuzz(
+      function(d) NULL,
+      args = character(),
+      engine = "none",
+      quiet = TRUE,
+      artifact_dir = tempfile()
+    ),
     "supervisor"
   )
 })
@@ -180,7 +239,11 @@ test_that("an uninstrumented AFL campaign is warned about", {
   old <- Sys.getenv("__AFL_SHM_ID", unset = NA)
   Sys.setenv(`__AFL_SHM_ID` = "not-a-real-id")
   on.exit(
-    if (is.na(old)) Sys.unsetenv("__AFL_SHM_ID") else Sys.setenv(`__AFL_SHM_ID` = old),
+    if (is.na(old)) {
+      Sys.unsetenv("__AFL_SHM_ID")
+    } else {
+      Sys.setenv(`__AFL_SHM_ID` = old)
+    },
     add = TRUE
   )
   on.exit(uninstrument(), add = TRUE)
@@ -191,8 +254,13 @@ test_that("an uninstrumented AFL campaign is warned about", {
   # unhelpful "infrastructure" carrying afl-fuzz's wording. Warning here puts
   # the message next to the cause.
   expect_warning(
-    fuzz(function(d) NULL, args = character(), engine = "afl", quiet = TRUE,
-         artifact_dir = tempfile()),
+    fuzz(
+      function(d) NULL,
+      args = character(),
+      engine = "afl",
+      quiet = TRUE,
+      artifact_dir = tempfile()
+    ),
     "nothing is instrumented"
   )
 })

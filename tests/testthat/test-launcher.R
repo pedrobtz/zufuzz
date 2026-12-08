@@ -102,7 +102,10 @@ test_that("classification reads artifacts first and the exit code second", {
   expect_identical(classify_run(list(status = 0L), list()), "budget")
   expect_identical(classify_run(list(status = 1L), list()), "infrastructure")
   expect_identical(classify_run(list(status = 1L), finding), "finding")
-  expect_identical(classify_run(list(status = NA_integer_, timeout = TRUE), list()), "budget")
+  expect_identical(
+    classify_run(list(status = NA_integer_, timeout = TRUE), list()),
+    "budget"
+  )
 })
 
 test_that("only artifacts created by this run are reported", {
@@ -115,7 +118,8 @@ test_that("only artifacts created by this run are reported", {
   result <- fuzz_file(
     harness("harness-ok.R"),
     corpus = corpus_with(as.raw(1)),
-    artifact_dir = artifacts, quiet = TRUE
+    artifact_dir = artifacts,
+    quiet = TRUE
   )
   expect_identical(result$stop_reason, "budget")
   expect_length(result$findings, 0L)
@@ -126,7 +130,11 @@ test_that("quiet and verbose runs produce identical results", {
   corpus <- corpus_with(charToRaw("zfMAGIC"))
   quiet <- fuzz_file(harness("harness-error.R"), corpus = corpus, quiet = TRUE)
   loud <- capture.output(
-    verbose <- fuzz_file(harness("harness-error.R"), corpus = corpus, quiet = FALSE)
+    verbose <- fuzz_file(
+      harness("harness-error.R"),
+      corpus = corpus,
+      quiet = FALSE
+    )
   )
   expect_identical(quiet$stop_reason, verbose$stop_reason)
   expect_identical(
@@ -137,7 +145,11 @@ test_that("quiet and verbose runs produce identical results", {
 })
 
 test_that("an unavailable engine is infrastructure with an actionable message", {
-  result <- fuzz_file(harness("harness-ok.R"), engine = "libfuzzer", quiet = TRUE)
+  result <- fuzz_file(
+    harness("harness-ok.R"),
+    engine = "libfuzzer",
+    quiet = TRUE
+  )
   expect_identical(result$stop_reason, "infrastructure")
   expect_match(result$stderr, "engines\\(\\)|not implemented")
 })
@@ -169,7 +181,11 @@ test_that("a result prints even when there is no stderr to show", {
   # an error in current R. A print method that throws fails exactly when you
   # are trying to see what went wrong.
   empty <- new_result(
-    "none", "infrastructure", list(), 0, NA_character_,
+    "none",
+    "infrastructure",
+    list(),
+    0,
+    NA_character_,
     stderr = character(0)
   )
   expect_output(print(empty), "infrastructure")

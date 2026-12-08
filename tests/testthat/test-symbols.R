@@ -27,18 +27,42 @@
 #   stdio family below is forbidden and the raw descriptor calls are not.
 forbidden_exact <- c(
   # end the process
-  "exit", "_exit", "_Exit", "abort", "quick_exit",
+  "exit",
+  "_exit",
+  "_Exit",
+  "abort",
+  "quick_exit",
   # signal it: a crash is raised from R with tools::pskill(), never from C
-  "raise", "kill", "pthread_kill",
+  "raise",
+  "kill",
+  "pthread_kill",
   # write to the standard streams
-  "printf", "fprintf", "vprintf", "vfprintf", "perror",
-  "puts", "fputs", "putchar", "fputc", "fwrite",
+  "printf",
+  "fprintf",
+  "vprintf",
+  "vfprintf",
+  "perror",
+  "puts",
+  "fputs",
+  "putchar",
+  "fputc",
+  "fwrite",
   # hand control to another program
-  "system", "popen", "execl", "execv", "execvp", "execve"
+  "system",
+  "popen",
+  "execl",
+  "execv",
+  "execvp",
+  "execve"
 )
 
 forbidden_prefixes <- c(
-  "__sanitizer_", "__asan_", "__msan_", "__ubsan_", "__tsan_", "LLVMFuzzer"
+  "__sanitizer_",
+  "__asan_",
+  "__msan_",
+  "__ubsan_",
+  "__tsan_",
+  "LLVMFuzzer"
 )
 
 zufuzz_dll_path <- function() {
@@ -102,7 +126,10 @@ undefined_symbols <- function(path) {
 test_that("the shared object cannot terminate R or write to its streams", {
   path <- zufuzz_dll_path()
   skip_if(is.na(path), "zufuzz DLL is not loaded")
-  skip_if_not(dll_is_readable(path), "DLL path is stale (package reloaded in-session)")
+  skip_if_not(
+    dll_is_readable(path),
+    "DLL path is stale (package reloaded in-session)"
+  )
   skip_if_not(nzchar(Sys.which("nm")), "nm is not available")
 
   syms <- undefined_symbols(path)
@@ -118,7 +145,10 @@ test_that("the shared object cannot terminate R or write to its streams", {
 test_that("the shared object references no engine or sanitizer symbol", {
   path <- zufuzz_dll_path()
   skip_if(is.na(path), "zufuzz DLL is not loaded")
-  skip_if_not(dll_is_readable(path), "DLL path is stale (package reloaded in-session)")
+  skip_if_not(
+    dll_is_readable(path),
+    "DLL path is stale (package reloaded in-session)"
+  )
   skip_if_not(nzchar(Sys.which("nm")), "nm is not available")
 
   syms <- undefined_symbols(path)

@@ -6,7 +6,8 @@
 
 # Where an engine can come from, in the order design section 3 resolves them.
 engine_sources <- function(engine) {
-  switch(engine,
+  switch(
+    engine,
     afl = list(
       option = "zufuzz.afl_path",
       env = "ZUFUZZ_AFL_PATH",
@@ -20,7 +21,9 @@ locate_engine <- function(engine) {
   src <- engine_sources(engine)
 
   from_option <- getOption(src$option)
-  if (!is.null(from_option) && nzchar(from_option) && file.exists(from_option)) {
+  if (
+    !is.null(from_option) && nzchar(from_option) && file.exists(from_option)
+  ) {
     return(list(path = from_option, how = paste0("option(", src$option, ")")))
   }
 
@@ -45,7 +48,8 @@ install_hint <- function(engine) {
   if (.Platform$OS.type == "windows") {
     return("no campaign engine runs under Rtools; use WSL or a container")
   }
-  switch(engine,
+  switch(
+    engine,
     afl = if (Sys.info()[["sysname"]] == "Darwin") {
       "brew install afl++"
     } else {
@@ -75,8 +79,12 @@ engines <- function() {
   rows <- lapply(known, function(engine) {
     if (identical(engine, "none")) {
       return(data.frame(
-        engine = engine, available = TRUE, found_at = "built in",
-        how = NA_character_, hint = NA_character_, stringsAsFactors = FALSE
+        engine = engine,
+        available = TRUE,
+        found_at = "built in",
+        how = NA_character_,
+        hint = NA_character_,
+        stringsAsFactors = FALSE
       ))
     }
     # The companion is not probed for until the release that ships it:
@@ -84,8 +92,12 @@ engines <- function() {
     # cannot be declared before it exists.
     if (identical(engine, "libfuzzer")) {
       return(data.frame(
-        engine = engine, available = FALSE, found_at = NA_character_,
-        how = NA_character_, hint = install_hint(engine), stringsAsFactors = FALSE
+        engine = engine,
+        available = FALSE,
+        found_at = NA_character_,
+        how = NA_character_,
+        hint = install_hint(engine),
+        stringsAsFactors = FALSE
       ))
     }
     found <- locate_engine(engine)
@@ -112,7 +124,8 @@ engines <- function() {
 # An engine can be installed and still not usable here: AFL's worker protocol
 # needs System V shared memory, which Rtools has none of.
 engine_supported <- function(engine) {
-  switch(engine,
+  switch(
+    engine,
     none = TRUE,
     afl = isTRUE(.Call(C_zufuzz_afl_supported)),
     libfuzzer = .Platform$OS.type != "windows",

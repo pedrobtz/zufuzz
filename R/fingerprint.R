@@ -75,7 +75,13 @@ fingerprint_condition <- function(cnd, kind = "r_error") {
   )
   parts$digest <- digest::digest(
     paste(
-      c(fingerprint_version, kind, paste(classes, collapse = ","), message, call_txt),
+      c(
+        fingerprint_version,
+        kind,
+        paste(classes, collapse = ","),
+        message,
+        call_txt
+      ),
       collapse = "\n"
     ),
     algo = "sha1",

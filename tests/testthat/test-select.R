@@ -20,7 +20,10 @@ test_that("unresolvable selections are reported, not thrown", {
     resolve_selection("notapackage::f")$reason,
     "is not loaded"
   )
-  expect_match(resolve_selection("no_such_local_binding")$reason, "no such binding")
+  expect_match(
+    resolve_selection("no_such_local_binding")$reason,
+    "no such binding"
+  )
   expect_error(resolve_selection(c("a", "b")), "single string")
 })
 
@@ -44,7 +47,10 @@ test_that("a local closure resolves from the calling environment", {
 # target coverage, and every input would look like a discovery.
 test_that("zufuzz is never selected, by any route", {
   expect_identical(resolve_selection("zufuzz::plan_function")$status, "skipped")
-  expect_match(resolve_selection("zufuzz:::walk_expr")$reason, "never instrumented")
+  expect_match(
+    resolve_selection("zufuzz:::walk_expr")$reason,
+    "never instrumented"
+  )
 
   expect_match(select_package("zufuzz")[[1L]]$reason, "never instrumented")
 
@@ -55,7 +61,10 @@ test_that("zufuzz is never selected, by any route", {
 
   # Even when asked for directly, and even with base packages included.
   expect_false(any(grepl("^zufuzz:", names_from(select_packages("zufuzz")))))
-  expect_false(any(grepl("^zufuzz:", names_from(select_all(include_base = TRUE)))))
+  expect_false(any(grepl(
+    "^zufuzz:",
+    names_from(select_all(include_base = TRUE))
+  )))
 })
 
 test_that("a package selection covers its namespace and its S3 table", {
@@ -64,7 +73,10 @@ test_that("a package selection covers its namespace and its S3 table", {
 
   ok <- Filter(function(s) identical(s$status, "ok"), sel)
   expect_true(length(ok) > 0L)
-  expect_true(all(grepl("^digest:::", vapply(ok, function(s) s$name, character(1)))))
+  expect_true(all(grepl(
+    "^digest:::",
+    vapply(ok, function(s) s$name, character(1))
+  )))
 
   # Skips are reported rather than dropped, so a user can see what a
   # package-wide selection did not cover.
@@ -78,7 +90,10 @@ test_that("exclude removes a binding by bare or qualified name", {
   full <- names_of(select_package("digest"))
   expect_true("digest:::getVDigest" %in% full)
 
-  expect_false("digest:::getVDigest" %in% names_of(select_package("digest", exclude = "getVDigest")))
+  expect_false(
+    "digest:::getVDigest" %in%
+      names_of(select_package("digest", exclude = "getVDigest"))
+  )
   expect_false(
     "digest:::getVDigest" %in%
       names_of(select_package("digest", exclude = "digest:::getVDigest"))
@@ -127,5 +142,8 @@ test_that("a real package plans without error and reports its skips", {
   # instrumentation_report() to show, rather than being invisible.
   expect_true(is.data.frame(plan_skips(plan)))
 
-  expect_identical(plan_digest(plan), plan_digest(plan_selections(select_package("digest"))))
+  expect_identical(
+    plan_digest(plan),
+    plan_digest(plan_selections(select_package("digest")))
+  )
 })

@@ -19,7 +19,11 @@ make_finding <- function(harness_name, bytes) {
   artifacts <- tempfile("zufuzz-found-")
   input <- write_input(bytes, tempfile("zufuzz-in-"), "seed")
   run_harness(harness(harness_name), input, artifacts)
-  found <- list.files(artifacts, pattern = "^crash-[0-9a-f]+$", full.names = TRUE)
+  found <- list.files(
+    artifacts,
+    pattern = "^crash-[0-9a-f]+$",
+    full.names = TRUE
+  )
   if (!length(found)) NA_character_ else found[[1L]]
 }
 
@@ -72,7 +76,10 @@ test_that("a reducible finding shrinks and reconfirms", {
 
   # Fails whenever "zf" appears anywhere, so everything around it is
   # removable and a correct reducer converges on the marker itself.
-  artifact <- make_finding("harness-reducible.R", charToRaw("aaaaaaaazfbbbbbbbb"))
+  artifact <- make_finding(
+    "harness-reducible.R",
+    charToRaw("aaaaaaaazfbbbbbbbb")
+  )
   expect_false(is.na(artifact))
   original <- read_input(artifact)
 
@@ -103,7 +110,10 @@ test_that("the original artifact is untouched", {
 
   # Minimizing must never destroy the evidence it started from.
   expect_identical(read_input(artifact), before)
-  expect_identical(read_sidecar(artifact)$fingerprint, before_sidecar$fingerprint)
+  expect_identical(
+    read_sidecar(artifact)$fingerprint,
+    before_sidecar$fingerprint
+  )
 })
 
 # The reason this reducer exists.
@@ -138,8 +148,15 @@ test_that("a finding that no longer reproduces is refused", {
   dir <- tempfile("zufuzz-stale-")
   dir.create(dir, recursive = TRUE)
   bytes <- charToRaw("harmless")
-  fake <- fingerprint_condition(tryCatch(stop("a bug that is gone"), error = function(e) e))
-  path <- write_artifact(bytes, new_sidecar(bytes, "crash", fingerprint = fake), dir)
+  fake <- fingerprint_condition(tryCatch(
+    stop("a bug that is gone"),
+    error = function(e) e
+  ))
+  path <- write_artifact(
+    bytes,
+    new_sidecar(bytes, "crash", fingerprint = fake),
+    dir
+  )
 
   result <- minimize(harness("harness-reducible.R"), path, runs = 10)
   # Minimizing something that no longer reproduces would produce a confident
@@ -150,7 +167,10 @@ test_that("a finding that no longer reproduces is refused", {
 test_that("the run budget is respected", {
   skip_without_install()
 
-  artifact <- make_finding("harness-reducible.R", charToRaw("aaaaaaaaaaaazfaaaaaaaaaaaa"))
+  artifact <- make_finding(
+    "harness-reducible.R",
+    charToRaw("aaaaaaaaaaaazfaaaaaaaaaaaa")
+  )
   expect_false(is.na(artifact))
 
   result <- minimize(harness("harness-reducible.R"), artifact, runs = 6)

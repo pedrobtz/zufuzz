@@ -43,7 +43,11 @@ test_that("AFL is located through the option, the env var, then PATH", {
   old <- Sys.getenv("ZUFUZZ_AFL_PATH", unset = NA)
   Sys.setenv(ZUFUZZ_AFL_PATH = fake)
   on.exit(
-    if (is.na(old)) Sys.unsetenv("ZUFUZZ_AFL_PATH") else Sys.setenv(ZUFUZZ_AFL_PATH = old),
+    if (is.na(old)) {
+      Sys.unsetenv("ZUFUZZ_AFL_PATH")
+    } else {
+      Sys.setenv(ZUFUZZ_AFL_PATH = old)
+    },
     add = TRUE
   )
   found <- locate_engine("afl")
@@ -55,7 +59,9 @@ test_that("a path that is set but does not exist is not 'found'", {
   withr_option <- options(zufuzz.afl_path = "/definitely/not/here/afl-fuzz")
   on.exit(options(withr_option), add = TRUE)
   found <- locate_engine("afl")
-  expect_true(is.na(found$path) || found$path != "/definitely/not/here/afl-fuzz")
+  expect_true(
+    is.na(found$path) || found$path != "/definitely/not/here/afl-fuzz"
+  )
 })
 
 test_that("an unavailable engine always carries an install hint", {

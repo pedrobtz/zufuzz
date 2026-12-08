@@ -95,7 +95,11 @@ fuzzed_data_provider <- function(data) {
     if (!n) {
       return(numeric(0))
     }
-    vapply(seq_len(n), function(i) self$consume_double(allow_special), numeric(1))
+    vapply(
+      seq_len(n),
+      function(i) self$consume_double(allow_special),
+      numeric(1)
+    )
   }
   self$consume_probability_list <- function(n) {
     n <- clamp_count(n)
@@ -188,7 +192,8 @@ decode_string <- function(bytes, encoding = "utf8") {
 print.zufuzz_fdp <- function(x, ...) {
   cat(sprintf(
     "<zufuzz data provider> %.0f byte(s) remaining, %.0f consumed\n",
-    x$remaining_bytes(), x$consumed_bytes()
+    x$remaining_bytes(),
+    x$consumed_bytes()
   ))
   invisible(x)
 }

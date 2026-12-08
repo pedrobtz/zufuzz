@@ -16,9 +16,15 @@ instrumentation_version <- "1"
 # forwarded to the engine in Stage 9. `switch` and the regex pair are
 # conditional -- see comparison_site_kind().
 comparison_functions <- c(
-  "==", "!=", "identical", "%in%",
-  "startsWith", "endsWith",
-  "switch", "grepl", "regexpr"
+  "==",
+  "!=",
+  "identical",
+  "%in%",
+  "startsWith",
+  "endsWith",
+  "switch",
+  "grepl",
+  "regexpr"
 )
 
 # Expressions whose interiors are never touched, because rewriting inside them
@@ -356,7 +362,11 @@ plan_digest <- function(plan) {
       character(1)
     )
   )
-  digest::digest(paste(parts, collapse = "\n"), algo = "sha1", serialize = FALSE)
+  digest::digest(
+    paste(parts, collapse = "\n"),
+    algo = "sha1",
+    serialize = FALSE
+  )
 }
 
 #' @noRd
@@ -412,9 +422,15 @@ plan_skips <- function(plan) {
 print.zufuzz_plan <- function(x, ...) {
   cat(sprintf(
     "<zufuzz plan> %d function(s), %d site(s), %d comparison site(s)\n",
-    length(x$functions), x$n_sites, x$n_comparisons
+    length(x$functions),
+    x$n_sites,
+    x$n_comparisons
   ))
-  cat(sprintf("  version %s, digest %s\n", x$version, substr(plan_digest(x), 1, 12)))
+  cat(sprintf(
+    "  version %s, digest %s\n",
+    x$version,
+    substr(plan_digest(x), 1, 12)
+  ))
   skips <- plan_skips(x)
   if (nrow(skips)) {
     cat(sprintf("  %d region(s) not instrumented\n", nrow(skips)))

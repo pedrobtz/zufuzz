@@ -18,7 +18,11 @@ make_finding <- function(harness_name, bytes) {
   artifacts <- tempfile("zufuzz-found-")
   input <- write_input(bytes, tempfile("zufuzz-in-"), "seed")
   run <- run_harness(harness(harness_name), input, artifacts)
-  found <- list.files(artifacts, pattern = "^crash-[0-9a-f]+$", full.names = TRUE)
+  found <- list.files(
+    artifacts,
+    pattern = "^crash-[0-9a-f]+$",
+    full.names = TRUE
+  )
   list(run = run, artifact = if (length(found)) found[[1L]] else NA_character_)
 }
 
@@ -66,11 +70,17 @@ test_that("a history-dependent finding is reported as not confirmed", {
   writeBin(as.raw(2), file.path(corpus, "b"))
 
   processx::run(
-    rscript_bin(), c("--vanilla", harness("harness-history.R"), corpus),
+    rscript_bin(),
+    c("--vanilla", harness("harness-history.R"), corpus),
     env = child_env(ZUFUZZ_ARTIFACT_DIR = artifacts),
-    error_on_status = FALSE, timeout = 120
+    error_on_status = FALSE,
+    timeout = 120
   )
-  found <- list.files(artifacts, pattern = "^crash-[0-9a-f]+$", full.names = TRUE)
+  found <- list.files(
+    artifacts,
+    pattern = "^crash-[0-9a-f]+$",
+    full.names = TRUE
+  )
   skip_if(!length(found), "fixture produced no finding")
 
   result <- replay(harness("harness-history.R"), found[[1L]])
@@ -81,14 +91,17 @@ test_that("a history-dependent finding is reported as not confirmed", {
 test_that("the harness runs uninstrumented by default", {
   skip_without_install()
 
-  out <- run_rscript_expr("
+  out <- run_rscript_expr(
+    "
     lib <- Sys.getenv('ZUFUZZ_TEST_LIB'); if (nzchar(lib)) .libPaths(c(lib, .libPaths()))
     library(zufuzz)
     f <- function(x) if (x) 1 else 2
     before <- deparse(body(f))
     instrument('f')
     cat(identical(deparse(body(f)), before))
-  ", ZUFUZZ_NO_INSTRUMENT = "1")
+  ",
+    ZUFUZZ_NO_INSTRUMENT = "1"
+  )
   # replay() sets exactly this, so an artifact is re-run against the code as
   # it ships rather than a rewritten copy of it.
   expect_identical(out, "TRUE")
@@ -113,7 +126,9 @@ test_that("the expected-fingerprint gate records only the error it was given", {
   artifacts <- tempfile("zufuzz-gate-")
   other <- write_input(as.raw(0x02), tempfile("zufuzz-in-"), "seed")
   run_harness(
-    harness("harness-two-errors.R"), other, artifacts,
+    harness("harness-two-errors.R"),
+    other,
+    artifacts,
     ZUFUZZ_EXPECT_FINGERPRINT = fp
   )
   expect_length(list.files(artifacts, pattern = "^crash-[0-9a-f]+$"), 0L)
@@ -122,7 +137,9 @@ test_that("the expected-fingerprint gate records only the error it was given", {
   artifacts2 <- tempfile("zufuzz-gate2-")
   same <- write_input(as.raw(0x01), tempfile("zufuzz-in-"), "seed")
   run_harness(
-    harness("harness-two-errors.R"), same, artifacts2,
+    harness("harness-two-errors.R"),
+    same,
+    artifacts2,
     ZUFUZZ_EXPECT_FINGERPRINT = fp
   )
   expect_length(list.files(artifacts2, pattern = "^crash-[0-9a-f]+$"), 1L)

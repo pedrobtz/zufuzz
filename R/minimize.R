@@ -27,8 +27,14 @@
 #' @param timeout Seconds allowed for each candidate.
 #' @return A `zufuzz_minimize`.
 #' @export
-minimize <- function(harness, finding, out = NULL, runs = 1000,
-                     accelerate = TRUE, timeout = 60) {
+minimize <- function(
+  harness,
+  finding,
+  out = NULL,
+  runs = 1000,
+  accelerate = TRUE,
+  timeout = 60
+) {
   if (!file.exists(harness)) {
     stop("zufuzz: no such harness: ", harness, call. = FALSE)
   }
@@ -56,7 +62,8 @@ minimize <- function(harness, finding, out = NULL, runs = 1000,
   # would produce a confident answer about nothing.
   if (!still_fails(harness, read_input(finding), target_fp, timeout, budget)) {
     return(new_minimize_result(
-      finding, NA_character_,
+      finding,
+      NA_character_,
       "the finding does not reproduce, so there is nothing to minimize",
       list()
     ))
@@ -66,7 +73,14 @@ minimize <- function(harness, finding, out = NULL, runs = 1000,
   bytes <- original
 
   if (isTRUE(accelerate)) {
-    bytes <- accelerated_candidate(harness, finding, target_fp, timeout, budget, bytes)
+    bytes <- accelerated_candidate(
+      harness,
+      finding,
+      target_fp,
+      timeout,
+      budget,
+      bytes
+    )
   }
 
   bytes <- reduce_bytes(harness, bytes, target_fp, timeout, budget)
@@ -82,15 +96,23 @@ minimize <- function(harness, finding, out = NULL, runs = 1000,
     sidecar$sha1 <- bytes_digest(bytes)
     sidecar$length <- length(bytes)
     writeBin(bytes, out)
-    jsonlite::write_json(sidecar, paste0(out, ".json"),
-      auto_unbox = TRUE, null = "null", pretty = TRUE
+    jsonlite::write_json(
+      sidecar,
+      paste0(out, ".json"),
+      auto_unbox = TRUE,
+      null = "null",
+      pretty = TRUE
     )
   }
 
   new_minimize_result(
     finding,
     if (confirmed) out else NA_character_,
-    if (confirmed) NA_character_ else "the minimized candidate did not reconfirm",
+    if (confirmed) {
+      NA_character_
+    } else {
+      "the minimized candidate did not reconfirm"
+    },
     list(
       original_bytes = length(original),
       minimized_bytes = length(bytes),
@@ -127,7 +149,8 @@ refuse_native_minimize <- function(native) {
   }
   if (identical(native$kind, "signal")) {
     return(paste(
-      "this is a bare", native$signal_name %||% "signal",
+      "this is a bare",
+      native$signal_name %||% "signal",
       "with no sanitizer report: nothing describes the defect, so a smaller",
       "input that also dies cannot be shown to die of the same thing.",
       "Re-run under a sanitized build to get a report worth shrinking"
@@ -159,7 +182,8 @@ still_fails <- function(harness, bytes, target_fp, timeout, budget) {
     replay(harness, path, expect = target_fp, timeout = timeout),
     error = function(e) NULL
   )
-  !is.null(result) && identical(result$outcome, "error") &&
+  !is.null(result) &&
+    identical(result$outcome, "error") &&
     identical(result$fingerprint, target_fp)
 }
 
@@ -204,8 +228,14 @@ reduce_bytes <- function(harness, bytes, target_fp, timeout, budget) {
 # under the fingerprint gate so the child only dies on the right error, and
 # whatever it produces is then checked and finished by the reducer above --
 # so a wrong answer costs time, never correctness.
-accelerated_candidate <- function(harness, finding, target_fp, timeout, budget,
-                                  fallback) {
+accelerated_candidate <- function(
+  harness,
+  finding,
+  target_fp,
+  timeout,
+  budget,
+  fallback
+) {
   if (!engine_available("afl")) {
     return(fallback)
   }
@@ -256,9 +286,14 @@ print.zufuzz_minimize <- function(x, ...) {
   }
   cat(sprintf(
     "<zufuzz minimize> %d -> %d bytes in %d run(s)\n",
-    x$stats$original_bytes, x$stats$minimized_bytes, x$stats$runs_used
+    x$stats$original_bytes,
+    x$stats$minimized_bytes,
+    x$stats$runs_used
   ))
-  cat(sprintf("  fingerprint %s (unchanged)\n", substr(x$stats$fingerprint, 1, 12)))
+  cat(sprintf(
+    "  fingerprint %s (unchanged)\n",
+    substr(x$stats$fingerprint, 1, 12)
+  ))
   cat(sprintf("  %s\n", x$minimized))
   invisible(x)
 }

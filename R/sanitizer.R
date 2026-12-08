@@ -114,9 +114,13 @@ informative_frames <- function(frames, limit = 5L) {
 # function -- the obvious reading of the ASan line -- silently drops the
 # location for every UBSan finding, so the function is optional here.
 parse_summary <- function(line) {
-  m <- regmatches(line, regexec(
-    "^SUMMARY:\\s+([A-Za-z]+Sanitizer):\\s+(\\S+)\\s*(.*)$", line
-  ))[[1L]]
+  m <- regmatches(
+    line,
+    regexec(
+      "^SUMMARY:\\s+([A-Za-z]+Sanitizer):\\s+(\\S+)\\s*(.*)$",
+      line
+    )
+  )[[1L]]
   if (length(m) != 4L) {
     return(NULL)
   }
@@ -234,7 +238,11 @@ parse_sanitizer_log_without_summary <- function(lines) {
   if (!length(err)) {
     return(NULL)
   }
-  tool <- sub("^.*ERROR:\\s+([A-Za-z]+Sanitizer):.*$", "\\1", lines[[err[[1L]]]])
+  tool <- sub(
+    "^.*ERROR:\\s+([A-Za-z]+Sanitizer):.*$",
+    "\\1",
+    lines[[err[[1L]]]]
+  )
   kind <- unname(sanitizer_tools[tool])
   list(
     version = sanitizer_report_version,
@@ -271,7 +279,11 @@ fingerprint_sanitizer <- function(report) {
   # directory. The same defect built in a different tree -- a container, a
   # reviewer's checkout -- must fingerprint the same, or every confirmed
   # reproduction would be reported as a different bug.
-  frame <- sub("(^|[[:space:]])/[^[:space:]]*/([^/[:space:]]+)$", "\\1\\2", frame)
+  frame <- sub(
+    "(^|[[:space:]])/[^[:space:]]*/([^/[:space:]]+)$",
+    "\\1\\2",
+    frame
+  )
   parts <- list(
     version = sanitizer_report_version,
     kind = report$kind,
@@ -280,10 +292,17 @@ fingerprint_sanitizer <- function(report) {
     call = trimws(frame)
   )
   parts$digest <- digest::digest(
-    paste(c(
-      sanitizer_report_version, report$kind, report$category, trimws(frame)
-    ), collapse = "\n"),
-    algo = "sha1", serialize = FALSE
+    paste(
+      c(
+        sanitizer_report_version,
+        report$kind,
+        report$category,
+        trimws(frame)
+      ),
+      collapse = "\n"
+    ),
+    algo = "sha1",
+    serialize = FALSE
   )
   parts
 }
@@ -306,8 +325,14 @@ death_by_signal <- function(status) {
 }
 
 signal_names <- c(
-  "2" = "SIGINT", "4" = "SIGILL", "6" = "SIGABRT", "8" = "SIGFPE",
-  "9" = "SIGKILL", "10" = "SIGBUS", "11" = "SIGSEGV", "15" = "SIGTERM"
+  "2" = "SIGINT",
+  "4" = "SIGILL",
+  "6" = "SIGABRT",
+  "8" = "SIGFPE",
+  "9" = "SIGKILL",
+  "10" = "SIGBUS",
+  "11" = "SIGSEGV",
+  "15" = "SIGTERM"
 )
 
 #' Describe how a child died, sanitizer report or not
@@ -322,7 +347,8 @@ native_finding <- function(log, status = NA_integer_) {
   signal <- death_by_signal(status)
   if (!is.null(report)) {
     report$signal <- signal
-    report$signal_name <- unname(signal_names[as.character(signal)]) %||% NA_character_
+    report$signal_name <- unname(signal_names[as.character(signal)]) %||%
+      NA_character_
     report$status <- if (is.na(status)) NA_integer_ else as.integer(status)
     return(report)
   }
@@ -384,7 +410,9 @@ maps_evidence <- function(maps = "/proc/self/maps") {
   if (!file.exists(maps)) {
     return(NULL)
   }
-  lines <- tryCatch(readLines(maps, warn = FALSE), error = function(e) character(0))
+  lines <- tryCatch(readLines(maps, warn = FALSE), error = function(e) {
+    character(0)
+  })
   if (!length(lines)) {
     return(NULL)
   }
@@ -404,10 +432,17 @@ makevars_evidence <- function() {
   flags <- tryCatch(
     vapply(
       c("CFLAGS", "CXXFLAGS", "LDFLAGS"),
-      function(v) paste(system2(file.path(R.home("bin"), "R"),
-        c("CMD", "config", v),
-        stdout = TRUE, stderr = FALSE
-      ), collapse = " "),
+      function(v) {
+        paste(
+          system2(
+            file.path(R.home("bin"), "R"),
+            c("CMD", "config", v),
+            stdout = TRUE,
+            stderr = FALSE
+          ),
+          collapse = " "
+        )
+      },
       character(1)
     ),
     error = function(e) character(0),
@@ -439,17 +474,27 @@ sanitizer_status <- function() {
 
   evidence <- character(0)
   if (!is.null(mapped) && length(mapped)) {
-    evidence <- c(evidence, sprintf(
-      "runtime mapped into this process: %s", paste(mapped, collapse = ", ")
-    ))
+    evidence <- c(
+      evidence,
+      sprintf(
+        "runtime mapped into this process: %s",
+        paste(mapped, collapse = ", ")
+      )
+    )
   }
   if (length(configured)) {
-    evidence <- c(evidence, sprintf(
-      "R builds packages with -fsanitize=%s", paste(configured, collapse = ",")
-    ))
+    evidence <- c(
+      evidence,
+      sprintf(
+        "R builds packages with -fsanitize=%s",
+        paste(configured, collapse = ",")
+      )
+    )
   }
   for (v in c(LD_PRELOAD = preload, DYLD_INSERT_LIBRARIES = insert)) {
-    if (nzchar(v) && grepl("asan|ubsan|tsan|msan|sanitiz", v, ignore.case = TRUE)) {
+    if (
+      nzchar(v) && grepl("asan|ubsan|tsan|msan|sanitiz", v, ignore.case = TRUE)
+    ) {
       evidence <- c(evidence, sprintf("preloaded: %s", v))
     }
   }
@@ -486,7 +531,9 @@ print.zufuzz_sanitizer_status <- function(x, ...) {
   }
   cat("  ", state, "\n", sep = "")
   if (length(x$evidence)) {
-    for (e in x$evidence) cat("   - ", e, "\n", sep = "")
+    for (e in x$evidence) {
+      cat("   - ", e, "\n", sep = "")
+    }
   }
   if (!x$sanitized) {
     cat("   findings will be limited to crashes and R errors;\n")

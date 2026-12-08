@@ -33,7 +33,11 @@ capture_environment <- function() {
   loaded <- loadedNamespaces()
   versions <- vapply(
     loaded,
-    function(p) tryCatch(as.character(utils::packageVersion(p)), error = function(e) NA_character_),
+    function(p) {
+      tryCatch(as.character(utils::packageVersion(p)), error = function(e) {
+        NA_character_
+      })
+    },
     character(1)
   )
   list(
@@ -54,9 +58,16 @@ capture_environment <- function() {
 #' Build a sidecar record
 #'
 #' @noRd
-new_sidecar <- function(bytes, kind, fingerprint = NULL, traceback = character(0),
-                        harness = NA_character_, rng_seed = NULL,
-                        engine = "none", extra = list()) {
+new_sidecar <- function(
+  bytes,
+  kind,
+  fingerprint = NULL,
+  traceback = character(0),
+  harness = NA_character_,
+  rng_seed = NULL,
+  engine = "none",
+  extra = list()
+) {
   report <- instrumentation_report()
   list(
     schema = sidecar_schema_version,
@@ -133,8 +144,17 @@ read_sidecar <- function(artifact_path) {
 # and refusing to record a finding because a field is missing would lose the
 # finding.
 sidecar_required_fields <- c(
-  "schema", "kind", "artifact", "sha1", "length", "created",
-  "engine", "traceback", "harness", "instrumentation", "environment"
+  "schema",
+  "kind",
+  "artifact",
+  "sha1",
+  "length",
+  "created",
+  "engine",
+  "traceback",
+  "harness",
+  "instrumentation",
+  "environment"
 )
 
 #' @noRd

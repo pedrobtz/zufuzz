@@ -24,7 +24,9 @@ test_that("run-once runs every input and returns", {
 
   result <- fuzz(
     target,
-    args = corpus, engine = "none", quiet = TRUE,
+    args = corpus,
+    engine = "none",
+    quiet = TRUE,
     artifact_dir = tempfile()
   )
 
@@ -37,11 +39,23 @@ test_that("run-once runs every input and returns", {
 
 test_that("a single file is an input, and a missing one warns", {
   path <- write_input(as.raw(1:2), tempfile("d-"), "only")
-  result <- fuzz(function(data) NULL, args = path, engine = "none", quiet = TRUE, artifact_dir = tempfile())
+  result <- fuzz(
+    function(data) NULL,
+    args = path,
+    engine = "none",
+    quiet = TRUE,
+    artifact_dir = tempfile()
+  )
   expect_identical(result$inputs, 1L)
 
   expect_warning(
-    fuzz(function(data) NULL, args = "no-such-file", engine = "none", quiet = TRUE, artifact_dir = tempfile()),
+    fuzz(
+      function(data) NULL,
+      args = "no-such-file",
+      engine = "none",
+      quiet = TRUE,
+      artifact_dir = tempfile()
+    ),
     "no such input"
   )
 })
@@ -51,7 +65,9 @@ test_that("engine flags are not treated as inputs", {
   result <- fuzz(
     function(data) NULL,
     args = c(corpus, "-max_len=64", "-runs=10"),
-    engine = "none", quiet = TRUE, artifact_dir = tempfile()
+    engine = "none",
+    quiet = TRUE,
+    artifact_dir = tempfile()
   )
   expect_identical(result$inputs, 1L)
 })
@@ -61,12 +77,20 @@ test_that("an escaped error becomes an artifact and a sidecar, and run-once cont
   corpus <- corpus_of(as.raw(c(0x01)), as.raw(c(0x02)), as.raw(c(0x03)))
 
   target <- function(data) {
-    if (data[[1L]] == as.raw(0x02)) stop("the fixture error")
+    if (data[[1L]] == as.raw(0x02)) {
+      stop("the fixture error")
+    }
     invisible(NULL)
   }
 
   result <- suppressMessages(
-    fuzz(target, args = corpus, engine = "none", quiet = TRUE, artifact_dir = artifacts)
+    fuzz(
+      target,
+      args = corpus,
+      engine = "none",
+      quiet = TRUE,
+      artifact_dir = artifacts
+    )
   )
 
   # Run-once never kills the process: all three inputs ran.
@@ -86,7 +110,13 @@ test_that("the diagnostic names the finding", {
   artifacts <- tempfile()
   corpus <- corpus_of(as.raw(1))
   expect_message(
-    fuzz(function(data) stop("boom"), args = corpus, engine = "none", quiet = TRUE, artifact_dir = artifacts),
+    fuzz(
+      function(data) stop("boom"),
+      args = corpus,
+      engine = "none",
+      quiet = TRUE,
+      artifact_dir = artifacts
+    ),
     "==zufuzz== Uncaught R error"
   )
 })
@@ -96,7 +126,10 @@ test_that("before_each runs once per input and is not counted", {
   corpus <- corpus_of(as.raw(1), as.raw(2), as.raw(3))
   fuzz(
     function(data) NULL,
-    args = corpus, engine = "none", quiet = TRUE, artifact_dir = tempfile(),
+    args = corpus,
+    engine = "none",
+    quiet = TRUE,
+    artifact_dir = tempfile(),
     before_each = function() calls <<- calls + 1L
   )
   expect_identical(calls, 3L)
@@ -108,8 +141,11 @@ test_that("rng_seed makes a sampling target reproducible", {
     got <- numeric(0)
     fuzz(
       function(data) got <<- c(got, runif(1)),
-      args = corpus, engine = "none", quiet = TRUE,
-      artifact_dir = tempfile(), rng_seed = seed
+      args = corpus,
+      engine = "none",
+      quiet = TRUE,
+      artifact_dir = tempfile(),
+      rng_seed = seed
     )
     got
   }
@@ -130,8 +166,11 @@ test_that("rng_seed leaves the caller's RNG state alone", {
   corpus <- corpus_of(as.raw(1))
   fuzz(
     function(data) runif(1),
-    args = corpus, engine = "none", quiet = TRUE,
-    artifact_dir = tempfile(), rng_seed = 1L
+    args = corpus,
+    engine = "none",
+    quiet = TRUE,
+    artifact_dir = tempfile(),
+    rng_seed = 1L
   )
 
   expect_identical(get(".Random.seed", envir = globalenv()), before)
@@ -146,15 +185,21 @@ test_that("gc_torture is enabled around the target and restored after", {
   # deliberately misbehave (roadmap Stage 10, in the Docker image).
   fuzz(
     function(data) inside <<- gctorture(FALSE) || TRUE,
-    args = corpus, engine = "none", quiet = TRUE,
-    artifact_dir = tempfile(), gc_torture = TRUE
+    args = corpus,
+    engine = "none",
+    quiet = TRUE,
+    artifact_dir = tempfile(),
+    gc_torture = TRUE
   )
   expect_true(inside)
 
   expect_silent(fuzz(
     function(data) NULL,
-    args = corpus, engine = "none", quiet = TRUE,
-    artifact_dir = tempfile(), gc_torture = 50L
+    args = corpus,
+    engine = "none",
+    quiet = TRUE,
+    artifact_dir = tempfile(),
+    gc_torture = 50L
   ))
 })
 
@@ -170,8 +215,11 @@ test_that("coverage_out records what the corpus reached", {
   corpus <- corpus_of(as.raw(1))
   fuzz(
     function(data) classify(1),
-    args = corpus, engine = "none", quiet = TRUE,
-    artifact_dir = tempfile(), coverage_out = out
+    args = corpus,
+    engine = "none",
+    quiet = TRUE,
+    artifact_dir = tempfile(),
+    coverage_out = out
   )
 
   expect_true(file.exists(out))
@@ -187,7 +235,12 @@ test_that("fuzz() validates its arguments", {
   expect_error(fuzz(42), "must be a function")
   expect_error(fuzz(function() NULL), "must take one argument")
   expect_error(
-    fuzz(function(d) NULL, args = character(), engine = "none", before_each = 1),
+    fuzz(
+      function(d) NULL,
+      args = character(),
+      engine = "none",
+      before_each = 1
+    ),
     "must be a function or NULL"
   )
 })
@@ -208,7 +261,10 @@ test_that("a nested fuzz() inside a target surfaces as a finding, not a hang", {
   corpus <- corpus_of(as.raw(1))
   result <- suppressMessages(fuzz(
     function(data) fuzz(function(d) NULL, args = character(), engine = "none"),
-    args = corpus, engine = "none", quiet = TRUE, artifact_dir = tempfile()
+    args = corpus,
+    engine = "none",
+    quiet = TRUE,
+    artifact_dir = tempfile()
   ))
   expect_length(result$findings, 1L)
 })
@@ -218,7 +274,10 @@ test_that("the nested marker is cleared even when a run errors", {
   try(
     suppressMessages(fuzz(
       function(data) stop("boom"),
-      args = corpus, engine = "none", quiet = TRUE, artifact_dir = tempfile()
+      args = corpus,
+      engine = "none",
+      quiet = TRUE,
+      artifact_dir = tempfile()
     )),
     silent = TRUE
   )
@@ -250,7 +309,11 @@ test_that("auto notices an attached AFL supervisor", {
   old <- Sys.getenv("__AFL_SHM_ID", unset = NA)
   Sys.setenv(`__AFL_SHM_ID` = "12345")
   on.exit(
-    if (is.na(old)) Sys.unsetenv("__AFL_SHM_ID") else Sys.setenv(`__AFL_SHM_ID` = old),
+    if (is.na(old)) {
+      Sys.unsetenv("__AFL_SHM_ID")
+    } else {
+      Sys.setenv(`__AFL_SHM_ID` = old)
+    },
     add = TRUE
   )
   # Discovery is by environment, which is how AFL's child protocol announces
@@ -261,7 +324,12 @@ test_that("auto notices an attached AFL supervisor", {
 test_that("a run prints its shape", {
   corpus <- corpus_of(as.raw(1))
   expect_output(
-    fuzz(function(data) NULL, args = corpus, engine = "none", artifact_dir = tempfile()),
+    fuzz(
+      function(data) NULL,
+      args = corpus,
+      engine = "none",
+      artifact_dir = tempfile()
+    ),
     "zufuzz run"
   )
 })

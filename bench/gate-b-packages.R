@@ -14,7 +14,9 @@
 # instrumented seconds.
 
 args <- commandArgs(trailingOnly = TRUE)
-if (!length(args)) stop("usage: gate-b-packages.R <package>")
+if (!length(args)) {
+  stop("usage: gate-b-packages.R <package>")
+}
 pkg <- args[[1L]]
 
 library(zufuzz)
@@ -25,23 +27,39 @@ suppressMessages(library(pkg, character.only = TRUE))
 # worth showing.
 topics <- function(p) {
   db <- tryCatch(tools::Rd_db(p), error = function(e) list())
-  if (!length(db)) return(character(0))
-  vapply(names(db), function(f) sub("\\.Rd$", "", f), character(1), USE.NAMES = FALSE)
+  if (!length(db)) {
+    return(character(0))
+  }
+  vapply(
+    names(db),
+    function(f) sub("\\.Rd$", "", f),
+    character(1),
+    USE.NAMES = FALSE
+  )
 }
 
 run_examples <- function(p, tops) {
   out <- character(length(tops))
   for (i in seq_along(tops)) {
-    out[[i]] <- paste(capture.output(
-      tryCatch(
-        suppressWarnings(suppressMessages(
-          utils::example(tops[[i]], package = p, character.only = TRUE,
-                         echo = FALSE, give.lines = FALSE, local = TRUE)
-        )),
-        error = function(e) cat("ERROR:", conditionMessage(e), "\n")
+    out[[i]] <- paste(
+      capture.output(
+        tryCatch(
+          suppressWarnings(suppressMessages(
+            utils::example(
+              tops[[i]],
+              package = p,
+              character.only = TRUE,
+              echo = FALSE,
+              give.lines = FALSE,
+              local = TRUE
+            )
+          )),
+          error = function(e) cat("ERROR:", conditionMessage(e), "\n")
+        ),
+        type = "output"
       ),
-      type = "output"
-    ), collapse = "\n")
+      collapse = "\n"
+    )
   }
   out
 }
@@ -79,8 +97,14 @@ t_inst <- proc.time()[["elapsed"]] - t0
 mismatches <- sum(before[stable] != after[stable])
 cat(sprintf(
   "%s\t%d\t%d\t%d\t%d\t%d\t%.2f\t%.2f\n",
-  pkg, report$n_functions, report$n_sites, length(tops), unstable, mismatches,
-  t_plain, t_inst
+  pkg,
+  report$n_functions,
+  report$n_sites,
+  length(tops),
+  unstable,
+  mismatches,
+  t_plain,
+  t_inst
 ))
 
 if (mismatches > 0) {

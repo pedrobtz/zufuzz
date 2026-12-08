@@ -63,23 +63,28 @@ default_artifact_dir <- function() {
 #' writeBin(as.raw(c(0x7a, 0x75, 0x66)), file.path(corpus, "seed"))
 #'
 #' fuzz(target, args = corpus, engine = "none", artifact_dir = tempfile())
-fuzz <- function(test_one_input,
-                 args = commandArgs(trailingOnly = TRUE),
-                 ...,
-                 engine = c("auto", "none", "afl", "libfuzzer"),
-                 before_each = NULL,
-                 rng_seed = NULL,
-                 gc_torture = FALSE,
-                 artifact_dir = NULL,
-                 coverage_out = NULL,
-                 quiet = FALSE) {
+fuzz <- function(
+  test_one_input,
+  args = commandArgs(trailingOnly = TRUE),
+  ...,
+  engine = c("auto", "none", "afl", "libfuzzer"),
+  before_each = NULL,
+  rng_seed = NULL,
+  gc_torture = FALSE,
+  artifact_dir = NULL,
+  coverage_out = NULL,
+  quiet = FALSE
+) {
   engine <- match.arg(engine)
 
   if (!is.function(test_one_input)) {
     stop("zufuzz: `test_one_input` must be a function", call. = FALSE)
   }
   if (length(formals(test_one_input)) < 1L) {
-    stop("zufuzz: `test_one_input` must take one argument, the input bytes", call. = FALSE)
+    stop(
+      "zufuzz: `test_one_input` must take one argument, the input bytes",
+      call. = FALSE
+    )
   }
   if (!is.null(before_each) && !is.function(before_each)) {
     stop("zufuzz: `before_each` must be a function or NULL", call. = FALSE)
@@ -102,7 +107,9 @@ fuzz <- function(test_one_input,
     }
     if (!identical(resolved, "afl")) {
       stop(
-        "zufuzz: engine \"", resolved, "\" is not available in this build of ",
+        "zufuzz: engine \"",
+        resolved,
+        "\" is not available in this build of ",
         "zufuzz yet; use engine = \"none\" to run listed inputs once.",
         call. = FALSE
       )
@@ -226,8 +233,12 @@ with_torture <- function(gc_torture, expr) {
 #' @return A list with `kind` (`"normal"` or `"error"`), and for an error the
 #'   fingerprint, condition and bounded traceback.
 #' @noRd
-invoke_target <- function(test_one_input, bytes, before_each = NULL,
-                          rng_state = NULL) {
+invoke_target <- function(
+  test_one_input,
+  bytes,
+  before_each = NULL,
+  rng_state = NULL
+) {
   # Everything already on the stack belongs to the caller, not to the target.
   base_depth <- length(sys.calls())
 
@@ -282,7 +293,10 @@ invoke_target <- function(test_one_input, bytes, before_each = NULL,
 report_finding <- function(outcome, path) {
   msg <- c(
     "==zufuzz== Uncaught R error",
-    paste0("  classes:     ", paste(outcome$fingerprint$classes, collapse = ", ")),
+    paste0(
+      "  classes:     ",
+      paste(outcome$fingerprint$classes, collapse = ", ")
+    ),
     paste0("  message:     ", outcome$fingerprint$message),
     paste0("  call:        ", outcome$fingerprint$call),
     paste0("  fingerprint: ", outcome$fingerprint$digest),
@@ -294,8 +308,16 @@ report_finding <- function(outcome, path) {
   message(paste(msg, collapse = "\n"))
 }
 
-run_once <- function(test_one_input, inputs, before_each, rng_seed,
-                     gc_torture, artifact_dir, coverage_out, quiet) {
+run_once <- function(
+  test_one_input,
+  inputs,
+  before_each,
+  rng_seed,
+  gc_torture,
+  artifact_dir,
+  coverage_out,
+  quiet
+) {
   rng_state <- NULL
   if (!is.null(rng_seed)) {
     # Captured once and copied back per input: cheaper than re-seeding, and it
@@ -406,7 +428,9 @@ print.zufuzz_run <- function(x, ...) {
   if (!is.na(x$coverage$proportion)) {
     cat(sprintf(
       "  coverage %d/%d sites (%.0f%%)\n",
-      x$coverage$reached, x$coverage$sites, 100 * x$coverage$proportion
+      x$coverage$reached,
+      x$coverage$sites,
+      100 * x$coverage$proportion
     ))
   }
   invisible(x)
@@ -451,8 +475,13 @@ afl_read_input <- function(max_bytes = 1e7) {
 #' after the `.Call()` below executes only in a child.
 #'
 #' @noRd
-run_afl_worker <- function(test_one_input, before_each, rng_seed, gc_torture,
-                           artifact_dir) {
+run_afl_worker <- function(
+  test_one_input,
+  before_each,
+  rng_seed,
+  gc_torture,
+  artifact_dir
+) {
   if (identical(instrumentation_report()$n_sites, 0L)) {
     # AFL decides a target is uninstrumented by looking at the bitmap after
     # its dry run, and aborts outright if it is still all zero -- so the
