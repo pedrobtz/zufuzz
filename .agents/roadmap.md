@@ -1,7 +1,7 @@
 # zufuzz 0.1.0 implementation roadmap
 
 **Status:** planned, third revision (CRAN package + companion engine package)
-**Design:** [design-zufuzz.md](design-zufuzz.md) (packaging is §13, layering §15,
+**Design:** [design.md](design.md) (packaging is §13, layering §15,
 execution models §4, sanitizers §10)
 **Release target:** `zufuzz 0.1.0` on **CRAN**; `zufuzz.libfuzzer 0.1.0` on
 r-universe

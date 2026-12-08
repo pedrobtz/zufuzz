@@ -14,3 +14,8 @@
 ^\.claude$
 ^doc$
 ^Meta$
+^\.superpowers$
+^AGENTS\.md$
+^CRAN-SUBMISSION$
+^air\.toml$
+^\.git-blame-ignore-revs$
