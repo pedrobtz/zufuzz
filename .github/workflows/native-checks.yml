@@ -2,8 +2,8 @@
 # ASan, valgrind, LTO, gctorture and rchk, plus GCC's analyzer and CRAN's
 # special checks. Quick on pull requests; full on the schedule, a manual
 # dispatch and a pull request labelled `full-ci`. `profile` goes to the
-# workflows it changes: quick skips the asan containers, valgrind and cran-special, and
-# runs gctorture at its wide quick step.
+# workflows it changes: quick skips the asan containers, valgrind and
+# cran-special, and runs gctorture at its wide quick step.
 on:
   # No `push:`. Weekly in zufuzz's slot, Saturday 13:00 UTC, and on demand:
   # `gh workflow run native-checks.yml --ref main`.
