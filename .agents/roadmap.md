@@ -30,7 +30,7 @@ zufuzz (CRAN)                                   zufuzz.libfuzzer (r-universe)
  11  docs, CRAN preparation, CI smoke
  12  benchmarks
        Gate C — useful exploration
- 13  0.1.0 release: CRAN submission + companion tag
+ 13  v0.1.0 readiness: release candidate + companion tag
 ```
 
 ## Working rules
@@ -153,7 +153,7 @@ proposed stage table and Gate P.
 - [~] Stage 11 — Documentation, CRAN preparation, CI smoke workflow (CRAN checklist pending)
 - [~] Stage 12 — Benchmarks (overhead published; guided-vs-unguided pending)
 - [ ] Gate C — Useful exploration
-- [ ] Stage 13 — 0.1.0 release
+- [ ] Stage 13 — v0.1.0 readiness
 - [ ] Companion E0 — Foundation with vendored libFuzzer
 - [ ] Companion E1 — Bridge: driver, artifacts, signals, unwind
 - [ ] Companion E2 — In-process sidecars, fingerprint gate, per-input controls
@@ -875,7 +875,7 @@ under at least one engine and discovers meaningful coverage beyond wrapper
 entry in the real package harness. If it fails, profile probe and protocol
 cost before touching mutation or scheduling — those belong to the engines.
 
-## Stage 13 — 0.1.0 release
+## Stage 13 — v0.1.0 readiness
 
 **Depends on:** Gate C; Stages 0–12; companion E3
 **Status:** [ ] not started
@@ -884,13 +884,15 @@ Work: review every export, condition class, result field, sidecar schema, and
 documented limitation against the implementation; freeze instrumentation,
 provider, and protocol versions; run the full CI matrix, the Docker image
 tests, and the benchmarks; confirm generated data is build-ignored; set
-`Version: 0.1.0`, finalize `NEWS.md`; submit `zufuzz` to CRAN; tag
+`Version: 0.1.0`, finalize `NEWS.md`; tag
 `zufuzz.libfuzzer 0.1.0` and confirm it builds on r-universe for Linux and
 macOS.
 
-Complete when Gates A, B, C are recorded as passed, `zufuzz` is accepted on
-CRAN with no NOTE, the companion installs from `Additional_repositories` on
-a clean machine, and the package claims nothing deferred.
+The submission (`pkg-submit`) follows this stage and is not part of it.
+
+Complete when Gates A, B, C are recorded as passed, `R CMD check --as-cran`
+reports no NOTE but the new-submission one, the companion installs from
+`Additional_repositories` on a clean machine, and the package claims nothing deferred.
 
 ---
 
