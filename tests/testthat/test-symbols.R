@@ -124,6 +124,11 @@ undefined_symbols <- function(path) {
 }
 
 test_that("the shared object cannot terminate R or write to its streams", {
+  # Under covr, gcc's --coverage links the gcov runtime into the shared
+  # object, and it calls abort() and the stdio functions to write its .gcda
+  # files. That is the instrumentation, not zufuzz; every other leg checks
+  # the real build.
+  skip_if(identical(Sys.getenv("R_COVR"), "true"), "gcov runtime under covr")
   path <- zufuzz_dll_path()
   skip_if(is.na(path), "zufuzz DLL is not loaded")
   skip_if_not(
