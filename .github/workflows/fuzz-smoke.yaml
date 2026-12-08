@@ -1,21 +1,41 @@
-# A campaign that actually runs, on every push, with a fixed seed and a small
-# budget.
+# A campaign that actually runs, on every pull request that changes code,
+# with a fixed seed and a small budget.
 #
 # Separate from R-CMD-check on purpose: `R CMD check` must never start a
 # campaign, so the thing that proves campaigns still work has to live
 # somewhere else.
 on:
-  # No `push:`: a pull request already checks its merge with main,
-  # and the schedule checks main (r-actions README, "Pushes to main").
+  # No `push:` and no `schedule:` (CLAUDE.md, Continuous integration).
+  # `labeled`/`unlabeled` so that a CI label reruns it.
   pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   workflow_dispatch:
 
 name: fuzz-smoke.yaml
 
 permissions: read-all
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
+  # ci.md: a documentation-only pull request skips the job below.
+  changes:
+    # Labels are decided here, without a runner (ci.md, Labels).
+    if: >-
+      github.event_name != 'pull_request'
+      || contains(github.event.pull_request.labels.*.name, 'full-ci')
+      || !(contains(github.event.pull_request.labels.*.name, 'ci:docs')
+        || contains(github.event.pull_request.labels.*.name, 'ci:minimal')
+        || contains(github.event.pull_request.labels.*.name, 'skip-ci:fuzz-smoke'))
+    uses: pedrobtz/r-actions/.github/workflows/changes.yml@v1
+    with:
+      name: fuzz-smoke
+
   smoke:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.docs-only != 'true' }}
     runs-on: ubuntu-latest
     name: fuzz smoke (afl++)
 
@@ -34,16 +54,9 @@ jobs:
         with:
           needs: check
 
+      # The same AFL++ setup as R-CMD-check.yaml's afl-engine job.
       - name: Install AFL++
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y afl++
-
-      - name: Let AFL see child crashes
-        # AFL detects a crash from how the child died. If core_pattern pipes
-        # cores to a handler, the signal is consumed before AFL sees it and
-        # every finding is silently lost.
-        run: echo core | sudo tee /proc/sys/kernel/core_pattern
+        run: tools/ci/install-afl.sh
 
       - name: Install zufuzz
         run: R CMD INSTALL --no-docs .

@@ -1,0 +1,55 @@
+# The C layer (counters.c, protocol_afl.c, fdp.c, init.c) under UBSan,
+# ASan, valgrind, LTO, gctorture and rchk, plus GCC's analyzer and CRAN's
+# special checks. Quick on pull requests; full on a manual dispatch and on a
+# pull request labelled `full-ci`. `profile` goes to the workflows it
+# changes: quick skips the asan containers, valgrind and cran-special, and
+# runs gctorture at its wide quick step.
+on:
+  # No `push:` and no `schedule:` (CLAUDE.md, Continuous integration); run
+  # main on demand: `gh workflow run native-checks.yml --ref main`.
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+name: native-checks
+
+permissions: read-all
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  sanitizers:
+    uses: pedrobtz/r-actions/.github/workflows/sanitizers.yml@v1
+    with:
+      asan: true
+      # R-devel has no binaries, so its dependencies build from source; pull
+      # requests use R-release, the full profile CRAN's R-devel.
+      r-version: ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && 'release' || 'devel' }}
+      profile: auto
+
+  valgrind:
+    uses: pedrobtz/r-actions/.github/workflows/valgrind.yml@v1
+    with:
+      profile: auto
+
+  lto:
+    uses: pedrobtz/r-actions/.github/workflows/lto.yml@v1
+
+  gctorture:
+    uses: pedrobtz/r-actions/.github/workflows/gctorture.yml@v1
+    with:
+      profile: auto
+      timeout-minutes: 240
+
+  rchk:
+    uses: pedrobtz/r-actions/.github/workflows/rchk.yml@v1
+
+  analyzers:
+    uses: pedrobtz/r-actions/.github/workflows/analyzers.yml@v1
+
+  cran-special:
+    uses: pedrobtz/r-actions/.github/workflows/cran-special.yml@v1
+    with:
+      profile: auto

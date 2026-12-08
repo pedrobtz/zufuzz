@@ -19,3 +19,4 @@
 ^CRAN-SUBMISSION$
 ^air\.toml$
 ^\.git-blame-ignore-revs$
+^tools$
