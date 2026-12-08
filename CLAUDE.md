@@ -22,7 +22,7 @@ and Ruzzy (Ruby): instrument R code so probes feed a counter region, write a
 those two, **the engine is not in this package**. This repository is the
 CRAN package: engine-neutral, no C++, no vendored engine, and no compiled
 code that can terminate R. Engines attach from outside through two seams: an
-`afl-fuzz` binary on `PATH` (`SystemRequirements:`) and, from 0.2.0, the
+`afl-fuzz` binary on `PATH` (`SystemRequirements:`) and the
 `zufuzz.libfuzzer` companion (`Suggests:` + `Additional_repositories:`). With
 neither, everything except running a campaign still works. Imports are
 base/recommended packages plus `digest`, `jsonlite` and `processx`.
@@ -34,7 +34,7 @@ rejected for the same reason. Design §17's decision P4 narrows that rule to
 campaigns for 0.2.0's property testing; read it before touching the rule in
 either direction.
 
-| | this repo, `zufuzz` | `zufuzz.libfuzzer` (separate repo, 0.2.0) |
+| | this repo, `zufuzz` | `zufuzz.libfuzzer` (separate repo) |
 | --- | --- | --- |
 | Ships on | **CRAN** | r-universe only |
 | Contains | R and four C files (`src/`) | vendored libFuzzer, `bridge.cpp` |
@@ -58,13 +58,16 @@ deterministically, and reads sanitizer reports. Roadmap Stages 0–8 and 11 are
 done, Stage 10's worker path and Stage 12's overhead benchmarks are done, and
 Gate B's package-safety half passed. About 7,760 tests.
 
-On 2026-12-08 the 0.1.0 scope was split: everything that needs the
-`zufuzz.libfuzzer` companion (Stage 9 comparison tracing, Stage 10's preload
-half, Gate B's engine half, Gate A, Gate C's guided-vs-unguided arm, the
-companion track E0–E3, track N) moves to 0.2.0. That repository does not
-exist yet. 0.1.0 ships AFL++ and run-once. The roadmap re-plan records this,
-with the bracket stages (Assurance, Full CI, v0.1.0 readiness, Review)
-before submission.
+What is left needs the `zufuzz.libfuzzer` companion, whose repository does
+not exist yet: Stage 9 (comparison tracing), Stage 10's preload half, Gate
+B's engine half, Gate A, Gate C and Stage 12's guided-vs-unguided arm, and
+the companion track E0–E3. On 2026-12-08 the companion was kept in 0.1.0
+rather than deferred: comparison tracing and guided exploration are what
+make zufuzz more than a port of python-afl. zutoml is the first real target
+(its round trip and `toml_validate()`/`toml_parse()` agreement are the
+oracles), with an AFL++ baseline before the companion exists. The roadmap
+re-plan records this, with the bracket stages (Assurance, Full CI, v0.1.0
+readiness, Review) before submission.
 
 Before starting a stage, read the roadmap's progress tracker: each finished
 stage records what was settled and what was found the hard way, and several
@@ -126,7 +129,7 @@ and object generator, the launcher, the R-side reproduction tooling, and the
   `tools::pskill(Sys.getpid(), tools::SIGABRT)`: base R, no compiled
   `abort()`. C routines are leaves that never evaluate R, so no
   `R_UnwindProtect` is needed. Modelled on python-afl.
-- **In-process** (`engine = "libfuzzer"`, companion, 0.2.0): `bridge.cpp`
+- **In-process** (`engine = "libfuzzer"`, the companion): `bridge.cpp`
   calls `LLVMFuzzerRunDriver`, which never returns (libFuzzer `exit()`s: 0 on
   budget, 77 on finding, 70 on timeout). The callback runs the closure under
   `R_UnwindProtect`/`R_tryCatch` so no R `longjmp` crosses C++ frames; an
@@ -211,7 +214,7 @@ top frame that is neither a sanitizer interceptor nor an R evaluator frame.
 `sanitizer_status()` reports `sanitized` only when the runtime is mapped into
 the process; build flags and `LD_PRELOAD` are evidence, not proof.
 
-The companion's in-process path (0.2.0) needs the preload: ASan's runtime
+The companion's in-process path needs the preload: ASan's runtime
 defines the sancov callbacks itself, weakly, and the dynamic linker takes the
 first definition in search order, which is why Atheris ships
 `asan_with_fuzzer.so`. There, always check libFuzzer's "Loaded N modules (M
@@ -246,7 +249,7 @@ neither is byte-driven, so neither composes with coverage guidance.
 
 ### Out of scope for 0.1.0
 
-Everything that needs the companion (above), native coverage as a supported
+Native coverage as a supported
 feature (track N decides), `sanitizer_build()`, `install_engine()` (0.1.0
 prints the package-manager command), a LibAFL backend, comparison tracing on
 AFL++, an R custom-mutator API, regex hooks, S4/R6/RC instrumentation, the
