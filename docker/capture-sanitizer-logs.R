@@ -108,9 +108,20 @@ build <- function(cc, san) {
   )
   lib <- tempfile(sprintf("zufuzz-%s-%s-lib-", cc, san))
   dir.create(lib)
+  # A fresh copy each time: R CMD INSTALL builds in the source tree, and
+  # make would otherwise link the previous variant's objects.
+  copy <- tempfile("zufuzz-fixture-")
+  dir.create(copy)
+  file.copy(src, copy, recursive = TRUE)
   res <- processx::run(
     file.path(R.home("bin"), "R"),
-    c("CMD", "INSTALL", "--no-test-load", paste0("--library=", lib), src),
+    c(
+      "CMD",
+      "INSTALL",
+      "--no-test-load",
+      paste0("--library=", lib),
+      file.path(copy, basename(src))
+    ),
     env = c(Sys.getenv(), options_env(), R_MAKEVARS_USER = makevars),
     error_on_status = FALSE
   )
