@@ -7,7 +7,8 @@
 #
 # expect-pattern: an injected failure must surface as zufuzz's own
 # zufuzz_alloc_error, or as R's allocation error, matched by its wording
-# (the regex compiler's and the connections' included). The baseline loads
+# (the regex compiler's, its assertion after a failed allocation, and the
+# connections' included). The baseline loads
 # digest, which instrument() would otherwise load mid-sweep; R's own
 # crashes under a failed allocation (TRE's regexec(), gzfile()) are listed
 # apart by ignore-crash-pattern, matched on the top R frame.
@@ -33,7 +34,7 @@ jobs:
       run: R_ENABLE_JIT=0 Rscript tools/alloc-exercise.R
       baseline-run: R_ENABLE_JIT=0 Rscript -e 'suppressPackageStartupMessages(library(zufuzz)); invisible(loadNamespace("digest"))'
       max-allocations: 12000
-      expect-pattern: "zufuzz_alloc_error/zufuzz_error/error/condition: zufuzz: cannot allocate|cannot allocate (vector|memory block|[0-9]+ bytes)|[Cc]ould not (re-)?allocate|memory exhausted|out of virtual memory|cannot open file '[^']*\\.rdb': Cannot allocate memory|regcomp error: 'Out of memory'|reason 'Out of memory'|allocation of (gz)?file connection failed"
+      expect-pattern: "zufuzz_alloc_error/zufuzz_error/error/condition: zufuzz: cannot allocate|cannot allocate (vector|memory block|[0-9]+ bytes)|[Cc]ould not (re-)?allocate|memory exhausted|out of virtual memory|cannot open file '[^']*\\.rdb': Cannot allocate memory|regcomp error: 'Out of memory'|reason 'Out of memory'|allocation of (gz)?file connection failed|failed in executing regexp: file 'tre-compile.c'"
       target-pattern: "alloc-exercise: zufuzz_alloc_error/"
       min-target-hits: 1000
       ignore-crash-pattern: "^ 1: (grepl?|sub|gsub|regexpr|gregexpr|regexec|strsplit|gzfile)\\("
