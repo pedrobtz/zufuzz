@@ -1,0 +1,13 @@
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+name: assurance
+
+permissions:
+  contents: read
+
+jobs:
+  assurance:
+    uses: pedrobtz/r-actions/.github/workflows/assurance.yml@v1

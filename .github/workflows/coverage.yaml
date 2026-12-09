@@ -1,0 +1,27 @@
+on:
+  # No `push:`. Weekly on main, in zufuzz's slot, and on demand; the badge
+  # follows.
+  schedule:
+    - cron: "41 13 * * 6"
+  workflow_dispatch:
+  pull_request:
+
+name: coverage
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  coverage:
+    # Holds a write token, so pinned to a commit (ci.md, Workflows).
+    uses: pedrobtz/r-actions/.github/workflows/coverage.yml@fde9cb88b6e3831590bc2eae61b13a43df12cc2b # v1.54.0
+    permissions:
+      contents: write
+    with:
+      # The C files count too: fdp.c is the byte-to-value mapping.
+      native: true
+      # main takes changes only through pull requests, so the badge commit
+      # goes to gh-pages, which the pkgdown deploy also writes to.
+      badge-branch: gh-pages
+      badge-path: badges/coverage.svg

@@ -65,6 +65,35 @@ forbidden_prefixes <- c(
   "LLVMFuzzer"
 )
 
+# A coverage or sanitizer build is not the object CRAN gets. gcc's --coverage
+# links the gcov runtime in, which calls abort() and stdio to write its .gcda
+# files; -fsanitize makes the compiler emit calls to __ubsan_handle_* and
+# __asan_*. Both tests below would then report the instrumentation, not
+# zufuzz, so they skip on such a build and say so. Every plain leg of
+# R-CMD-check still runs them. The build is recognised by its own symbols,
+# by covr's marker, or by the user Makevars r-actions writes for these jobs.
+instrumented_build <- function(path) {
+  nm <- Sys.which("nm")
+  syms <- if (nzchar(nm)) {
+    suppressWarnings(system2(nm, shQuote(path), stdout = TRUE, stderr = FALSE))
+  } else {
+    character()
+  }
+  marker <- paste0(
+    "(__gcov_|__llvm_profile_|__llvm_gcov|__ubsan_handle_|",
+    "__asan_init|__asan_report_|__tsan_init|__msan_init)"
+  )
+  if (any(grepl(marker, syms))) {
+    return(TRUE)
+  }
+  if (identical(Sys.getenv("R_COVR"), "true")) {
+    return(TRUE)
+  }
+  makevars <- Sys.getenv("R_MAKEVARS_USER", path.expand("~/.R/Makevars"))
+  file.exists(makevars) &&
+    any(grepl("--coverage|-fsanitize", readLines(makevars, warn = FALSE)))
+}
+
 zufuzz_dll_path <- function() {
   dll <- getLoadedDLLs()[["zufuzz"]]
   if (is.null(dll)) {
@@ -131,6 +160,7 @@ test_that("the shared object cannot terminate R or write to its streams", {
     "DLL path is stale (package reloaded in-session)"
   )
   skip_if_not(nzchar(Sys.which("nm")), "nm is not available")
+  skip_if(instrumented_build(path), "coverage or sanitizer build")
 
   syms <- undefined_symbols(path)
   skip_if(is.null(syms) || !length(syms), "nm reported no symbols")
@@ -150,6 +180,7 @@ test_that("the shared object references no engine or sanitizer symbol", {
     "DLL path is stale (package reloaded in-session)"
   )
   skip_if_not(nzchar(Sys.which("nm")), "nm is not available")
+  skip_if(instrumented_build(path), "coverage or sanitizer build")
 
   syms <- undefined_symbols(path)
   skip_if(is.null(syms) || !length(syms), "nm reported no symbols")

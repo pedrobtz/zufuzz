@@ -329,14 +329,35 @@ until the roadmap stage that exports them.
 
 ## Continuous integration
 
-- `R-CMD-check.yaml` (hand-rolled, to move to r-actions in #31): five
-  runner/R combinations with no engine installed, the configuration CRAN
-  checks, and an `afl-engine` job that installs `afl++` from apt and runs the
-  engine-dependent tests.
-- `fuzz-smoke.yaml`: a real bounded campaign (`inst/smoke/run-smoke.R`),
-  because `R CMD check` must never start one.
-- `sanitizer.yaml`: the sanitized worker path, end to end.
-- `pkgdown.yaml`: r-actions' `pkgdown.yml`, which keeps `CLAUDE.md` and
-  `AGENTS.md` off the site.
+The shared workflows this package calls:
 
-None of them gates documentation-only pull requests yet (#33).
+- `R-CMD-check.yaml`: `r-cmd-check.yml` with `nosuggests` on, and a second
+  job, `afl-engine`, the only leg with a real engine: one Ubuntu leg whose
+  `pre-install` (`tools/ci/install-afl.sh`) installs AFL++ from apt, so the
+  `engine_available("afl")` tests execute. Every other leg has no engine,
+  the configuration CRAN checks in.
+- `native-checks.yml`: `sanitizers.yml`, `valgrind.yml`, `lto.yml`,
+  `gctorture.yml`, `rchk.yml`, `analyzers.yml` and `cran-special.yml` over
+  the four C files.
+- `coverage.yaml`: `coverage.yml` with `native: true`, pinned to a commit,
+  with its badge on `gh-pages` because `main` takes no direct pushes.
+- `format.yaml`: `air format . --check`, gated by `changes.yml`.
+- `assurance.yaml`: `assurance.yml`, which checks
+  [`.agents/assurance.md`](.agents/assurance.md).
+- `pkgdown.yaml`: `pkgdown.yml`, which keeps `CLAUDE.md` off the site.
+- `cran-release.yaml`: `cran-release.yml`, pinned to a commit.
+
+The package's own, both gated by `changes.yml`:
+
+- `fuzz-smoke.yaml`: a real bounded AFL++ campaign
+  (`inst/smoke/run-smoke.R`), because `R CMD check` must never start one.
+- `sanitizer.yaml`: the sanitized worker path end to end
+  (`docker/verify-sanitizer-path.R`, strict), Linux only: macOS's System
+  Integrity Protection strips `DYLD_INSERT_LIBRARIES`. r-actions'
+  `sanitizers.yml` runs the test suite under ASan; this proves a real
+  sanitized process writes the report `R/sanitizer.R` parses.
+
+zufuzz's weekly slot is Saturday 13:00 UTC: R-CMD-check at 13:29,
+coverage at 13:41, native-checks at 13:59, each in the full profile. Run the
+full set on demand with `gh workflow run R-CMD-check.yaml --ref main` and
+`gh workflow run native-checks.yml --ref main`.
