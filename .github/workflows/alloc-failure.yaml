@@ -13,9 +13,6 @@
 # where the blocks can be counted: tools/fdp/driver.cpp fails each core
 # allocation in turn.
 on:
-  # TEMPORARY: registers the workflow so it can be dispatched before it is on main.
-  push:
-    branches: [stage-15-native-checks]
   schedule:
     - cron: "11 14 * * 6"
   workflow_dispatch:
