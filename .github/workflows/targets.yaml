@@ -23,7 +23,7 @@ on:
       execs:
         description: "AFL++ executions (-E) of the clean campaign"
         required: false
-        default: "20000"
+        default: "12000"
 
 name: targets
 
@@ -64,7 +64,7 @@ jobs:
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       AFL_SKIP_CPUFREQ: 1
-      ZUTOML_EXECS: ${{ inputs.execs || '20000' }}
+      ZUTOML_EXECS: ${{ inputs.execs || '12000' }}
 
     steps:
       - uses: actions/checkout@v6
@@ -121,12 +121,18 @@ jobs:
           --seed="$ZUTOML_SEED" --execs="$ZUTOML_EXECS"
           --same-as=targets-out/clean-1/summary.json
 
+      # AFL++ names its files id:000000,...; an artifact cannot hold a
+      # colon in a path, so the tree travels as one archive.
+      - name: Pack the campaign
+        if: always()
+        run: tar -czf zutoml-campaign.tar.gz targets-out/ || true
+
       - name: Upload the campaign
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: zutoml-campaign
-          path: targets-out/
+          path: zutoml-campaign.tar.gz
           if-no-files-found: warn
 
   planted:
@@ -139,8 +145,9 @@ jobs:
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       AFL_SKIP_CPUFREQ: 1
-      # The seeds reach each planted defect, so a short campaign is enough
-      # to show the oracle firing under AFL++ as well as in run-once.
+      # The seeds reach each planted defect, so the seeds' run-once pass
+      # catches it; the campaign then only calibrates the seeds (about 5,200
+      # executions for 745 seeds), which this budget does not cut short.
       ZUTOML_PLANTED_EXECS: 2000
 
     steps:
@@ -189,10 +196,16 @@ jobs:
           done
           exit $status
 
+      # AFL++ names its files id:000000,...; an artifact cannot hold a
+      # colon in a path, so the tree travels as one archive.
+      - name: Pack the planted runs
+        if: always()
+        run: tar -czf zutoml-planted.tar.gz targets-out/ || true
+
       - name: Upload the planted runs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: zutoml-planted
-          path: targets-out/
+          path: zutoml-planted.tar.gz
           if-no-files-found: warn

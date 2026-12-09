@@ -6,7 +6,7 @@ columns as they are.
 
 - **Statuses:** a cell is a fact, `gap #<issue>` or `n/a: <reason>`.
 - **Written:** 2026-12-08, from the code, by reading each test's
-  assertion. Stage 13's, 14's and 15's rows updated 2026-12-09. A row
+  assertion. Stage 13's to 16's rows updated 2026-12-09. A row
   says what a test compares, not what the design promises.
 
 ## Kinds
@@ -47,6 +47,13 @@ driver; `alloc-failure.yaml` fails each allocation of
 `tools/alloc-exercise.R`, and the driver fails each core allocation and
 counts the blocks left.
 
+`targets.yaml` (own) runs zufuzz on a real package: zutoml, built with
+ASan and UBSan, under a seeded AFL++ campaign with a fixed execution
+budget (`tools/targets/zutoml/`, design §14), on dispatch and in the full
+profile. Its oracles know the answer (validate against parse, the round
+trip, Python's `tomllib`), and three planted defects, one per oracle, must
+each be caught.
+
 ## Boundaries
 
 One row per boundary the package crosses. An oracle knows the answer:
@@ -82,6 +89,7 @@ One row per boundary the package crosses. An oracle knows the answer:
 | AST rewrite keeps semantics | reference implementation: the original closure (`expect_same`); Gate B diffs real packages' examples, in bench only | tests/testthat/test-transform.R; gap #64 |
 | Generated harness (`fuzz_function()`) | the counter region: after one input through the generated harness the target's own sites have hits; real AFL++ runs it to `budget` | tests/testthat/test-fuzz-function.R; tests/testthat/test-afl.R (`afl-engine` job) |
 | `stop_reason` from processx | known answer from planted fixtures under run-once; real AFL for `budget` and `finding` | tests/testthat/test-launcher.R; tests/testthat/test-afl.R |
+| zufuzz over a real package's R surface (zutoml, worker path, ASan and UBSan) | reference implementation: Python's `tomllib` reads the corpus as TOML 1.0.0 and must accept exactly what zutoml accepts with the same toml-test tagged values, outside three listed deviations; round trip: `toml_parse(toml_emit(v))` gives `v` and the same text again; equivalent inputs: `toml_validate()` agrees with `toml_parse()` under both TOML versions; the reference's own reading checked against toml-test's expected values; one planted defect per oracle, each caught | tools/targets/zutoml/harness.R and reference.py (targets.yaml (own), dispatch and full profile) |
 <!-- markdownlint-enable MD013 -->
 
 ## Objects

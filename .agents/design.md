@@ -1374,6 +1374,34 @@ the C core), then under the companion with comparison tracing. The same
 harnesses, corpus and budget under both, plus the unguided baseline, are
 Gate C's real-package evidence.
 
+Settled in Stage 16 (2026-12-09), each where the table above left it open:
+
+- **"Identical" in the round trip is up to the emitter's two documented
+  choices**: a whole double is written as an integer, and a table's own
+  values come before its sub-tables. So the harness compares with integers
+  read as doubles and keys sorted, everything else by `identical()`, and
+  also requires `toml_emit()` of the re-parsed value to give the same text,
+  and that text to validate as TOML 1.0.0. Plain `identical()` fails on 12
+  of toml-test's valid documents with no defect present.
+- **The validate oracle runs under both TOML versions zutoml reads**, and
+  adds that a document valid as 1.0.0 is valid as 1.1.0, which only
+  relaxes 1.0.0. `zutoml_unrepresentable` (valid TOML that R cannot hold)
+  is the one refusal of `toml_parse()` that `toml_validate()` accepts.
+- **The reference reads TOML 1.0.0 on both sides**: tomllib reads only
+  1.0.0, and zutoml reads it with `version = "1.0.0"`. So no deviation
+  for a TOML-version feature arises; the listed deviations are valid TOML
+  R cannot hold, zutoml's resource limits, and tomllib's recursion limit,
+  each with its reason in `reference.py`.
+- **"Sanitized" is sanitizer.yaml's configuration**: zutoml built with ASan
+  and UBSan, and the ASan runtime preloaded into the R that runs the
+  harness (`AFL_PRELOAD` under AFL++), not a sanitized build of R. The
+  sanitized R images were not practical in one job: `rocker/r-devel-san`
+  is built with UBSan only, and `wch1/r-debug` is a 2.4 GB image on Ubuntu
+  22.04, with no Python new enough for tomllib.
+- **The seeds run once before the campaign**: AFL++ skips a seed that
+  crashes and records nothing for it, so a defect the seeds reach would
+  otherwise go unreported.
+
 ## 15. Architecture and implementation map
 
 ### Four layers, one direction of dependency

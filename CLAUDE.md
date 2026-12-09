@@ -391,7 +391,7 @@ The shared workflows this package calls:
   `tools/fuzz/harness-*.R` (design §14), 60 seconds each on a pull
   request and 300 in the full profile.
 
-The package's own, both gated by `changes.yml`:
+The package's own, each gated by `changes.yml`:
 
 - `fuzz-smoke.yaml`: a real bounded AFL++ campaign
   (`inst/smoke/run-smoke.R`), because `R CMD check` must never start one.
@@ -402,6 +402,13 @@ The package's own, both gated by `changes.yml`:
   sanitized process writes the report `R/sanitizer.R` parses. Its
   `captured-logs` job builds a fixture with gcc and clang under ASan and
   UBSan, reads each report to its known answer, and uploads the logs.
+- `targets.yaml`: zufuzz on a real package, zutoml under AFL++
+  (`tools/targets/zutoml/`, design §14), on dispatch and in the full
+  profile only. zutoml from GitHub at a pinned commit, built with ASan and
+  UBSan and the runtime preloaded; a seeded campaign with a fixed `-E`,
+  run twice for the same fingerprints; Python's `tomllib` over the corpus
+  (`reference.py`); and three planted defects, each caught by its oracle.
+  zutoml is not a dependency of zufuzz in either direction.
 
 zufuzz's weekly slot is Saturday 13:00 UTC: R-CMD-check at 13:29,
 coverage at 13:41, native-checks at 13:59, each in the full profile. Run the

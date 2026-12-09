@@ -8,7 +8,9 @@ zutoml read as TOML 1.0.0 (tagged.R, run here with Rscript), and compares:
   form, every scalar with the same TOML type and the same value.
 
 A disagreement is a finding unless its category is in DEVIATIONS, each with
-the reason it is not one. Exits 1 on any other disagreement.
+the reason it is not one. Exits 1 on any other disagreement, and 2 when the
+replay itself could not run (zutoml's side failed), so that a broken replay
+is never read as a caught defect.
 
     python3 -I tools/targets/zutoml/reference.py [--report out.json] PATH...
 
@@ -199,9 +201,17 @@ def tomllib_read(data):
 def zutoml_read(paths, rscript):
     with tempfile.TemporaryDirectory() as tmp:
         out = os.path.join(tmp, "zutoml.json")
+        env = dict(os.environ)
+        # A zutoml built with ASan loads only into an R that has the runtime
+        # preloaded; this process stays unsanitized.
+        preload = os.environ.get("ZUTOML_ASAN_RUNTIME")
+        if preload:
+            env["LD_PRELOAD"] = preload
+            env.setdefault("ASAN_OPTIONS", "detect_leaks=0:alloc_dealloc_mismatch=0")
         subprocess.run(
             [rscript, "--vanilla", os.path.join(HERE, "tagged.R"), out] + paths,
             check=True,
+            env=env,
         )
         with open(out, encoding="utf-8") as f:
             return json.load(f)
@@ -231,11 +241,16 @@ def classify(z, data):
 def replay(paths, rscript, report):
     records = zutoml_read(paths, rscript)
     counts = {"documents": 0, "accepted": 0, "agree": 0}
+    # AFL's queue starts as a copy of the seeds: each document once.
+    seen = set()
     by_category = {}
     failures = []
     for z in records:
         with open(z["file"], "rb") as f:
             data = f.read()
+        if data in seen:
+            continue
+        seen.add(data)
         counts["documents"] += 1
         counts["accepted"] += z["status"] == "accept"
         c = classify(z, data)
@@ -323,7 +338,11 @@ def main():
         return self_test(a.self_test)
     if not a.paths:
         ap.error("no corpus given")
-    return replay(a.paths, a.rscript, a.report)
+    try:
+        return replay(a.paths, a.rscript, a.report)
+    except (subprocess.CalledProcessError, OSError, ValueError) as e:
+        print("reference: the replay did not run: %s" % e, file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

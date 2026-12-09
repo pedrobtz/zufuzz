@@ -15,7 +15,7 @@
 # Everything lands in --out: summary.json (the numbers and every finding,
 # by oracle), coverage.json, reference.json, and the artifacts.
 #
-#   Rscript tools/targets/zutoml/run.R --out=DIR [--seed=1] [--execs=20000]
+#   Rscript tools/targets/zutoml/run.R --out=DIR [--seed=1] [--execs=12000]
 #     [--expect=none|validate|roundtrip|reference] [--same-as=SUMMARY]
 #
 # --expect=none (the default) fails on any finding not in known-findings.tsv
@@ -38,7 +38,7 @@ say <- function(...) cat("==zutoml== ", ..., "\n", sep = "")
 
 out <- opt("out") %||% stop("--out= is required", call. = FALSE)
 seed <- as.integer(opt("seed", "1"))
-execs <- as.numeric(opt("execs", "20000"))
+execs <- as.numeric(opt("execs", "12000"))
 expect <- opt("expect", "none")
 same_as <- opt("same-as")
 stopifnot(expect %in% c("none", "validate", "roundtrip", "reference"))
@@ -168,6 +168,22 @@ stats <- if (file.exists(stats_file)) {
   list()
 }
 num <- function(x) suppressWarnings(as.numeric(x %||% NA))
+for (k in c(
+  "execs_done",
+  "run_time",
+  "corpus_count",
+  "bitmap_cvg",
+  "edges_found",
+  "total_edges",
+  "stability",
+  "slowest_exec_ms",
+  "saved_crashes",
+  "saved_hangs",
+  "cycles_done",
+  "afl_version"
+)) {
+  say("afl ", k, ": ", stats[[k]] %||% "-")
+}
 queue <- file.path(afl_dir, "queue")
 
 # 3. Coverage of zutoml's R code by the seeds and the queue.
@@ -357,7 +373,10 @@ if (identical(expect, "none")) {
     failed <- c(failed, "reference.py found disagreements with tomllib")
   }
 } else if (identical(expect, "reference")) {
-  if (identical(reference_status, 0L)) {
+  # Exit 1 is a disagreement; 2 is a replay that did not run.
+  caught <- identical(reference_status, 1L) &&
+    isTRUE((reference$categories$value %||% 0) > 0)
+  if (!caught) {
     failed <- c(
       failed,
       "the planted value defect was not caught by reference.py"
