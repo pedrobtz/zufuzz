@@ -155,3 +155,11 @@ test_that("issue #47: a branch run 255, 256 or 257 times is reported reached", {
     )
   }
 })
+
+test_that("issue #49: fuzz_file() has no coverage argument for it to ignore", {
+  # Decided in Stage 14 (#61): coverage is reported by fuzz(coverage_out =)
+  # over a corpus, and the launcher's never-read `coverage` flag was removed
+  # rather than left promising a report.
+  expect_false("coverage" %in% names(formals(fuzz_file)))
+  expect_false("coverage" %in% names(formals(fuzz_function)))
+})

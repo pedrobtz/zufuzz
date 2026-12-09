@@ -4,16 +4,6 @@
 # platform, and *returns*. replay(), coverage reporting and the whole Windows
 # story are built on it, so it gets tested directly rather than through them.
 
-corpus_of <- function(...) {
-  dir <- tempfile("zufuzz-corpus-")
-  dir.create(dir, recursive = TRUE)
-  inputs <- list(...)
-  for (i in seq_along(inputs)) {
-    writeBin(inputs[[i]], file.path(dir, sprintf("input-%02d", i)))
-  }
-  dir
-}
-
 test_that("run-once runs every input and returns", {
   seen <- list()
   target <- function(data) {
@@ -332,4 +322,61 @@ test_that("a run prints its shape", {
     ),
     "zufuzz run"
   )
+})
+
+# -- campaign state comes back (#46, #72) ----------------------------------
+
+test_that("issue #46: the caller's gctorture step comes back", {
+  withr::defer(gctorture2(0L))
+  for (gc in list(TRUE, 5L)) {
+    gctorture2(1000L)
+    with_torture(gc, NULL)
+    expect_identical(gctorture2(0L), 1000L, info = format(gc))
+  }
+  # And off stays off.
+  with_torture(5L, NULL)
+  expect_identical(gctorture2(0L), 0L)
+})
+
+test_that("issue #72: a before_each that errors unwinds fuzz()'s state", {
+  withr::defer(gctorture2(0L))
+  had_seed <- exists(".Random.seed", envir = globalenv(), inherits = FALSE)
+  saved <- if (had_seed) get(".Random.seed", envir = globalenv())
+  withr::defer(
+    if (had_seed) {
+      assign(".Random.seed", saved, envir = globalenv())
+    } else if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
+      rm(".Random.seed", envir = globalenv())
+    }
+  )
+  corpus <- corpus_of(as.raw(1))
+  run <- function() {
+    fuzz(
+      function(data) NULL,
+      args = corpus,
+      engine = "none",
+      quiet = TRUE,
+      artifact_dir = tempfile(),
+      before_each = function() stop("setup failed"),
+      rng_seed = 1L,
+      gc_torture = 5L
+    )
+  }
+
+  # No seed before: none after.
+  if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
+    rm(".Random.seed", envir = globalenv())
+  }
+  gctorture2(1000L)
+  expect_error(run(), "setup failed")
+  expect_identical(gctorture2(0L), 1000L)
+  expect_false(state$in_fuzz)
+  expect_false(exists(".Random.seed", envir = globalenv(), inherits = FALSE))
+
+  # A seed before: the same one after.
+  set.seed(42)
+  before <- get(".Random.seed", envir = globalenv())
+  expect_error(run(), "setup failed")
+  expect_false(state$in_fuzz)
+  expect_identical(get(".Random.seed", envir = globalenv()), before)
 })

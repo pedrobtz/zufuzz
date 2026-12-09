@@ -14,7 +14,6 @@ fuzz_file(
   runs = Inf,
   artifact_dir = NULL,
   env = character(),
-  coverage = FALSE,
   quiet = FALSE
 )
 }
@@ -25,20 +24,20 @@ fuzz_file(
 
 \item{args}{Extra arguments passed through to the harness.}
 
-\item{...}{Engine flags, as named arguments.}
+\item{...}{Engine flags, as named arguments. \code{timeout} is in seconds on
+every engine; under \code{"afl"} it becomes afl-fuzz's \code{-t} in milliseconds.}
 
 \item{engine}{Which engine to run under; \code{"auto"} picks the best available.}
 
-\item{time_limit}{Seconds before the campaign is stopped.}
+\item{time_limit}{Seconds before the campaign is stopped, or \code{Inf}.}
 
-\item{runs}{Maximum inputs to try.}
+\item{runs}{Maximum inputs to try, or \code{Inf}. Under \code{"none"} the harness
+runs at most this many of its inputs; under \code{"afl"} it is \code{-E}.}
 
 \item{artifact_dir}{Where findings are collected. A temporary directory by
 default, so a run cannot quietly litter the working directory.}
 
 \item{env}{Named character vector of extra environment variables.}
-
-\item{coverage}{Report coverage over the corpus after the run.}
 
 \item{quiet}{Suppress the summary.}
 }

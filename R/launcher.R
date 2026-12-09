@@ -16,14 +16,15 @@
 #' @param path Path to the harness script.
 #' @param corpus Corpus directory, or `NULL`.
 #' @param args Extra arguments passed through to the harness.
-#' @param ... Engine flags, as named arguments.
+#' @param ... Engine flags, as named arguments. `timeout` is in seconds on
+#'   every engine; under `"afl"` it becomes afl-fuzz's `-t` in milliseconds.
 #' @param engine Which engine to run under; `"auto"` picks the best available.
-#' @param time_limit Seconds before the campaign is stopped.
-#' @param runs Maximum inputs to try.
+#' @param time_limit Seconds before the campaign is stopped, or `Inf`.
+#' @param runs Maximum inputs to try, or `Inf`. Under `"none"` the harness
+#'   runs at most this many of its inputs; under `"afl"` it is `-E`.
 #' @param artifact_dir Where findings are collected. A temporary directory by
 #'   default, so a run cannot quietly litter the working directory.
 #' @param env Named character vector of extra environment variables.
-#' @param coverage Report coverage over the corpus after the run.
 #' @param quiet Suppress the summary.
 #' @return A `zufuzz_result`.
 #' @export
@@ -37,13 +38,14 @@ fuzz_file <- function(
   runs = Inf,
   artifact_dir = NULL,
   env = character(),
-  coverage = FALSE,
   quiet = FALSE
 ) {
   engine <- match.arg(engine)
   if (!file.exists(path)) {
     stop("zufuzz: no such harness: ", path, call. = FALSE)
   }
+  check_seconds(time_limit, "time_limit", allow_inf = TRUE)
+  check_runs(runs)
   warn_if_unsanitized(env)
 
   resolved <- resolve_engine(engine)
@@ -92,7 +94,19 @@ fuzz_file <- function(
     child_env[[nm]] <- env[[nm]]
   }
 
-  argv <- c("--vanilla", path, corpus, args, flag_arguments(list(...)))
+  # Run-once reads `-runs=N` the way libFuzzer does, so the budget means the
+  # same thing under every engine (#81).
+  budget_flag <- if (is.finite(runs)) {
+    paste0("-runs=", format(runs, scientific = FALSE))
+  }
+  argv <- c(
+    "--vanilla",
+    path,
+    corpus,
+    args,
+    flag_arguments(list(...)),
+    budget_flag
+  )
   argv <- argv[!is.na(argv) & nzchar(argv)]
 
   started <- Sys.time()
@@ -105,7 +119,10 @@ fuzz_file <- function(
       # processx wants a time interval, and treats Inf as "no limit"; NULL is
       # rejected outright.
       timeout = if (is.finite(time_limit)) time_limit else Inf,
-      stderr_to_stdout = FALSE
+      stderr_to_stdout = FALSE,
+      # A target's own children die with it, even those in a process group
+      # of their own, when the run ends, times out or is interrupted (#73).
+      cleanup_tree = TRUE
     ),
     # Ctrl-C in the caller must not leave an orphan; processx kills the child
     # when the run is interrupted, and this turns it into a result rather than
@@ -322,7 +339,16 @@ afl_flag_arguments <- function(dots) {
   }
   unlist(
     lapply(nms, function(nm) {
-      c(afl_flag_map[[nm]], as.character(dots[[nm]]))
+      value <- dots[[nm]]
+      if (identical(nm, "timeout")) {
+        # Seconds, as everywhere else in zufuzz; afl-fuzz's -t is in
+        # milliseconds (#81).
+        value <- format(
+          round(check_seconds(value, "timeout") * 1000),
+          scientific = FALSE
+        )
+      }
+      c(afl_flag_map[[nm]], as.character(value))
     }),
     use.names = FALSE
   )
@@ -411,7 +437,10 @@ run_afl_campaign <- function(
       afl_command(afl, corpus, out_dir, harness, args, dots, time_limit, runs),
       env = child_env,
       error_on_status = FALSE,
-      timeout = if (is.finite(time_limit)) time_limit * 3 + 60 else Inf
+      timeout = if (is.finite(time_limit)) time_limit * 3 + 60 else Inf,
+      # afl-fuzz, its forked targets and anything they started; a killed
+      # afl-fuzz otherwise leaves its workers running (#73).
+      cleanup_tree = TRUE
     ),
     interrupt = function(cnd) {
       structure(list(interrupted = TRUE), class = "zufuzz_interrupted")
@@ -512,7 +541,8 @@ afl_tool <- function(tool, args, timeout = 300, env = character()) {
     args,
     env = child_env,
     error_on_status = FALSE,
-    timeout = timeout
+    timeout = timeout,
+    cleanup_tree = TRUE
   )
 }
 

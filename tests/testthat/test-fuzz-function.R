@@ -4,13 +4,6 @@
 # bytes, corpus is positional, and a campaign ends the caller's process. This
 # generates the harness that intent implies and runs that.
 
-skip_without_install <- function() {
-  skip_if(
-    is.na(installed_zufuzz_lib()),
-    "zufuzz is not installed; fuzz_function() runs its harness in a child"
-  )
-}
-
 test_that("a generic condition class in expect is rejected up front", {
   # Catching `error` would catch the defects the campaign exists to find, so
   # this is refused before anything runs rather than silently hiding results.
@@ -162,4 +155,41 @@ test_that("the harness path is reported so it can be promoted", {
   expect_identical(result$harness, out)
   expect_true(file.exists(out))
   expect_silent(parse(out))
+})
+
+test_that("issue #44: the target's own sites count after one input", {
+  withr::defer(clean_slate())
+  spec <- describe_target(digest::digest, quote(digest::digest))
+  src <- harness_source(
+    spec,
+    input = "raw",
+    expect = character(),
+    instrument = NULL
+  )
+  exprs <- parse(text = src)
+  heads <- vapply(
+    exprs,
+    function(e) if (is.call(e)) deparse(e[[1L]]) else "",
+    character(1)
+  )
+  # Everything but loading zufuzz and starting the campaign.
+  env <- new.env(parent = asNamespace("zufuzz"))
+  for (e in exprs[!heads %in% c("library", "fuzz")]) {
+    eval(e, env)
+  }
+  counter_reset()
+  env$test_one_input(as.raw(1:8))
+  sites <- coverage_sites()
+  own <- sites[sites[["function"]] == "digest:::digest", , drop = FALSE]
+  expect_gt(nrow(own), 0L)
+  expect_gt(sum(own$hits), 0L)
+})
+
+test_that("issue #44: the generated harness follows the engine it is run under", {
+  spec <- list(kind = "name", pkg = "digest", name = "getVDigest")
+  src <- harness_source(spec, "raw", character(), NULL)
+  expect_identical(
+    utils::tail(src, 1L),
+    "fuzz(test_one_input, engine = \"auto\", quiet = TRUE)"
+  )
 })

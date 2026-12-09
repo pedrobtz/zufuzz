@@ -20,11 +20,13 @@
 #' @param finding Path to the artifact.
 #' @param out Where to write the minimized artifact. Defaults to a file beside
 #'   `finding` with a `.min` suffix.
-#' @param runs Maximum number of candidates to try. Each one is a fresh
-#'   process, so this is the real cost control.
+#' @param runs Maximum number of runs, at least 3, or `Inf` for no limit.
+#'   Each run is a fresh process, so this is the real cost control. One run
+#'   confirms the finding and one is kept back to reconfirm the result, so a
+#'   budget the reducer exhausts still ends with a confirmed answer.
 #' @param accelerate Use `afl-tmin` first when it is available, then finish
 #'   with the gated reducer. The accelerator is never trusted on its own.
-#' @param timeout Seconds allowed for each candidate.
+#' @param timeout Seconds allowed for each run, as in [replay()].
 #' @return A `zufuzz_minimize`.
 #' @export
 minimize <- function(
@@ -41,12 +43,22 @@ minimize <- function(
   if (!file.exists(finding)) {
     stop("zufuzz: no such artifact: ", finding, call. = FALSE)
   }
-  if (!is.numeric(runs) || length(runs) != 1L || is.na(runs) || runs < 3) {
+  if (
+    !is.numeric(runs) ||
+      length(runs) != 1L ||
+      is.na(runs) ||
+      runs < 3 ||
+      (is.finite(runs) && runs != floor(runs))
+  ) {
     # Fewer than three leaves no budget to confirm the original, try anything,
     # and reconfirm the result -- so the answer would be untrustworthy rather
     # than merely unminimized.
-    stop("zufuzz: `runs` must be at least 3", call. = FALSE)
+    zufuzz_abort(
+      "zufuzz: `runs` must be a whole number of at least 3, or Inf",
+      "zufuzz_bad_argument"
+    )
   }
+  check_seconds(timeout, "timeout")
 
   recorded <- read_sidecar(finding)
   refusal <- refuse_to_minimize(recorded)
@@ -55,8 +67,13 @@ minimize <- function(
   }
   target_fp <- recorded$fingerprint
 
+  # Kept in doubles, so `runs = Inf` is a budget rather than NA (#42). The
+  # last run is held back for the reconfirmation: the reducer used to spend
+  # it, and a candidate it had confirmed came back "did not reconfirm".
   budget <- new.env(parent = emptyenv())
-  budget$left <- as.integer(runs)
+  budget$limit <- as.double(runs)
+  budget$used <- 0
+  budget$reserve <- 1
 
   # Confirm before shrinking. Minimizing something that no longer reproduces
   # would produce a confident answer about nothing.
@@ -87,6 +104,7 @@ minimize <- function(
 
   # Reconfirm what is actually being handed back, not what the last accepted
   # candidate was believed to be.
+  budget$reserve <- 0
   confirmed <- still_fails(harness, bytes, target_fp, timeout, budget)
 
   out <- out %||% paste0(finding, ".min")
@@ -117,7 +135,7 @@ minimize <- function(
       original_bytes = length(original),
       minimized_bytes = length(bytes),
       fingerprint = target_fp,
-      runs_used = as.integer(runs) - budget$left
+      runs_used = as.integer(budget$used)
     )
   )
 }
@@ -169,10 +187,10 @@ refuse_native_minimize <- function(native) {
 # a *different* error as a normal run, so an accelerator that only knows
 # "crashed or not" still cannot wander into another bug.
 still_fails <- function(harness, bytes, target_fp, timeout, budget) {
-  if (budget$left <= 0L) {
+  if (budget_left(budget) <= 0) {
     return(FALSE)
   }
-  budget$left <- budget$left - 1L
+  budget$used <- budget$used + 1
 
   path <- tempfile("zufuzz-candidate-")
   on.exit(unlink(path), add = TRUE)
@@ -187,18 +205,23 @@ still_fails <- function(harness, bytes, target_fp, timeout, budget) {
     identical(result$fingerprint, target_fp)
 }
 
+# Runs still available to spend, after the one held back for reconfirming.
+budget_left <- function(budget) {
+  budget$limit - budget$reserve - budget$used
+}
+
 # Delta debugging over the bytes: try removing ever-finer slices, keeping any
 # removal that still fails the same way. Simple, engine-free, and it works on
 # Windows -- which is the point of not delegating.
 reduce_bytes <- function(harness, bytes, target_fp, timeout, budget) {
   n <- 2L
-  while (length(bytes) >= 2L && budget$left > 0L) {
+  while (length(bytes) >= 2L && budget_left(budget) > 0) {
     size <- max(1L, length(bytes) %/% n)
     starts <- seq(1L, length(bytes), by = size)
     removed_any <- FALSE
 
     for (start in starts) {
-      if (budget$left <= 0L) {
+      if (budget_left(budget) <= 0) {
         break
       }
       end <- min(start + size - 1L, length(bytes))

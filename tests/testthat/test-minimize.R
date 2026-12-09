@@ -5,28 +5,6 @@
 # `-minimize_crash` nor `afl-tmin` does, and the whole reason this is written
 # in R rather than delegated.
 
-skip_without_install <- function() {
-  skip_if(
-    is.na(installed_zufuzz_lib()),
-    "zufuzz is not installed; each candidate is a fresh process"
-  )
-}
-
-harness <- function(name) test_path("fixtures", name)
-
-# Produce a real finding the way a campaign would.
-make_finding <- function(harness_name, bytes) {
-  artifacts <- tempfile("zufuzz-found-")
-  input <- write_input(bytes, tempfile("zufuzz-in-"), "seed")
-  run_harness(harness(harness_name), input, artifacts)
-  found <- list.files(
-    artifacts,
-    pattern = "^crash-[0-9a-f]+$",
-    full.names = TRUE
-  )
-  if (!length(found)) NA_character_ else found[[1L]]
-}
-
 test_that("runs below three is rejected", {
   h <- harness("harness-reducible.R")
   artifact <- tempfile()
@@ -204,4 +182,61 @@ test_that("a minimize result prints", {
 
   refused <- new_minimize_result("x", NA_character_, "because", list())
   expect_output(print(refused), "refused")
+})
+
+# -- the run budget (#42) --------------------------------------------------
+
+test_that("issue #42: runs that are not a count of at least 3 are refused", {
+  h <- harness("harness-reducible.R")
+  artifact <- tempfile()
+  writeBin(charToRaw("zf"), artifact)
+  for (bad in list(NA, NA_real_, "10", c(5, 6), -Inf, NaN, 3.5)) {
+    expect_error(
+      minimize(h, artifact, runs = bad),
+      class = "zufuzz_bad_argument"
+    )
+  }
+})
+
+test_that("issue #42: runs = 3 still ends with a reconfirmed result", {
+  skip_without_install()
+  artifact <- make_finding("harness-reducible.R", charToRaw("aazfbb"))
+  expect_false(is.na(artifact))
+
+  # One run confirms the original, one tries a candidate, and the last one is
+  # kept for the reconfirmation, which the reducer used to spend.
+  result <- minimize(harness("harness-reducible.R"), artifact, runs = 3)
+  expect_true(is.na(result$refused))
+  expect_true(file.exists(result$minimized))
+  expect_identical(result$stats$runs_used, 3L)
+})
+
+test_that("issue #42: runs = Inf means no limit", {
+  skip_without_install()
+  artifact <- make_finding("harness-reducible.R", charToRaw("aazfbb"))
+  expect_false(is.na(artifact))
+
+  result <- minimize(harness("harness-reducible.R"), artifact, runs = Inf)
+  expect_true(is.na(result$refused))
+  expect_identical(read_input(result$minimized), charToRaw("zf"))
+  expect_true(is.finite(result$stats$runs_used))
+})
+
+test_that("issue #42: a budget the reducer exhausts still reconfirms", {
+  skip_without_install()
+  artifact <- make_finding(
+    "harness-reducible.R",
+    charToRaw("aaaaaaaaaaaazfaaaaaaaaaaaa")
+  )
+  expect_false(is.na(artifact))
+
+  # 26 bytes cannot be reduced to the marker in six runs, so the reducer runs
+  # out; the smallest confirmed candidate is still handed back, reconfirmed.
+  result <- minimize(harness("harness-reducible.R"), artifact, runs = 6)
+  expect_true(is.na(result$refused))
+  expect_identical(result$stats$runs_used, 6L)
+  minimized <- read_input(result$minimized)
+  expect_lt(length(minimized), 26L)
+  again <- replay(harness("harness-reducible.R"), result$minimized)
+  expect_identical(again$fingerprint, read_sidecar(artifact)$fingerprint)
 })

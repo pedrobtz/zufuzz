@@ -10,7 +10,7 @@
 
 test_that("AFL flags map to afl-fuzz options, and unknown ones are refused", {
   expect_identical(afl_flag_arguments(list(dict = "d.txt")), c("-x", "d.txt"))
-  expect_identical(afl_flag_arguments(list(timeout = 100)), c("-t", "100"))
+  expect_identical(afl_flag_arguments(list(timeout = 2)), c("-t", "2000"))
   expect_identical(
     afl_flag_arguments(list(dict = "d.txt", memory = "none")),
     c("-x", "d.txt", "-m", "none")
@@ -597,4 +597,37 @@ test_that("a POSIX segment smaller than the map size is refused", {
   .Call(C_zufuzz_afl_detach)
   counter_thaw()
   expect_identical(attach_with_env(paste0("/", name), "8192")$attached, FALSE)
+})
+
+test_that("issue #44: fuzz_function() runs as an AFL campaign and ends in budget", {
+  skip_without_afl()
+  skip_if(is.na(installed_zufuzz_lib()), "zufuzz is not installed")
+  result <- fuzz_function(
+    digest::digest,
+    corpus = corpus_with(charToRaw("aa")),
+    engine = "afl",
+    time_limit = 20,
+    quiet = TRUE
+  )
+  expect_identical(result$engine, "afl")
+  expect_identical(result$stop_reason, "budget")
+  expect_length(result$findings, 0L)
+})
+
+test_that("issue #81: an AFL timeout in seconds lets a slow target run", {
+  skip_without_afl()
+  skip_if(is.na(installed_zufuzz_lib()), "zufuzz is not installed")
+  # Each input takes half a second. Read as milliseconds, `timeout = 5`
+  # times out every seed and afl-fuzz refuses to start.
+  result <- fuzz_file(
+    test_path("fixtures", "harness-sleep.R"),
+    corpus = corpus_with(charToRaw("aa")),
+    engine = "afl",
+    time_limit = 20,
+    timeout = 5,
+    env = c(ZUFUZZ_TEST_SLEEP = "0.5"),
+    quiet = TRUE
+  )
+  expect_identical(result$stop_reason, "budget")
+  expect_length(result$findings, 0L)
 })

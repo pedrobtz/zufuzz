@@ -37,7 +37,8 @@ default_artifact_dir <- function() {
 #' @param args Character vector of inputs: file paths, or directories whose
 #'   files are each run once. Defaults to the command line, so a harness run
 #'   as `Rscript harness.R corpus/` does the obvious thing.
-#' @param ... Engine flags. Accepted and validated by the engine.
+#' @param ... Engine flags. Accepted and validated by the engine. Run-once
+#'   reads one flag from `args`, libFuzzer's `-runs=N`: run at most N inputs.
 #' @param engine Which execution model to use. `"auto"` picks the best
 #'   available, which with no engine installed is `"none"`.
 #' @param before_each A zero-argument function run before each input. Not
@@ -155,7 +156,7 @@ fuzz <- function(
 
   run_once(
     test_one_input = test_one_input,
-    inputs = collect_inputs(args),
+    inputs = utils::head(collect_inputs(args), runs_flag(args)),
     before_each = before_each,
     rng_seed = rng_seed,
     gc_torture = gc_torture,
@@ -203,6 +204,25 @@ collect_inputs <- function(args) {
   out[!dir.exists(out)]
 }
 
+# `-runs=N` among the flags, as libFuzzer spells it: run at most N inputs.
+# The last one given wins, as on libFuzzer's command line. Anything that is
+# not a whole number of at least zero is refused rather than ignored.
+runs_flag <- function(args) {
+  hit <- grep("^-runs=", args, value = TRUE)
+  if (!length(hit)) {
+    return(Inf)
+  }
+  value <- sub("^-runs=", "", utils::tail(hit, 1L))
+  n <- suppressWarnings(as.numeric(value))
+  if (!isTRUE(n >= 0) || (is.finite(n) && n != floor(n))) {
+    zufuzz_abort(
+      sprintf("zufuzz: -runs=%s is not a number of inputs", value),
+      "zufuzz_bad_argument"
+    )
+  }
+  n
+}
+
 read_input <- function(path) {
   readBin(path, what = "raw", n = file.info(path)$size)
 }
@@ -210,18 +230,18 @@ read_input <- function(path) {
 # gctorture is process-global, so it is always restored -- including when the
 # target errors. This is the R-specific complement to a sanitizer: it makes a
 # missing PROTECT in native code fail where it happens rather than later.
+#
+# The caller's step is what comes back, not "off" (#46): gctorture2() returns
+# the step it replaced, and that is restored. Its `wait` and
+# `inhibit_release` cannot be read back from R, so they return to
+# gctorture2()'s defaults for that step.
 with_torture <- function(gc_torture, expr) {
   if (isFALSE(gc_torture) || is.null(gc_torture)) {
     return(expr)
   }
-  if (isTRUE(gc_torture)) {
-    previous <- gctorture(TRUE)
-    on.exit(gctorture(previous), add = TRUE)
-  } else {
-    step <- as.integer(gc_torture)
-    gctorture2(step)
-    on.exit(gctorture2(0L), add = TRUE)
-  }
+  step <- if (isTRUE(gc_torture)) 1L else as.integer(gc_torture)
+  previous <- gctorture2(step)
+  on.exit(gctorture2(previous), add = TRUE)
   expr
 }
 
@@ -250,6 +270,13 @@ invoke_target <- function(
   }
 
   frames <- NULL
+  fns <- NULL
+  capture <- function(e) {
+    # Captured here, while the stack still exists; by the time tryCatch runs
+    # the frames are gone.
+    frames <<- sys.calls()
+    fns <<- lapply(seq_along(frames), sys.function)
+  }
   cnd <- tryCatch(
     {
       withCallingHandlers(
@@ -257,11 +284,7 @@ invoke_target <- function(
           test_one_input(bytes)
           NULL
         },
-        error = function(e) {
-          # Captured here, while the stack still exists; by the time tryCatch
-          # runs the frames are gone.
-          frames <<- sys.calls()
-        }
+        error = capture
       )
     },
     error = function(e) e
@@ -271,7 +294,14 @@ invoke_target <- function(
     return(list(kind = "normal"))
   }
 
-  fp <- fingerprint_condition(cnd)
+  site <- signal_site(
+    frames,
+    fns,
+    base_depth = base_depth,
+    skip = list(capture, base::.handleSimpleError),
+    cnd = cnd
+  )
+  fp <- fingerprint_condition(cnd, site = site)
   expected <- expected_fingerprint()
   if (!is.null(expected) && !identical(fp$digest, expected)) {
     # A different bug. Reported as normal so that a minimizer cannot shrink
@@ -299,6 +329,9 @@ report_finding <- function(outcome, path) {
     ),
     paste0("  message:     ", outcome$fingerprint$message),
     paste0("  call:        ", outcome$fingerprint$call),
+    if (length(outcome$fingerprint$site) && nzchar(outcome$fingerprint$site)) {
+      paste0("  raised by:   ", outcome$fingerprint$site)
+    },
     paste0("  fingerprint: ", outcome$fingerprint$digest),
     if (!is.na(path)) paste0("  artifact:    ", path)
   )
@@ -323,17 +356,26 @@ run_once <- function(
     # Captured once and copied back per input: cheaper than re-seeding, and it
     # makes a sample()-dependent target reproducible without the target
     # knowing anything about it.
-    old <- if (exists(".Random.seed", envir = globalenv())) {
+    old <- if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
       get(".Random.seed", envir = globalenv())
     } else {
       NULL
     }
-    set.seed(rng_seed)
-    rng_state <- get(".Random.seed", envir = globalenv())
+    # Registered before set.seed(), and absent stays absent: a session that
+    # had never drawn a random number must not leave fuzz() with a seed in
+    # its global environment (#72).
     on.exit(
-      if (!is.null(old)) assign(".Random.seed", old, envir = globalenv()),
+      if (is.null(old)) {
+        if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
+          rm(".Random.seed", envir = globalenv())
+        }
+      } else {
+        assign(".Random.seed", old, envir = globalenv())
+      },
       add = TRUE
     )
+    set.seed(rng_seed)
+    rng_state <- get(".Random.seed", envir = globalenv())
   }
 
   findings <- list()
