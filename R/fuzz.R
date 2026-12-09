@@ -577,6 +577,10 @@ run_afl_worker <- function(
     )
   }
   attached <- afl_attach_map()
+  # Every child ends through tools::pskill(). Loading the tools namespace
+  # here, once, in the fork server, keeps each child from loading it again:
+  # that load was half the cost of an execution.
+  loadNamespace("tools")
 
   rng_state <- NULL
   if (!is.null(rng_seed)) {
