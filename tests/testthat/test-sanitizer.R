@@ -471,17 +471,19 @@ test_that("children killed by a signal decode to the signal sent", {
   skip_on_os("windows")
   skip_if_not(nzchar(Sys.which("sh")), "no sh")
   for (sig in c("SEGV", "ABRT", "BUS", "KILL")) {
-    # The shell's own table is the oracle for this platform's numbers.
-    number <- as.integer(system2(
-      "sh",
-      c("-c", shQuote(paste("kill -l", sig))),
-      stdout = TRUE
-    ))
-    # processx reports a signal death as the negated signal number.
+    # processx reports a signal death as the negated signal number, so the
+    # kernel's number for the signal sent by name is the oracle.
     direct <- processx::run(
       "sh",
       c("-c", sprintf("kill -%s $$", sig)),
       error_on_status = FALSE
+    )
+    number <- -direct$status
+    # The shell's own table names that number, in dash and in bash alike;
+    # dash does not map a name to its number.
+    expect_identical(
+      system2("sh", c("-c", shQuote(paste("kill -l", number))), stdout = TRUE),
+      sig
     )
     # A shell reports it as 128 + the number.
     shell <- processx::run(

@@ -49,13 +49,24 @@ corpus_of <- function(...) {
 }
 
 # Whether a process is still running, asked of ps(1) rather than of
-# anything the launcher itself keeps.
+# anything the launcher itself keeps. A zombie is dead: an orphan is reaped by
+# PID 1, and in a container PID 1 often never reaps, so a killed grandchild
+# stays listed with state Z.
 pid_alive <- function(pid) {
   out <- suppressWarnings(system2(
     "ps",
-    c("-p", pid, "-o", "pid="),
+    c("-p", pid, "-o", "pid=", "-o", "stat="),
     stdout = TRUE,
     stderr = FALSE
   ))
-  any(trimws(out) == as.character(pid))
+  fields <- strsplit(trimws(out), "[[:space:]]+")
+  any(vapply(
+    fields,
+    function(f) {
+      length(f) >= 2L &&
+        identical(f[[1L]], as.character(pid)) &&
+        !startsWith(f[[2L]], "Z")
+    },
+    logical(1)
+  ))
 }

@@ -288,6 +288,31 @@ test_that("issue #81: an AFL timeout is given in seconds and passed in milliseco
 
 # -- children (#73) ------------------------------------------------------
 
+test_that("pid_alive() sees a running process, and not a reaped or zombie one", {
+  skip_on_os("windows")
+  running <- processx::process$new("sleep", "30")
+  withr::defer(running$kill())
+  expect_true(pid_alive(running$get_pid()))
+  running$kill()
+  running$wait(5000)
+  expect_false(pid_alive(running$get_pid()))
+  # `sleep 0` exits as a child of the `sleep 5` its shell becomes, which
+  # never waits for it: a zombie that ps(1) still lists.
+  parent <- processx::process$new(
+    "sh",
+    c("-c", "sleep 0 & echo $!; exec sleep 5"),
+    stdout = "|"
+  )
+  withr::defer(parent$kill())
+  parent$poll_io(5000)
+  zombie <- as.integer(parent$read_output_lines())
+  expect_length(zombie, 1L)
+  Sys.sleep(0.5)
+  listed <- system2("ps", c("-p", zombie, "-o", "stat="), stdout = TRUE)
+  expect_match(trimws(listed), "^Z")
+  expect_false(pid_alive(zombie))
+})
+
 test_that("issue #73: a stopped run leaves no grandchild behind", {
   skip_without_install()
   skip_on_os("windows")
