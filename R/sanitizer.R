@@ -311,14 +311,42 @@ report_message <- function(lines, summary_index) {
   NA_character_
 }
 
-# A report whose SUMMARY never made it to disk: the log was truncated, or the
+# UBSan's own line: `<file>:<line>:<column>: runtime error: <what>`.
+ubsan_runtime_error <- "^\\s*(\\S+:[0-9]+:[0-9]+): runtime error: "
+
+# A report with no SUMMARY line. Two kinds reach here.
+#
+# gcc's UBSan never writes one under halt_on_error=1: it prints the runtime
+# error and the stack, and stops (#57, found in the first real gcc capture;
+# every gcc UBSan finding used to read as no report at all). That report is
+# complete, so it is read as clang's would be: kind, the one category UBSan
+# reports, and the location from the runtime-error line.
+#
+# Otherwise the SUMMARY never made it to disk: the log was truncated, or the
 # process was killed mid-report. Recognising the ERROR line keeps the finding
 # classified rather than filed as a bare signal, but there is no category to
 # fingerprint on, so `category` stays NA and the fingerprint refuses.
 parse_sanitizer_log_without_summary <- function(lines) {
   err <- grep("ERROR:\\s+[A-Za-z]+Sanitizer:", lines)
   if (!length(err)) {
-    return(NULL)
+    ub <- grep(ubsan_runtime_error, lines)
+    if (!length(ub)) {
+      return(NULL)
+    }
+    first <- lines[[ub[[1L]]]]
+    return(list(
+      version = sanitizer_report_version,
+      kind = "ubsan",
+      tool = "UndefinedBehaviorSanitizer",
+      category = "undefined-behavior",
+      summary = NA_character_,
+      location = sub(paste0(ubsan_runtime_error, ".*$"), "\\1", first),
+      function_name = NA_character_,
+      message = trimws(first),
+      top_frames = informative_frames(parse_frames(lines[
+        ub[[1L]]:length(lines)
+      ]))
+    ))
   }
   tool <- sub(
     "^.*ERROR:\\s+([A-Za-z]+Sanitizer):.*$",

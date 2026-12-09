@@ -506,3 +506,35 @@ test_that("SIGBUS has its own number on Linux and on the BSDs", {
   expect_identical(signal_name(7L, "Darwin"), NA_character_)
   expect_identical(signal_name(NA_integer_, "Linux"), NA_character_)
 })
+
+# #57: logs captured on Linux by docker/capture-sanitizer-logs.R (in
+# sanitizer.yaml), from gcc and clang, ASan and UBSan, over R; provenance in
+# fixtures/sanitizer/linux-captured.PROVENANCE.
+test_that("gcc's UBSan report, which has no SUMMARY line, is read (#57)", {
+  # gcc's libubsan under halt_on_error=1 prints the runtime error and the
+  # stack, and stops: there is no SUMMARY line to read, and a parser that
+  # needed one returned NULL for every gcc UBSan finding.
+  log <- log_fixture("linux-gcc-ubsan.log")
+  expect_false(any(grepl("^SUMMARY:", log)))
+
+  r <- parse_sanitizer_log(log)
+  expect_identical(r$kind, "ubsan")
+  expect_identical(r$tool, "UndefinedBehaviorSanitizer")
+  expect_identical(r$category, "undefined-behavior")
+  expect_identical(r$location, "consume.c:38:9")
+  expect_true(is.na(r$function_name))
+  expect_identical(
+    r$message,
+    paste(
+      "consume.c:38:9: runtime error: signed integer overflow:",
+      "5 + 2147483647 cannot be represented in type 'int'"
+    )
+  )
+  expect_length(r$top_frames, 1L)
+  expect_match(
+    r$top_frames[[1]],
+    "^C_overflow /.*/zufuzzasan/src/consume\\.c:38$"
+  )
+  expect_null(r$truncated)
+  expect_false(is.null(fingerprint_sanitizer(r)))
+})
