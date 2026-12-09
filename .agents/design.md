@@ -713,8 +713,24 @@ run is unguided.
   decided 2026-12-09 (#61, #49), because a site carries no file or line for a
   covr consumer to read, and making it carry them is source-reference work
   for a report, not a fix. `fuzz_file(coverage =)`, which was never read, was
-  removed with the claim. The companion additionally dumps
-  from an `atexit` handler, since its `fuzz()` never returns. It is a report,
+  removed with the claim. The companion additionally writes
+  it during a campaign, since its `fuzz()` never returns: zufuzz hands it
+  `coverage(hits)`, the run-once writer for the hit counts it passes, and the
+  bridge keeps the campaign's saturating sums (libFuzzer zeroes the counters
+  before every input) and calls it before the driver starts, after each
+  input that changes them, and before its own `abort()` on a finding.
+  Decided 2026-12-09 (companion E2), instead of an `atexit` handler:
+  libFuzzer ends a timeout, a native crash, an OOM and an interrupt with
+  `_Exit()`, which runs none, and a timeout fires where R cannot run; written
+  this way the report is right on every exit, for every input that
+  completed, at a cost of at most 255 writes per site. The report is written
+  beside its path and renamed into place, so an `_Exit()` never leaves half
+  of one. The input that timed out or crashed natively is not in it. Under
+  libFuzzer a counter wraps at 256 within one input, so a site hit more than
+  255 times by a single input can count less than run-once would.
+  `coverage_out` with `-fork`, `-jobs` or `-merge` is a
+  `zufuzz_bad_argument`: each child process would write the same path, and
+  the report would be the last writer's. It is a report,
   not feedback, and not a statement about correctness.
 
 ## 7. Mutation, scheduling, dictionaries
@@ -815,7 +831,14 @@ both treat any death as success and will happily switch bugs. With
 `-minimize_crash=1 -runs=<runs> -exact_artifact_path=<out>` (companion; the
 bridge honours the same variable and aborts only on a matching fingerprint) or
 `afl-tmin` (AFL++), then finishes with the gated reducer so the result is
-correct regardless of what the accelerator did. Refuse to minimize unconfirmed
+correct regardless of what the accelerator did. The companion's goes first,
+whenever the companion is installed, in a scratch working directory with
+`ZUFUZZ_EXPECT_FINGERPRINT` and `R_NO_SEGV_HANDLER=1` set; a harness that
+does not run under it leaves no `-exact_artifact_path` file, and `afl-tmin`
+then gets its turn. `-runs` bounds the inputs of each step's one process;
+`runs = Inf` becomes `-max_total_time=<timeout>`, since libFuzzer needs one
+of the two and would otherwise give each step ten minutes (decided
+2026-12-09, companion E2). Refuse to minimize unconfirmed
 findings, timeouts, and findings whose fingerprint fields were truncated. The
 original artifact is never modified. The pure-R path runs on Windows.
 

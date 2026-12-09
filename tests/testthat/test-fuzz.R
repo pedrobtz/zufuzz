@@ -299,11 +299,13 @@ recording_engine <- function() {
   seen <- new.env()
   list(
     seen = seen,
-    engine = function(run_input, args, harness, wrapper) {
+    engine = function(run_input, args, harness, wrapper, coverage = NULL) {
       seen$run_input <- run_input
       seen$args <- args
       seen$harness <- harness
       seen$wrapper <- wrapper
+      seen$coverage <- coverage
+      seen$called <- TRUE
       seen$sink <- counter_sink()
       "returned"
     }
@@ -404,6 +406,157 @@ test_that("run_input honours the expected fingerprint", {
   # aborting, and nothing is written.
   expect_false(rec$seen$run_input(as.raw(1)))
   expect_length(list.files(dir), 0L)
+})
+
+test_that("coverage_out reaches the companion as a writer of the run-once report", {
+  on.exit(uninstrument(), add = TRUE)
+  on.exit(counter_thaw(), add = TRUE)
+  classify <- function(x) {
+    if (x > 0) "positive" else "negative"
+  }
+  instrument("classify")
+
+  # The oracle: run-once's own report over one input.
+  expected <- tempfile(fileext = ".json")
+  fuzz(
+    function(data) classify(1),
+    args = corpus_of(as.raw(1)),
+    engine = "none",
+    quiet = TRUE,
+    artifact_dir = tempfile(),
+    coverage_out = expected
+  )
+  hits <- counter_hits()
+
+  rec <- recording_engine()
+  local_mocked_bindings(companion_engine = function() rec$engine)
+  out <- file.path(tempfile("zf-cov-"), "nested", "coverage.json")
+  fuzz(
+    function(data) classify(1),
+    args = character(),
+    engine = "libfuzzer",
+    artifact_dir = tempfile(),
+    coverage_out = out
+  )
+  expect_true(is.function(rec$seen$coverage))
+  # The companion passes the sums it kept; the region itself is libFuzzer's
+  # and is zeroed before every input, so it must not be what is read.
+  counter_reset()
+  rec$seen$coverage(hits)
+
+  expect_identical(
+    jsonlite::read_json(out, simplifyVector = TRUE),
+    jsonlite::read_json(expected, simplifyVector = TRUE)
+  )
+  # Renamed into place: no half-written report is left beside it.
+  expect_identical(
+    list.files(dirname(out), all.files = TRUE, no.. = TRUE),
+    "coverage.json"
+  )
+})
+
+test_that("without coverage_out the companion gets no coverage writer", {
+  rec <- recording_engine()
+  local_mocked_bindings(companion_engine = function() rec$engine)
+  on.exit(counter_thaw(), add = TRUE)
+  fuzz(
+    function(data) NULL,
+    args = character(),
+    engine = "libfuzzer",
+    artifact_dir = tempfile()
+  )
+  expect_true(rec$seen$called)
+  expect_null(rec$seen$coverage)
+})
+
+test_that("an older companion is refused coverage_out, and used without it", {
+  seen <- new.env()
+  older <- function(run_input, args, harness, wrapper) {
+    seen$called <- TRUE
+    "returned"
+  }
+  local_mocked_bindings(companion_engine = function() older)
+  on.exit(counter_thaw(), add = TRUE)
+  dir <- tempfile("zf-artifacts-")
+  expect_error(
+    fuzz(
+      function(data) NULL,
+      args = character(),
+      engine = "libfuzzer",
+      artifact_dir = dir,
+      coverage_out = tempfile(fileext = ".json")
+    ),
+    "cannot write coverage_out",
+    class = "zufuzz_engine_unavailable"
+  )
+  # Refused before anything was written or started.
+  expect_null(seen$called)
+  expect_false(dir.exists(dir))
+
+  expect_identical(
+    fuzz(
+      function(data) NULL,
+      args = character(),
+      engine = "libfuzzer",
+      artifact_dir = dir
+    ),
+    "returned"
+  )
+  expect_true(seen$called)
+})
+
+test_that("coverage_out is refused where libFuzzer runs inputs elsewhere", {
+  rec <- recording_engine()
+  local_mocked_bindings(companion_engine = function() rec$engine)
+  on.exit(counter_thaw(), add = TRUE)
+  run <- function(args) {
+    fuzz(
+      function(data) NULL,
+      args = args,
+      engine = "libfuzzer",
+      artifact_dir = tempfile(),
+      coverage_out = tempfile(fileext = ".json")
+    )
+  }
+  for (args in list(
+    "-fork=1",
+    "-jobs=2",
+    "-merge=1",
+    c("-fork=0", "-fork=2")
+  )) {
+    rec$seen$called <- NULL
+    expect_error(
+      run(args),
+      "coverage_out cannot",
+      class = "zufuzz_bad_argument"
+    )
+    expect_null(rec$seen$called)
+  }
+  # Off is off, and the last value is the one libFuzzer keeps.
+  for (args in list("-fork=0", c("-jobs=4", "-jobs=0"), "-runs=10")) {
+    rec$seen$called <- NULL
+    expect_identical(run(args), "returned")
+    expect_true(rec$seen$called)
+  }
+})
+
+test_that("write_coverage() replaces an existing report", {
+  on.exit(uninstrument(), add = TRUE)
+  classify <- function(x) {
+    if (x > 0) "positive" else "negative"
+  }
+  instrument("classify")
+  out <- tempfile(fileext = ".json")
+  writeLines("stale", out)
+  n <- counter_size()
+  write_coverage(out, rep(3L, n))
+  report <- jsonlite::read_json(out, simplifyVector = TRUE)
+  expect_true(all(report$sites$hits == 3L))
+  expect_identical(report$summary$reached, report$summary$sites)
+  expect_identical(
+    list.files(dirname(out), pattern = "^\\.coverage-", all.files = TRUE),
+    character()
+  )
 })
 
 test_that("the re-exec wrapper is named by the SHA-1 of the harness path", {

@@ -240,3 +240,152 @@ test_that("issue #42: a budget the reducer exhausts still reconfirms", {
   again <- replay(harness("harness-reducible.R"), result$minimized)
   expect_identical(again$fingerprint, read_sidecar(artifact)$fingerprint)
 })
+
+# -- the accelerators ------------------------------------------------------
+
+test_that("-minimize_crash gets libFuzzer's flags, with -runs from the budget", {
+  expect_identical(
+    libfuzzer_minimize_flags("/a/crash-1", "/w/minimized", 1000, 60),
+    c(
+      "-minimize_crash=1",
+      "-runs=1000",
+      "-exact_artifact_path=/w/minimized",
+      "/a/crash-1"
+    )
+  )
+  # No -runs for an unlimited budget: libFuzzer would read -runs=Inf as 0 and
+  # give each step ten minutes, so the step gets minimize()'s timeout.
+  expect_identical(
+    libfuzzer_minimize_flags("/a/crash-1", "/w/minimized", Inf, 7.5),
+    c(
+      "-minimize_crash=1",
+      "-max_total_time=8",
+      "-exact_artifact_path=/w/minimized",
+      "/a/crash-1"
+    )
+  )
+  # Large budgets are written as integers, never in scientific notation,
+  # which libFuzzer's flag parser would read as 1.
+  expect_identical(
+    libfuzzer_minimize_flags("f", "o", 1e6, 60)[[2L]],
+    "-runs=1000000"
+  )
+})
+
+test_that("the companion's minimizer runs the harness under the gate", {
+  local_mocked_bindings(companion_installed = function(...) TRUE)
+  record <- tempfile("zufuzz-record-", fileext = ".rds")
+  withr::local_envvar(
+    ZUFUZZ_TEST_RECORD = record,
+    ZUFUZZ_EXPECT_FINGERPRINT = NA,
+    R_NO_SEGV_HANDLER = NA
+  )
+  finding <- write_input(charToRaw("aazfbb"), tempfile("zufuzz-in-"), "crash-1")
+
+  got <- libfuzzer_minimize(
+    harness("harness-minimize-crash.R"),
+    finding,
+    "fp-under-test",
+    runs = 50,
+    timeout = 30
+  )
+
+  expect_identical(got, charToRaw("zf"))
+  seen <- readRDS(record)
+  expect_identical(seen$args[1:2], c("-minimize_crash=1", "-runs=50"))
+  expect_match(seen$args[[3L]], "^-exact_artifact_path=.*/minimized$")
+  expect_identical(seen$args[[4L]], normalizePath(finding))
+  # The gate is what libFuzzer's minimizer lacks; R_NO_SEGV_HANDLER is what
+  # lets a native crash reach libFuzzer in the first process.
+  expect_identical(seen$expect, "fp-under-test")
+  expect_identical(seen$no_segv, "1")
+  # Everything it writes stays in a directory of its own, removed after.
+  expect_identical(basename(seen$artifact_dir), "artifacts")
+  expect_identical(basename(dirname(seen$artifact_dir)), basename(seen$wd))
+  expect_false(dir.exists(seen$wd))
+})
+
+test_that("no -exact_artifact_path output, or no companion, is no candidate", {
+  record <- tempfile("zufuzz-record-", fileext = ".rds")
+  withr::local_envvar(ZUFUZZ_TEST_RECORD = record, ZUFUZZ_TEST_NO_OUTPUT = "1")
+  finding <- write_input(charToRaw("aazfbb"), tempfile("zufuzz-in-"), "crash-1")
+
+  local_mocked_bindings(companion_installed = function(...) TRUE)
+  expect_null(libfuzzer_minimize(
+    harness("harness-minimize-crash.R"),
+    finding,
+    "fp",
+    runs = 10,
+    timeout = 30
+  ))
+  expect_true(file.exists(record))
+
+  unlink(record)
+  local_mocked_bindings(companion_installed = function(...) FALSE)
+  expect_null(libfuzzer_minimize(
+    harness("harness-minimize-crash.R"),
+    finding,
+    "fp",
+    runs = 10,
+    timeout = 30
+  ))
+  # Not even started.
+  expect_false(file.exists(record))
+})
+
+test_that("an accelerator's candidate is kept only if it still fails the same way", {
+  budget <- new.env(parent = emptyenv())
+  budget$limit <- 100
+  budget$used <- 0
+  budget$reserve <- 1
+  original <- charToRaw("aaaazfbbbb")
+  tried <- character()
+  confirms <- function(ok) {
+    function(harness, bytes, target_fp, timeout, budget) {
+      tried <<- c(tried, rawToChar(bytes))
+      rawToChar(bytes) %in% ok
+    }
+  }
+
+  # The companion's goes first, and a confirmed candidate ends the search.
+  local_mocked_bindings(
+    libfuzzer_minimize = function(...) charToRaw("zf"),
+    afl_minimize = function(...) charToRaw("azf"),
+    still_fails = confirms("zf")
+  )
+  expect_identical(
+    accelerated_candidate("h", "f", "fp", 60, budget, original),
+    charToRaw("zf")
+  )
+  expect_identical(tried, "zf")
+
+  # A candidate that fails differently is dropped, and afl-tmin gets its turn.
+  tried <- character()
+  local_mocked_bindings(still_fails = confirms("azf"))
+  expect_identical(
+    accelerated_candidate("h", "f", "fp", 60, budget, original),
+    charToRaw("azf")
+  )
+  expect_identical(tried, c("zf", "azf"))
+
+  # Neither confirmed: the original goes on to the reducer.
+  tried <- character()
+  local_mocked_bindings(still_fails = confirms(character()))
+  expect_identical(
+    accelerated_candidate("h", "f", "fp", 60, budget, original),
+    original
+  )
+
+  # A candidate no smaller than the input costs no run at all.
+  tried <- character()
+  local_mocked_bindings(
+    libfuzzer_minimize = function(...) original,
+    afl_minimize = function(...) NULL,
+    still_fails = confirms("aaaazfbbbb")
+  )
+  expect_identical(
+    accelerated_candidate("h", "f", "fp", 60, budget, original),
+    original
+  )
+  expect_identical(tried, character())
+})

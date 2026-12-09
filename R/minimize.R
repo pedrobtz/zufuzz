@@ -24,8 +24,11 @@
 #'   Each run is a fresh process, so this is the real cost control. One run
 #'   confirms the finding and one is kept back to reconfirm the result, so a
 #'   budget the reducer exhausts still ends with a confirmed answer.
-#' @param accelerate Use `afl-tmin` first when it is available, then finish
-#'   with the gated reducer. The accelerator is never trusted on its own.
+#' @param accelerate Shrink with an engine's own minimizer first, then finish
+#'   with the gated reducer: libFuzzer's `-minimize_crash` when the
+#'   zufuzz.libfuzzer companion is installed and the harness runs under it,
+#'   otherwise `afl-tmin` when AFL++ is available. Each runs under the
+#'   fingerprint gate, and its answer is never trusted on its own.
 #' @param timeout Seconds allowed for each run, as in [replay()].
 #' @return A `zufuzz_minimize`.
 #' @export
@@ -247,10 +250,13 @@ reduce_bytes <- function(harness, bytes, target_fp, timeout, budget) {
   bytes
 }
 
-# afl-tmin does the same job far faster, and gets "same bug" wrong. It runs
-# under the fingerprint gate so the child only dies on the right error, and
-# whatever it produces is then checked and finished by the reducer above --
-# so a wrong answer costs time, never correctness.
+# The engines' minimizers do the same job far faster, and get "same bug"
+# wrong. Each runs under the fingerprint gate so the child only dies on the
+# right error, and whatever it produces is then checked and finished by the
+# reducer above -- so a wrong answer costs time, never correctness. The
+# companion's goes first: it works only for a harness that runs under it
+# (engine = "libfuzzer"), and for any other leaves no smaller file, so
+# afl-tmin still gets its turn.
 accelerated_candidate <- function(
   harness,
   finding,
@@ -259,8 +265,102 @@ accelerated_candidate <- function(
   budget,
   fallback
 ) {
+  for (accelerator in list(libfuzzer_minimize, afl_minimize)) {
+    candidate <- accelerator(harness, finding, target_fp, budget$limit, timeout)
+    if (
+      !is.null(candidate) &&
+        length(candidate) &&
+        length(candidate) < length(fallback) &&
+        still_fails(harness, candidate, target_fp, timeout, budget)
+    ) {
+      return(candidate)
+    }
+    # Otherwise it shrank into something else, which is exactly what it
+    # cannot be trusted not to do, or did not shrink at all.
+  }
+  fallback
+}
+
+# libFuzzer's -minimize_crash, through the companion (design section 9). The
+# harness runs as libFuzzer's argv[0] would: the parent re-executes it once
+# per step through the companion's wrapper, each child aborting only on the
+# expected fingerprint. Run in a directory of its own, where the wrapper and
+# the steps' artifacts go, so nothing lands in the caller's. The bytes it
+# leaves at `-exact_artifact_path`, or NULL.
+libfuzzer_minimize <- function(harness, finding, target_fp, runs, timeout) {
+  if (!companion_installed()) {
+    return(NULL)
+  }
+  wd <- tempfile("zufuzz-minimize-crash-")
+  dir.create(file.path(wd, "artifacts"), recursive = TRUE)
+  on.exit(unlink(wd, recursive = TRUE), add = TRUE)
+  out <- file.path(wd, "minimized")
+
+  child_env <- c(
+    Sys.getenv(),
+    ZUFUZZ_EXPECT_FINGERPRINT = target_fp,
+    ZUFUZZ_ARTIFACT_DIR = file.path(wd, "artifacts"),
+    # The wrapper sets it for every re-executed step; the first process is
+    # started here, and R reads it only at startup.
+    R_NO_SEGV_HANDLER = "1"
+  )
+  run <- tryCatch(
+    processx::run(
+      rscript_path(),
+      c(
+        "--vanilla",
+        normalizePath(harness, mustWork = TRUE),
+        libfuzzer_minimize_flags(
+          normalizePath(finding, mustWork = TRUE),
+          out,
+          runs,
+          timeout
+        )
+      ),
+      env = child_env,
+      wd = wd,
+      error_on_status = FALSE,
+      timeout = timeout * 4,
+      cleanup_tree = TRUE
+    ),
+    error = function(e) NULL
+  )
+  if (is.null(run) || !file.exists(out)) {
+    return(NULL)
+  }
+  read_input(out)
+}
+
+# libFuzzer's arguments for one -minimize_crash run (design section 9):
+# `-runs=<runs>` bounds the inputs each step tries in its one process.
+# libFuzzer needs -runs or -max_total_time with -minimize_crash, and would
+# otherwise give itself ten minutes, so `runs = Inf` bounds each step by
+# minimize()'s per-run timeout instead. The finding comes last, as
+# libFuzzer's one input file.
+libfuzzer_minimize_flags <- function(finding, out, runs, timeout) {
+  budget <- if (is.finite(runs)) {
+    sprintf("-runs=%.0f", runs)
+  } else {
+    sprintf("-max_total_time=%.0f", max(1, ceiling(timeout)))
+  }
+  c(
+    "-minimize_crash=1",
+    budget,
+    paste0("-exact_artifact_path=", out),
+    finding
+  )
+}
+
+# Whether the companion is installed. Its namespace is loaded only to ask;
+# minimize() never calls into it, the harness's own process does.
+companion_installed <- function(package = companion_package) {
+  requireNamespace(package, quietly = TRUE)
+}
+
+# afl-tmin, with the same gate. The bytes it wrote, or NULL.
+afl_minimize <- function(harness, finding, target_fp, runs, timeout) {
   if (!engine_available("afl")) {
-    return(fallback)
+    return(NULL)
   }
   out <- tempfile("zufuzz-tmin-")
   on.exit(unlink(out), add = TRUE)
@@ -275,18 +375,9 @@ accelerated_candidate <- function(
     env = c(ZUFUZZ_EXPECT_FINGERPRINT = target_fp)
   )
   if (is.null(run) || !file.exists(out)) {
-    return(fallback)
+    return(NULL)
   }
-  candidate <- read_input(out)
-  if (!length(candidate) || length(candidate) >= length(fallback)) {
-    return(fallback)
-  }
-  if (still_fails(harness, candidate, target_fp, timeout, budget)) {
-    return(candidate)
-  }
-  # It shrank into something else, which is exactly what it cannot be trusted
-  # not to do.
-  fallback
+  read_input(out)
 }
 
 new_minimize_result <- function(original, minimized, refusal, stats) {
