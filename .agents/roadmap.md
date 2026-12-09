@@ -557,7 +557,8 @@ confirmed by `replay()` with `ZUFUZZ_EXPECT_FINGERPRINT`); refuse unconfirmed,
 timeout, and truncated-fingerprint findings; `accelerate = TRUE` runs
 `afl-tmin` first when AFL++ is available (and `-minimize_crash=1` once the
 companion exists), then finishes with the gated reducer; reconfirm the output;
-report sizes and status.
+report sizes and status. (2026-12-09: the `-minimize_crash` accelerator was
+wired in for companion Stage E2, ahead of `afl-tmin`; design §9.)
 
 Complete when a reducible fixture shrinks and reconfirms with no engine, on
 Windows; a fixture whose smaller variants raise a *different* error does not

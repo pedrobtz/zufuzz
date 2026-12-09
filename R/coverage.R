@@ -9,16 +9,18 @@
 
 #' Sites and their hit counts
 #'
+#' @param hits One count per counter, by site id from zero: the region's own,
+#'   or the sums an engine kept across inputs.
 #' @return A data frame of function, site id, kind, path and hits, or an empty
 #'   frame when nothing is instrumented.
 #' @noRd
-coverage_sites <- function() {
+coverage_sites <- function(hits = counter_hits()) {
   plan <- state$plan
   if (is.null(plan) || !plan$n_sites) {
     return(rows_to_df(list(), c("function", "id", "kind", "path")))
   }
   sites <- plan_sites(plan)
-  hits <- counter_hits()
+  hits <- as.integer(hits)
   # Site ids are dense from zero; the region is sized from the same plan, so
   # a mismatch here means the region was resized behind the plan's back.
   if (length(hits) < plan$n_sites) {

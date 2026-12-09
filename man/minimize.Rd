@@ -26,8 +26,11 @@ Each run is a fresh process, so this is the real cost control. One run
 confirms the finding and one is kept back to reconfirm the result, so a
 budget the reducer exhausts still ends with a confirmed answer.}
 
-\item{accelerate}{Use \code{afl-tmin} first when it is available, then finish
-with the gated reducer. The accelerator is never trusted on its own.}
+\item{accelerate}{Shrink with an engine's own minimizer first, then finish
+with the gated reducer: libFuzzer's \code{-minimize_crash} when the
+zufuzz.libfuzzer companion is installed and the harness runs under it,
+otherwise \code{afl-tmin} when AFL++ is available. Each runs under the
+fingerprint gate, and its answer is never trusted on its own.}
 
 \item{timeout}{Seconds allowed for each run, as in \code{\link[=replay]{replay()}}.}
 }

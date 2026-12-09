@@ -148,7 +148,8 @@ fuzz <- function(
       before_each = before_each,
       rng_seed = rng_seed,
       gc_torture = gc_torture,
-      artifact_dir = artifact_dir %||% default_artifact_dir()
+      artifact_dir = artifact_dir %||% default_artifact_dir(),
+      coverage_out = coverage_out
     ))
   }
 
@@ -446,9 +447,16 @@ harness_path <- function() {
   normalizePath(sub("^--file=", "", hit[[1L]]), mustWork = FALSE)
 }
 
-write_coverage <- function(path) {
-  sites <- coverage_sites()
-  dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+# The report for `hits`, by default the region's own counts; the companion
+# passes the sums it keeps across inputs. Written beside `path` and renamed
+# into place, so a reader never sees half a report: under the companion the
+# process can end at any moment, a timeout's `_Exit()` included.
+write_coverage <- function(path, hits = counter_hits()) {
+  sites <- coverage_sites(hits)
+  dir <- dirname(path)
+  dir.create(dir, recursive = TRUE, showWarnings = FALSE)
+  tmp <- tempfile(".coverage-", tmpdir = dir, fileext = ".json")
+  on.exit(unlink(tmp), add = TRUE)
   jsonlite::write_json(
     list(
       schema = sidecar_schema_version,
@@ -456,11 +464,14 @@ write_coverage <- function(path) {
       summary = coverage_summary(sites),
       sites = sites
     ),
-    path,
+    tmp,
     auto_unbox = TRUE,
     null = "null",
     pretty = TRUE
   )
+  if (!file.rename(tmp, path)) {
+    stop("zufuzz: cannot write the coverage report ", path, call. = FALSE)
+  }
   invisible(path)
 }
 
@@ -556,6 +567,12 @@ libfuzzer_defaults <- function(artifact_dir) {
 #' re-exec wrapper. The companion owns `argv[0]`, the signals and the
 #' driver, and does not return.
 #'
+#' With `coverage_out`, the companion also gets `coverage(hits)`, which writes
+#' the run-once report for the hit counts it passes. libFuzzer zeroes the
+#' counters before every input, so the companion keeps the campaign's sums
+#' itself and calls this whenever they change: libFuzzer ends a timeout or a
+#' crash with `_Exit()`, which runs no exit handler (design section 6).
+#'
 #' @noRd
 run_libfuzzer <- function(
   engine,
@@ -565,10 +582,26 @@ run_libfuzzer <- function(
   before_each,
   rng_seed,
   gc_torture,
-  artifact_dir
+  artifact_dir,
+  coverage_out = NULL
 ) {
-  dir.create(artifact_dir, recursive = TRUE, showWarnings = FALSE)
+  # Before anything is written: an older companion has no `coverage`
+  # argument, and a campaign that silently wrote no report would look like
+  # one that reached nothing.
+  if (!is.null(coverage_out) && !("coverage" %in% names(formals(engine)))) {
+    zufuzz_abort(
+      sprintf(
+        "zufuzz: the installed %s cannot write coverage_out; update it",
+        companion_package
+      ),
+      "zufuzz_engine_unavailable"
+    )
+  }
   argv <- libfuzzer_arguments(args, dots, artifact_dir)
+  if (!is.null(coverage_out)) {
+    refuse_parallel_coverage(argv)
+  }
+  dir.create(artifact_dir, recursive = TRUE, showWarnings = FALSE)
   harness <- harness_path()
 
   rng_state <- NULL
@@ -610,12 +643,45 @@ run_libfuzzer <- function(
   # Probes wrap as sancov's counters do, and the plan is frozen: a site id
   # must mean the same counter for the whole campaign.
   counter_attach("libfuzzer")
-  engine(
+  handoff <- list(
     run_input = run_input,
     args = argv,
     harness = harness,
     wrapper = libfuzzer_wrapper_path(harness)
   )
+  if (!is.null(coverage_out)) {
+    handoff$coverage <- function(hits) write_coverage(coverage_out, hits)
+  }
+  do.call(engine, handoff)
+}
+
+# Under -fork, -jobs and -merge libFuzzer runs the inputs in child
+# processes, each its own fuzz() writing the same coverage_out: the report
+# would be whichever child wrote last, which looks like a campaign's and is
+# not (decided 2026-12-09, design section 6). libFuzzer keeps the last value
+# of a flag, and anything but 0 turns it on.
+refuse_parallel_coverage <- function(argv) {
+  for (flag in c("fork", "jobs", "merge")) {
+    hit <- grep(paste0("^-", flag, "="), argv, value = TRUE)
+    if (!length(hit)) {
+      next
+    }
+    value <- sub("^-[a-z]+=", "", utils::tail(hit, 1L))
+    if (!identical(suppressWarnings(as.numeric(value)), 0)) {
+      zufuzz_abort(
+        sprintf(
+          paste0(
+            "zufuzz: coverage_out cannot be written under -%s, where ",
+            "libFuzzer runs the inputs in other processes; run the harness ",
+            "over the final corpus with coverage_out instead"
+          ),
+          flag
+        ),
+        "zufuzz_bad_argument"
+      )
+    }
+  }
+  invisible(NULL)
 }
 
 # Where the companion writes the re-exec wrapper that libFuzzer runs as
