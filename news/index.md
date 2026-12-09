@@ -2,6 +2,20 @@
 
 ## zufuzz 0.0.0.9000
 
+- `minimize(accelerate = TRUE)` runs libFuzzer’s `-minimize_crash` first
+  when the zufuzz.libfuzzer companion is installed and the harness runs
+  under it, under the fingerprint gate, before `afl-tmin` and the gated
+  reducer.
+
+- `fuzz(engine = "libfuzzer", coverage_out =)` writes the coverage
+  report during the campaign: the companion keeps the hit counts across
+  inputs and rewrites the report whenever they change, so it is current
+  when a timeout, a crash or a finding ends the process. It is refused
+  under `-fork`, `-jobs` and `-merge` (`zufuzz_bad_argument`), and asks
+  for a newer companion when the installed one cannot write it
+  (`zufuzz_engine_unavailable`). The report is renamed into place, never
+  left half-written.
+
 - `fuzz(engine = "libfuzzer")` hands the campaign to the
   zufuzz.libfuzzer companion when it is installed: zufuzz builds the
   libFuzzer arguments and supplies the per-input call that reports an

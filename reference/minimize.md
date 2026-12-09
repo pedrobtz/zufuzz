@@ -43,8 +43,11 @@ minimize(
 
 - accelerate:
 
-  Use `afl-tmin` first when it is available, then finish with the gated
-  reducer. The accelerator is never trusted on its own.
+  Shrink with an engine's own minimizer first, then finish with the
+  gated reducer: libFuzzer's `-minimize_crash` when the zufuzz.libfuzzer
+  companion is installed and the harness runs under it, otherwise
+  `afl-tmin` when AFL++ is available. Each runs under the fingerprint
+  gate, and its answer is never trusted on its own.
 
 - timeout:
 
