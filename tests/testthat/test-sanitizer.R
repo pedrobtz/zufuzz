@@ -10,10 +10,6 @@
 # None of this needs a sanitizer to run, which is the point: the parser is
 # pure, so it is tested identically on a machine that has no ASan at all.
 
-log_fixture <- function(name) {
-  readLines(test_path("fixtures", "sanitizer", name), warn = FALSE)
-}
-
 test_that("an ASan report yields the fields a sidecar promises", {
   r <- parse_sanitizer_log(log_fixture("asan-linux-over-r.log"))
 
@@ -370,4 +366,141 @@ test_that("a real in-process overflow fingerprints on the package's own frame", 
     fp$digest,
     fingerprint_sanitizer(parse_sanitizer_log(moved))$digest
   )
+})
+
+# -- distinct defects, distinct fingerprints (#43) ------------------------
+#
+# The pairs below are the real in-process capture with the package's own
+# frame renamed and moved, exactly as two defects in one package would differ.
+# The names are the ones the old symbol-prefix filter took for R or libc
+# frames: R's own sources begin `do_` and `R_`, glibc's `str` and `mem`, and
+# so may a package's.
+
+test_that("issue #43: package frames named like R's or libc's keep defects apart", {
+  pairs <- list(
+    c("do_parse", "do_decode"),
+    c("R_pkg_read", "R_pkg_write"),
+    c("strparse", "strscan"),
+    c("memtable", "memstore")
+  )
+  for (pair in pairs) {
+    a <- parse_sanitizer_log(renamed_report(pair[[1L]], "a.c", 10L))
+    b <- parse_sanitizer_log(renamed_report(pair[[2L]], "b.c", 20L))
+    # The package's own frame is the defect, whatever it is called.
+    expect_match(a$top_frames[[1L]], pair[[1L]], fixed = TRUE)
+    expect_match(b$top_frames[[1L]], pair[[2L]], fixed = TRUE)
+    expect_false(
+      identical(
+        fingerprint_sanitizer(a)$digest,
+        fingerprint_sanitizer(b)$digest
+      ),
+      info = paste(pair, collapse = " vs ")
+    )
+  }
+})
+
+test_that("issue #43: a rerun of one renamed defect fingerprints the same", {
+  for (symbol in c("do_parse", "R_pkg_read", "strparse", "memtable")) {
+    first <- renamed_report(symbol)
+    # A rerun differs in addresses and pid, never in frames.
+    rerun <- gsub("0x7fa5", "0x7f11", first, fixed = TRUE)
+    rerun <- gsub("==6551==", "==9876==", rerun, fixed = TRUE)
+    expect_false(identical(first, rerun))
+    expect_identical(
+      fingerprint_sanitizer(parse_sanitizer_log(first))$digest,
+      fingerprint_sanitizer(parse_sanitizer_log(rerun))$digest
+    )
+  }
+})
+
+test_that("frames are classified by the file they are in", {
+  # R's evaluator, wherever R was built, and the sanitizer and libc around it.
+  expect_identical(
+    frame_class(c(
+      "R_doDotCall /tmp/R-4.6.1/src/main/dotcode.c:754",
+      "bcEval (/usr/lib/R/lib/libR.so+0x1c2d3)",
+      "Rf_eval (libR.dylib:x86_64+0x1234)",
+      "_start (/opt/R/4.6.1/lib/R/bin/exec/R+0x10d4)",
+      "__asan_memcpy (/usr/lib/x86_64-linux-gnu/libasan.so.8+0x3bf30)",
+      "malloc ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:69",
+      "memcpy /usr/include/x86_64-linux-gnu/bits/string_fortified.h:29",
+      "__libc_start_main (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a28a)",
+      "start+0xbef (dyld:x86_64+0xfffffffffffde52f)",
+      "do_parse /src/pkg/src/a.c:10",
+      "R_init_pkg /src/pkg/src/init.c:5",
+      "strparse /src/pkg/src/s.c:3",
+      "main san.c:10",
+      "pkg_fn (/usr/lib/R/site-library/pkg/libs/pkg.so+0x99)"
+    )),
+    c(
+      rep("r", 4L),
+      rep("sanitizer", 2L),
+      rep("system", 3L),
+      rep("package", 5L)
+    )
+  )
+})
+
+# -- frame caps (#82) ------------------------------------------------------
+
+test_that("the frames kept straddle their cap of five", {
+  original <- log_fixture("asan-glibc-fortified.log")
+  at <- grep("#1 0x7fa546b624fe in C_consume", original, fixed = TRUE)[[1L]]
+  with_frames <- function(k) {
+    frames <- sprintf(
+      "    #1 0x7fa546b624fe in pkg_frame_%d /src/pkg/src/f%d.c:%d",
+      seq_len(k),
+      seq_len(k),
+      seq_len(k)
+    )
+    c(original[seq_len(at - 1L)], frames, original[-seq_len(at)])
+  }
+  for (k in 4:6) {
+    r <- parse_sanitizer_log(with_frames(k))
+    expect_length(r$top_frames, min(k, 5L))
+    expect_identical(
+      sub(" .*$", "", r$top_frames),
+      sprintf("pkg_frame_%d", seq_len(min(k, 5L)))
+    )
+  }
+})
+
+# -- signals from real children (#58) --------------------------------------
+
+test_that("children killed by a signal decode to the signal sent", {
+  skip_on_os("windows")
+  skip_if_not(nzchar(Sys.which("sh")), "no sh")
+  for (sig in c("SEGV", "ABRT", "BUS", "KILL")) {
+    # The shell's own table is the oracle for this platform's numbers.
+    number <- as.integer(system2(
+      "sh",
+      c("-c", shQuote(paste("kill -l", sig))),
+      stdout = TRUE
+    ))
+    # processx reports a signal death as the negated signal number.
+    direct <- processx::run(
+      "sh",
+      c("-c", sprintf("kill -%s $$", sig)),
+      error_on_status = FALSE
+    )
+    # A shell reports it as 128 + the number.
+    shell <- processx::run(
+      "sh",
+      c("-c", sprintf("sh -c 'kill -%s $$'; exit $?", sig)),
+      error_on_status = FALSE
+    )
+    for (status in c(direct$status, shell$status)) {
+      found <- native_finding("", status = status)
+      expect_identical(found$signal, number, info = sig)
+      expect_identical(found$signal_name, paste0("SIG", sig), info = sig)
+    }
+  }
+})
+
+test_that("SIGBUS has its own number on Linux and on the BSDs", {
+  expect_identical(signal_name(7L, "Linux"), "SIGBUS")
+  expect_identical(signal_name(10L, "Linux"), "SIGUSR1")
+  expect_identical(signal_name(10L, "Darwin"), "SIGBUS")
+  expect_identical(signal_name(7L, "Darwin"), NA_character_)
+  expect_identical(signal_name(NA_integer_, "Linux"), NA_character_)
 })
