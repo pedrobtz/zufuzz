@@ -164,7 +164,7 @@ Stages 13–16 need no companion and are the work to do now; 9, 10, 12 and
 | 10 | [Sanitizer configurations and Docker image](#stage-10--sanitizer-configurations-and-docker-image) | full | [#27][i27] | | partly |
 | 11 | [Documentation, CRAN preparation, CI smoke workflow](#stage-11--documentation-cran-preparation-ci-smoke-workflow) | quick | [#28][i28] | | partly |
 | 12 | [Benchmarks](#stage-12--benchmarks) | quick | [#29][i29] | | partly |
-| 13 | [Native correctness: fork server, map and provider](#stage-13--native-correctness-fork-server-map-and-provider) | full | [#84][i84] | | 2026-12-09 |
+| 13 | [Native correctness: fork server, map and provider](#stage-13--native-correctness-fork-server-map-and-provider) | full | [#84][i84] | [#94][i94] | 2026-12-09 |
 | 14 | [R-layer correctness: fingerprints, minimize and instrumentation](#stage-14--r-layer-correctness-fingerprints-minimize-and-instrumentation) | quick | [#85][i85] | |  |
 | 15 | [Native checks: alloc-failure, mutation and fuzzing zufuzz](#stage-15--native-checks-alloc-failure-mutation-and-fuzzing-zufuzz) | quick | [#86][i86] | |  |
 | 16 | [First real target: zutoml under AFL++](#stage-16--first-real-target-zutoml-under-afl) | quick | [#87][i87] | |  |
@@ -1618,3 +1618,4 @@ Each is covered by deterministic automated tests, and items 1, 2, 4, 5, 9, and
 [i90]: https://github.com/pedrobtz/zufuzz/issues/90
 [i91]: https://github.com/pedrobtz/zufuzz/issues/91
 [i92]: https://github.com/pedrobtz/zufuzz/issues/92
+[i94]: https://github.com/pedrobtz/zufuzz/issues/94
