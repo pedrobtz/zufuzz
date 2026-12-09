@@ -4,10 +4,6 @@
 # replaces bindings in live namespaces, so a test that leaked would change the
 # behaviour of the tests after it.
 
-clean_slate <- function() {
-  uninstrument()
-}
-
 test_that("instrument() replaces a local binding and counts hits", {
   on.exit(clean_slate(), add = TRUE)
 
@@ -221,4 +217,29 @@ test_that("a selection with nothing instrumentable reports, and does not error",
   expect_identical(report$n_functions, 0L)
   expect_identical(report$n_sites, 0L)
   expect_output(print(report), "nothing is instrumented")
+})
+
+test_that("issue #51: unloading zufuzz restores instrumented bindings and frees the region", {
+  skip_if(
+    is.na(installed_zufuzz_lib()),
+    "zufuzz is not installed; the unload runs in a child"
+  )
+  code <- '
+    .libPaths(c(Sys.getenv("ZUFUZZ_TEST_LIB"), .libPaths()))
+    library(zufuzz)
+    target <- function(x) if (x > 0) "pos" else "neg"
+    original <- target
+    instrument("target")
+    stopifnot(!identical(body(target), body(original)))
+    stopifnot(zufuzz:::counter_size() > 0)
+    unloadNamespace("zufuzz")
+    restored <- identical(body(target), body(original))
+    dll_gone <- !("zufuzz" %in% names(getLoadedDLLs()))
+    works <- identical(target(1), "pos")
+    library(zufuzz)
+    fresh <- identical(zufuzz:::counter_size(), 0) &&
+      identical(zufuzz:::counter_frozen(), FALSE)
+    cat(restored, dll_gone, works, fresh)
+  '
+  expect_identical(run_rscript_expr(code), "TRUE TRUE TRUE TRUE")
 })

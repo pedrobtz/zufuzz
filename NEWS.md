@@ -1,5 +1,34 @@
 # zufuzz 0.0.0.9000
 
+* Native correctness (roadmap Stage 13):
+  * Under AFL++, each forked child now ends with `SIGKILL` after telling the
+    fork server it finished, instead of `quit()`. R's exit path deleted the
+    session's `tempdir()`, which the child shares with the fork server, and
+    ran exit finalizers, so every input after the first that wrote a
+    temporary file was reported as a crash (#39).
+  * The fork server reads and writes its 4-byte words in full, however a pipe
+    splits them, and says when the supervisor closes mid-word (#79).
+  * The AFL map size is checked against the shared-memory segment: an
+    `AFL_MAP_SIZE` larger than the segment is refused with a message instead
+    of letting probes write past it, and a size that is not a power of two
+    is rounded down (#48). Attaching again releases the previous mapping.
+    More instrumented sites than map slots is a `zufuzz_map_wrap` warning.
+  * An AFL input larger than 1e7 bytes is refused, with class
+    `zufuzz_input_too_large`, whether it arrives on stdin or in a file;
+    stdin used to truncate it silently (#80).
+  * `coverage_out` no longer reports a site hit 256 times as unreached:
+    run-once counters saturate at 255 (#47).
+  * `fuzzed_data_provider()`: `consume_int_in_range()` refuses bounds an R
+    integer cannot hold instead of returning `NA` or an undefined value;
+    `consume_number_in_range(-DBL_MAX, DBL_MAX)` returns finite numbers
+    instead of `Inf`; `consume_bytes(NA)` is refused instead of consuming
+    everything, and a negative count takes nothing; `consume_int(bits)`
+    refuses `bits` outside 1 to 32 instead of reading 32. Refusals have class
+    `zufuzz_bad_argument`, and a provider restored from `serialize()` gives
+    `zufuzz_invalid_provider` (#40, #70).
+  * Unloading zufuzz restores every instrumented binding and frees its
+    native state (#51).
+
 * Documentation (roadmap Stage 11): a README, a getting-started vignette
   covering the oracle, instrumentation's holes, the three reproducibility
   claims, choosing an engine and sanitizer setup, a `pkgdown` reference

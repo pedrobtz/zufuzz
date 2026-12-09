@@ -44,6 +44,9 @@ static const R_CallMethodDef call_methods[] = {
     {"zufuzz_afl_map_ptr", (DL_FUNC) &zufuzz_afl_map_ptr, 0},
     {"zufuzz_afl_map_size", (DL_FUNC) &zufuzz_afl_map_size, 0},
     {"zufuzz_afl_forkserver", (DL_FUNC) &zufuzz_afl_forkserver, 0},
+    {"zufuzz_afl_child_done", (DL_FUNC) &zufuzz_afl_child_done, 0},
+    {"zufuzz_afl_detach", (DL_FUNC) &zufuzz_afl_detach, 0},
+    {"zufuzz_sink_prev", (DL_FUNC) &zufuzz_sink_prev, 0},
     {NULL, NULL, 0}
 };
 
@@ -63,4 +66,14 @@ attribute_visible void R_init_zufuzz(DllInfo *dll) {
                         (DL_FUNC) &zufuzz_counter_region);
     R_RegisterCCallable("zufuzz", "zufuzz_set_cmp_hook",
                         (DL_FUNC) &zufuzz_set_cmp_hook);
+}
+
+/* Called by library.dynam.unload(), from .onUnload() (#51). The R side has
+ * already restored every instrumented binding; this releases what the DLL
+ * holds, so a reloaded copy starts from nothing and no preserved object or
+ * mapping outlives the code that owned it. */
+attribute_visible void R_unload_zufuzz(DllInfo *dll) {
+    (void) dll;
+    zufuzz_afl_detach_map();
+    zufuzz_counters_unload();
 }

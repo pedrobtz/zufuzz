@@ -5,17 +5,6 @@
 # the life of the process -- so tests would otherwise leak state into each
 # other.
 
-reset_counters <- function(n = 16) {
-  counter_thaw()
-  counter_alloc(n)
-  counter_reset()
-}
-
-withr_teardown <- function() {
-  counter_thaw()
-  counter_alloc(0)
-}
-
 test_that("the region allocates, reads back zeroed, and resizes", {
   reset_counters(16)
   on.exit(withr_teardown(), add = TRUE)
@@ -65,23 +54,36 @@ test_that("counter k is bumped for input byte k", {
   expect_identical(sum(hits), 4L)
 })
 
-test_that("hit counts wrap at 256, as sancov and AFL both do", {
+test_that("issue #47: under `none` a counter saturates at 255 instead of wrapping", {
   reset_counters(2)
   on.exit(withr_teardown(), add = TRUE)
 
+  # 255, 256 and 257 hits: `none` is what coverage_out reads, and a wrapped
+  # 0 would report a site hit 256 times as never reached.
   for (i in seq_len(255)) {
     counter_probe(0)
   }
   expect_identical(counter_hits()[[1L]], 255L)
+  counter_probe(0)
+  expect_identical(counter_hits()[[1L]], 255L)
+  counter_probe(0)
+  expect_identical(counter_hits()[[1L]], 255L)
+  expect_identical(counter_hits()[[2L]], 0L)
+})
 
-  # Deliberately NOT saturating. An inline 8-bit counter is `*p += 1` in
-  # sancov and `map[loc]++` in AFL; both wrap, and both bucket the result, so
-  # a site hit exactly 256 times reads as never hit. Saturating here would be
-  # more intuitive but would make zufuzz's counters mean something different
-  # from the native ones libFuzzer sees in the same process.
+test_that("under `libfuzzer` a counter wraps at 256, as sancov's do", {
+  reset_counters(2)
+  on.exit(withr_teardown(), add = TRUE)
+  counter_attach("libfuzzer")
+
+  # An inline 8-bit counter is `*p += 1` in sancov, and libFuzzer buckets
+  # the value itself; zufuzz's must mean the same thing in the same process.
+  for (i in seq_len(255)) {
+    counter_probe(0)
+  }
+  expect_identical(counter_hits()[[1L]], 255L)
   counter_probe(0)
   expect_identical(counter_hits()[[1L]], 0L)
-
   counter_probe(0)
   expect_identical(counter_hits()[[1L]], 1L)
 })
@@ -130,11 +132,23 @@ test_that("the AFL sink distinguishes the same sites in a different order", {
   expect_false(identical(edges_for(c(3, 5)), edges_for(c(5, 3))))
 })
 
-test_that("the AFL map must be a power of two", {
+test_that("the AFL map must be a power of two of at least 2", {
   reset_counters(8)
   on.exit(withr_teardown(), add = TRUE)
 
-  expect_error(counter_attach("afl", raw(63L)), "power of two")
+  for (n in c(1L, 63L, 65L)) {
+    reset_counters(1)
+    expect_error(counter_attach("afl", raw(n)), "power of two")
+  }
+  for (n in c(2L, 64L, 65536L)) {
+    reset_counters(min(n, 8L))
+    map <- raw(n)
+    counter_attach("afl", map)
+    expect_identical(counter_sink(), "afl")
+    # The mask is n - 1: site n - 1 lands on the last slot, site n wraps to 0.
+    counter_probe(min(n - 1L, 7L))
+    expect_identical(which(as.integer(map) > 0L), min(n - 1L, 7L) + 1L)
+  }
   expect_error(counter_attach("afl", NULL), "raw vector or a map pointer")
 })
 
@@ -195,4 +209,127 @@ test_that("probes are harmless before anything is allocated", {
   expect_silent(counter_probe(0))
   expect_silent(counter_probe(1000))
   expect_identical(counter_hits(), integer(0))
+})
+
+# -- sites against the map, and the region's bound (#78) --------------------
+
+test_that("more sites than the AFL map's slots is warned about", {
+  on.exit(withr_teardown(), add = TRUE)
+  for (n in c(65535, 65536)) {
+    reset_counters(n)
+    expect_no_warning(counter_attach("afl", raw(65536L)))
+  }
+  reset_counters(65537)
+  expect_warning(counter_attach("afl", raw(65536L)), class = "zufuzz_map_wrap")
+})
+
+test_that("probes straddle the region's last site", {
+  on.exit(withr_teardown(), add = TRUE)
+  reset_counters(8)
+  counter_probe(7)
+  expect_identical(counter_hits(), c(integer(7), 1L))
+  # Ids n and n + 1 are outside the region: a debug build says so, a release
+  # build drops them, and neither touches memory past the region (ASan, in
+  # the sanitizer job, sees any write there).
+  for (id in c(8, 9)) {
+    tryCatch(counter_probe(id), error = function(e) {
+      expect_match(conditionMessage(e), "outside the counter region")
+    })
+  }
+  expect_identical(counter_hits(), c(integer(7), 1L))
+  expect_identical(counter_size(), 8)
+})
+
+# -- out-of-order sequences over the region and the sink (#67) --------------
+
+test_that("alloc, attach, thaw, alloc leaves a usable region", {
+  on.exit(withr_teardown(), add = TRUE)
+  reset_counters(4)
+  counter_probe(1)
+  expect_identical(counter_hits(), c(0L, 1L, 0L, 0L))
+
+  counter_attach("libfuzzer")
+  expect_error(counter_alloc(6), "frozen")
+  expect_identical(counter_hits(), c(0L, 1L, 0L, 0L))
+
+  counter_thaw()
+  counter_alloc(6)
+  expect_identical(counter_hits(), integer(6))
+  counter_probe(5)
+  expect_identical(counter_hits(), c(integer(5), 1L))
+})
+
+test_that("attaching the AFL sink twice writes only to the second map", {
+  on.exit(withr_teardown(), add = TRUE)
+  reset_counters(8)
+  first <- raw(64L)
+  second <- raw(64L)
+  counter_attach("afl", first)
+  counter_probe(3)
+  counter_attach("afl", second)
+  counter_probe(3)
+  # The re-attach reset prev, so the second map sees the same first edge.
+  expect_identical(which(as.integer(first) > 0L), 4L)
+  expect_identical(which(as.integer(second) > 0L), 4L)
+  rm(first)
+  gc()
+  counter_probe(5)
+  expect_identical(sort(which(as.integer(second) > 0L)), c(4L, 5L))
+})
+
+test_that("AFL, then thaw, then a probe writes the region, not the map", {
+  on.exit(withr_teardown(), add = TRUE)
+  reset_counters(8)
+  map <- raw(64L)
+  counter_attach("afl", map)
+  counter_probe(2)
+  counter_thaw()
+  expect_identical(counter_sink(), "none")
+  expect_identical(counter_prev(), 0L)
+  counter_probe(2)
+  expect_identical(sum(as.integer(map)), 1L)
+  expect_identical(counter_hits(), c(0L, 0L, 1L, integer(5)))
+})
+
+test_that("AFL, then none, releases the map and probes the region", {
+  on.exit(withr_teardown(), add = TRUE)
+  reset_counters(8)
+  map <- raw(64L)
+  counter_attach("afl", map)
+  counter_probe(6)
+  counter_attach("none")
+  expect_identical(counter_sink(), "none")
+  counter_probe(6)
+  expect_identical(sum(as.integer(map)), 1L)
+  expect_identical(counter_hits()[[7L]], 1L)
+})
+
+test_that("uninstrument, then a captured instrumented closure, is inert", {
+  on.exit(uninstrument(), add = TRUE)
+  on.exit(withr_teardown(), add = TRUE)
+  twice <- function(x) {
+    if (x > 0) x * 2 else 0
+  }
+  instrument("twice")
+  alias <- twice
+  expect_identical(alias(2), 4)
+  expect_true(sum(counter_hits()) > 0L)
+
+  uninstrument()
+  expect_identical(counter_size(), 0)
+  # The alias still carries probes; with the region freed they must land
+  # nowhere, and the function must still compute its value.
+  expect_identical(alias(3), 6)
+  expect_identical(counter_hits(), integer(0))
+})
+
+test_that("prev is reset by attach, thaw and the forked child, and moves with probes", {
+  on.exit(withr_teardown(), add = TRUE)
+  reset_counters(16)
+  counter_attach("afl", raw(64L))
+  expect_identical(counter_prev(), 0L)
+  counter_probe(9)
+  expect_identical(counter_prev(), 4L)
+  counter_attach("afl", raw(64L))
+  expect_identical(counter_prev(), 0L)
 })

@@ -6,20 +6,6 @@
 # tests run only where afl-fuzz is installed, which is the one CI job that
 # installs it. A protocol cannot be verified against a mock of itself.
 
-skip_without_afl <- function() {
-  skip_if_not(engine_available("afl"), "afl-fuzz is not installed")
-}
-
-corpus_with <- function(...) {
-  dir <- tempfile("zufuzz-corpus-")
-  dir.create(dir, recursive = TRUE)
-  items <- list(...)
-  for (i in seq_along(items)) {
-    writeBin(items[[i]], file.path(dir, sprintf("in-%02d", i)))
-  }
-  dir
-}
-
 # -- no supervisor needed ------------------------------------------------
 
 test_that("AFL flags map to afl-fuzz options, and unknown ones are refused", {
@@ -192,8 +178,11 @@ test_that("attaching fails cleanly when there is no supervisor", {
   )
   # A bogus id must be a clean FALSE, not a crash: a harness run by hand
   # should fall back rather than die.
-  expect_false(isTRUE(.Call(C_zufuzz_afl_attach, "not-a-real-shm-id", 65536)))
-  expect_false(isTRUE(.Call(C_zufuzz_afl_attach, "", 65536)))
+  expect_identical(
+    .Call(C_zufuzz_afl_attach, "not-a-real-shm-id", 65536)[[1L]],
+    0
+  )
+  expect_identical(.Call(C_zufuzz_afl_attach, "", 65536)[[1L]], 0)
 })
 
 test_that("the fork server declines when nobody is listening", {
@@ -205,7 +194,7 @@ test_that("the fork server declines when nobody is listening", {
   # Descriptor 199 is not open, so the hello write fails and this returns
   # FALSE rather than blocking forever on a pipe nobody holds. That is what
   # lets `Rscript harness.R` with engine = "auto" fall back to run-once.
-  expect_false(isTRUE(.Call(C_zufuzz_afl_forkserver)))
+  expect_identical(.Call(C_zufuzz_afl_forkserver), c(0L, 0L))
 })
 
 test_that("asking for run-once under a supervisor warns", {
@@ -331,4 +320,281 @@ test_that("a campaign over a target that cannot fail exhausts its budget", {
   )
   expect_identical(result$stop_reason, "budget")
   expect_length(result$findings, 0L)
+})
+
+# -- the fork server against a mock supervisor ---------------------------
+#
+# fixtures/mock-afl.R plays afl-fuzz's side of the words, in a subprocess, and
+# records every byte the worker writes back. That is what lets the protocol's
+# edge cases (short words, early close) run on every Unix leg rather than only
+# where afl-fuzz is installed.
+
+test_that("issue #39: a forked child leaves the parent's tempdir and finalizers alone", {
+  skip_without_mock_afl()
+  input <- write_input(charToRaw("abc"), tempfile("mock-in-"))
+  res <- run_mock_afl(
+    list(
+      mock_read(), # hello
+      mock_send(afl_word(0)),
+      mock_read(), # pid
+      mock_read(), # status
+      mock_tempdir(),
+      mock_send(afl_word(0)),
+      mock_read(),
+      mock_read(),
+      mock_tempdir(),
+      mock_close()
+    ),
+    args = input
+  )
+
+  expect_identical(res$reads$hex[[1L]], afl_word(0))
+  # Both children ended cleanly (status 0): the second one could still write
+  # its tempfile(), which it cannot once the first has removed the directory.
+  expect_identical(res$reads$hex[c(3L, 5L)], c(afl_word(0), afl_word(0)))
+  expect_identical(unlist(res$tempdirs), c(TRUE, TRUE))
+  expect_false(file.exists(file.path(res$out, "finalizer")))
+  expect_length(res$children, 2L)
+  expect_identical(res$status, 0L)
+})
+
+test_that("each forked child starts its AFL edges from prev == 0", {
+  skip_without_mock_afl()
+  input <- write_input(charToRaw("abc"), tempfile("mock-in-"))
+  res <- run_mock_afl(
+    list(
+      mock_read(),
+      mock_send(afl_word(0)),
+      mock_read(),
+      mock_read(),
+      mock_send(afl_word(0)),
+      mock_read(),
+      mock_read(),
+      mock_close()
+    ),
+    args = input
+  )
+  # The fixture leaves prev at 3 >> 1 == 1 in the parent before fuzz().
+  expect_length(res$children, 2L)
+  expect_identical(vapply(res$children, `[[`, "", 3L), c("0", "0"))
+})
+
+test_that("a go word split across two writes is still one word", {
+  skip_without_mock_afl()
+  input <- write_input(charToRaw("abc"), tempfile("mock-in-"))
+  res <- run_mock_afl(
+    list(
+      mock_read(),
+      mock_send("000000"),
+      mock_sleep(0.5),
+      mock_send("00"),
+      mock_read(),
+      mock_read(),
+      mock_close()
+    ),
+    args = input
+  )
+  expect_length(res$children, 1L)
+  expect_identical(res$reads$hex[[3L]], afl_word(0))
+  expect_identical(res$status, 0L)
+  expect_no_match(res$output, "of 4 bytes")
+})
+
+test_that("a supervisor that closes three bytes into a word stops the worker", {
+  skip_without_mock_afl()
+  input <- write_input(charToRaw("abc"), tempfile("mock-in-"))
+  res <- run_mock_afl(
+    list(mock_read(), mock_send("000000"), mock_close()),
+    args = input
+  )
+  expect_length(res$children, 0L)
+  expect_identical(res$rest$hex, "")
+  expect_identical(res$status, 0L)
+  expect_match(res$output, "closed the control pipe 3 of 4 bytes into a word")
+})
+
+test_that("five bytes are one go word and the start of another", {
+  skip_without_mock_afl()
+  input <- write_input(charToRaw("abc"), tempfile("mock-in-"))
+  res <- run_mock_afl(
+    list(
+      mock_read(),
+      mock_send("0000000000"),
+      mock_read(),
+      mock_read(),
+      mock_close()
+    ),
+    args = input
+  )
+  expect_length(res$children, 1L)
+  expect_identical(res$reads$hex[[3L]], afl_word(0))
+  expect_identical(res$status, 0L)
+  expect_match(res$output, "closed the control pipe 1 of 4 bytes into a word")
+})
+
+test_that("a supervisor that closes after the hello ends the worker quietly", {
+  skip_without_mock_afl()
+  input <- write_input(charToRaw("abc"), tempfile("mock-in-"))
+  res <- run_mock_afl(list(mock_read(), mock_close()), args = input)
+  expect_identical(res$reads$hex[[1L]], afl_word(0))
+  expect_length(res$children, 0L)
+  expect_identical(res$rest$hex, "")
+  expect_identical(res$status, 0L)
+  expect_no_match(res$output, "of 4 bytes")
+})
+
+# -- the input cap --------------------------------------------------------
+
+test_that("stdin and a file give the target the same bytes up to the cap", {
+  sizes <- afl_input_cap + c(-1, 0, 1)
+  for (n in sizes) {
+    path <- tempfile("afl-cap-")
+    writeBin(as.raw(seq_len(n) %% 251), path)
+    from_file <- tryCatch(
+      afl_read_input(args = path),
+      zufuzz_input_too_large = function(e) "refused"
+    )
+    con <- file(path, "rb")
+    from_stdin <- tryCatch(
+      afl_read_input(args = character(), stdin = con),
+      zufuzz_input_too_large = function(e) "refused"
+    )
+    close(con)
+    unlink(path)
+    if (n <= afl_input_cap) {
+      expect_length(from_file, n)
+      expect_identical(from_stdin, from_file)
+    } else {
+      expect_identical(from_file, "refused")
+      expect_identical(from_stdin, "refused")
+    }
+  }
+})
+
+test_that("an input past the cap is refused on the real stdin, not truncated", {
+  skip_without_mock_afl()
+  for (n in afl_input_cap + c(0, 1)) {
+    path <- tempfile("afl-cap-")
+    writeBin(as.raw(seq_len(n) %% 251), path)
+    res <- run_mock_afl(
+      list(mock_read(), mock_send(afl_word(0)), mock_read(), mock_read()),
+      stdin = path
+    )
+    expect_identical(res$reads$hex[[3L]], afl_word(0))
+    if (n <= afl_input_cap) {
+      expect_length(res$children, 1L)
+      expect_identical(res$children[[1L]][[1L]], format(n, scientific = FALSE))
+      expect_identical(res$children[[1L]][[2L]], unname(tools::md5sum(path)))
+    } else {
+      expect_length(res$children, 0L)
+      expect_match(res$output, "exceeds the cap")
+    }
+    unlink(path)
+  }
+})
+
+test_that("a campaign whose target writes tempfiles and finalizers ends in budget (#39)", {
+  skip_without_afl()
+  skip_if(is.na(installed_zufuzz_lib()), "zufuzz is not installed")
+  out <- tempfile("afl-child-out-")
+  dir.create(out)
+  result <- fuzz_file(
+    test_path("fixtures", "harness-afl-child.R"),
+    corpus = corpus_with(charToRaw("aa"), charToRaw("bb")),
+    engine = "afl",
+    time_limit = 20,
+    env = c(ZUFUZZ_MOCK_OUT = out, ZUFUZZ_MOCK_REAL_MAP = "1"),
+    quiet = TRUE
+  )
+  expect_identical(result$stop_reason, "budget")
+  expect_length(result$findings, 0L)
+  expect_false(file.exists(file.path(out, "finalizer")))
+  expect_true(length(list.files(out, pattern = "^child-")) > 1L)
+})
+
+# -- the map against its segment (#48, #68, #77) ----------------------------
+
+test_that("issue #48: AFL_MAP_SIZE larger than the segment is refused", {
+  skip_without_shm_segments()
+  id <- local_shm_segment(65536)
+  withr::local_envvar(c(`__AFL_SHM_ID` = id, AFL_MAP_SIZE = "131072"))
+  expect_message(
+    attached <- afl_attach_map(),
+    "asks for 131072 bytes but the segment holds 65536"
+  )
+  expect_false(attached)
+  expect_identical(.Call(C_zufuzz_afl_map_size), 0)
+  expect_identical(counter_sink(), "none")
+})
+
+test_that("map sizes straddle the limits through AFL_MAP_SIZE", {
+  skip_without_shm_segments()
+  id <- local_shm_segment(65536)
+  # AFL_MAP_SIZE -> the size used: rounded down to a power of two, at least
+  # 2, at most the segment; unset is AFL's default.
+  cases <- list(
+    "1" = list(FALSE, 0),
+    "2" = list(TRUE, 2),
+    "63" = list(TRUE, 32),
+    "64" = list(TRUE, 64),
+    "65" = list(TRUE, 64),
+    "65536" = list(TRUE, 65536),
+    "65537" = list(TRUE, 65536),
+    "131072" = list(FALSE, 0),
+    unset = list(TRUE, 65536)
+  )
+  for (value in names(cases)) {
+    got <- attach_with_env(id, if (value == "unset") "" else value)
+    expect_identical(got$attached, cases[[value]][[1L]], info = value)
+    expect_identical(got$size, cases[[value]][[2L]], info = value)
+    .Call(C_zufuzz_afl_detach)
+    counter_thaw()
+  }
+})
+
+test_that("the default map size is refused against a smaller segment", {
+  skip_without_shm_segments()
+  id <- local_shm_segment(4096)
+  expect_identical(attach_with_env(id, "")$attached, FALSE)
+  expect_identical(
+    attach_with_env(id, "4096"),
+    list(attached = TRUE, size = 4096)
+  )
+})
+
+test_that("attaching twice leaves one mapping of the segment", {
+  skip_without_shm_segments()
+  skip_if_not(file.exists("/proc/self/maps"), "no /proc/self/maps")
+  id <- local_shm_segment(65536)
+  expect_true(attach_with_env(id, "")$attached)
+  expect_identical(sysv_mappings(id), 1L)
+  expect_true(attach_with_env(id, "")$attached)
+  expect_identical(sysv_mappings(id), 1L)
+  .Call(C_zufuzz_afl_detach)
+  expect_identical(sysv_mappings(id), 0L)
+  # Detaching moved the sink off the map, so a probe now cannot reach it.
+  expect_identical(counter_sink(), "none")
+})
+
+test_that("a POSIX segment smaller than the map size is refused", {
+  skip_without_shm_segments()
+  skip_if_not(
+    dir.exists("/dev/shm"),
+    "POSIX shared memory is not under /dev/shm"
+  )
+  name <- paste0("zufuzz-test-", Sys.getpid())
+  path <- file.path("/dev/shm", name)
+  writeBin(raw(4096), path)
+  withr::defer({
+    .Call(C_zufuzz_afl_detach)
+    counter_thaw()
+    unlink(path)
+  })
+  expect_identical(
+    attach_with_env(paste0("/", name), "4096"),
+    list(attached = TRUE, size = 4096)
+  )
+  .Call(C_zufuzz_afl_detach)
+  counter_thaw()
+  expect_identical(attach_with_env(paste0("/", name), "8192")$attached, FALSE)
 })

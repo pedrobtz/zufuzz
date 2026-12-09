@@ -5,7 +5,7 @@
  * call zufuzz_probe() with a dense site id; where that increment lands is the
  * sink mode, chosen once at attach time:
  *
- *   none       region[id]++            read back by coverage_out
+ *   none       region[id]++            read back by coverage_out; saturates
  *   libfuzzer  region[id]++            the companion registers the region
  *   afl        map[id ^ prev]++        into the supervisor's shared bitmap
  *              prev = id >> 1
@@ -65,7 +65,17 @@ static void zf_probe_hit(uint32_t id) {
         return;
     }
     if (zf_region != NULL && (size_t) id < zf_region_n) {
-        zf_region[id]++;
+        /* Under `none` the region is read by coverage_out, where 0 means
+         * "never reached", so the counter saturates at 255 (#47). Under
+         * libFuzzer it wraps, as sancov's inline counters do, because
+         * libFuzzer buckets the value itself. */
+        if (zf_sink == ZUFUZZ_SINK_NONE) {
+            if (zf_region[id] != UINT8_MAX) {
+                zf_region[id]++;
+            }
+        } else {
+            zf_region[id]++;
+        }
     }
 }
 
@@ -202,6 +212,43 @@ SEXP zufuzz_attach_sink(SEXP mode_, SEXP map_, SEXP size_) {
      * started must still mean the same counter afterwards. */
     zf_frozen = 1;
     return Rf_ScalarInteger(zf_sink);
+}
+
+/* The map protocol_afl.c is about to unmap: stop writing into it. */
+void zufuzz_sink_forget(const uint8_t *map) {
+    if (map != NULL && zf_afl_map == map) {
+        zf_sink = ZUFUZZ_SINK_NONE;
+        zf_afl_map = NULL;
+        zf_afl_mask = 0;
+        zf_afl_prev = 0;
+    }
+}
+
+/* In each forked child, before it runs its input. */
+void zufuzz_sink_child_reset(void) {
+    zf_afl_prev = 0;
+}
+
+/* Tests only: the AFL sink's previous-location state. */
+SEXP zufuzz_sink_prev(void) {
+    return Rf_ScalarInteger((int) zf_afl_prev);
+}
+
+/* From R_unload_zufuzz(): free the region and release the preserved map. */
+void zufuzz_counters_unload(void) {
+    if (zf_afl_holder != NULL) {
+        R_ReleaseObject(zf_afl_holder);
+        zf_afl_holder = NULL;
+    }
+    free(zf_region);
+    zf_region = NULL;
+    zf_region_n = 0;
+    zf_frozen = 0;
+    zf_sink = ZUFUZZ_SINK_NONE;
+    zf_afl_map = NULL;
+    zf_afl_mask = 0;
+    zf_afl_prev = 0;
+    zf_cmp_hook = NULL;
 }
 
 SEXP zufuzz_sink_mode(void) {

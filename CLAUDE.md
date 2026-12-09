@@ -302,6 +302,12 @@ until the roadmap stage that exports them.
   invisible to every hand-written fixture and only appeared once
   `docker/verify-sanitizer-path.R` produced a real glibc report. Never replace
   `tests/testthat/fixtures/sanitizer/` with invented text.
+- **A forked AFL child never runs R's exit path.** `quit()` in a child
+  deletes the fork server's `tempdir()` and runs exit finalizers (#39). The
+  child writes a done byte and dies of `SIGKILL` (`afl_child_exit()`); the
+  fork server reports that as exit 0. `tests/testthat/fixtures/mock-afl.R`
+  is the supervisor the tests use for this and for the protocol's short
+  words; it always runs in a subprocess.
 - **Anything that can kill a process is tested only in a subprocess**
   (crash fixtures, hangs, `pskill`, `abort()`), through `fuzz_file()` or
   processx, never inside the testthat process.

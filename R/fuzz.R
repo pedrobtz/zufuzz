@@ -455,16 +455,97 @@ signal_abort <- 6L
 # file whose path AFL substituted for `@@`, or on stdin. The file is
 # preferred because AFL rewrites the same path each round, so reading it is
 # cheaper and unambiguous.
-afl_read_input <- function(max_bytes = 1e7) {
-  args <- commandArgs(trailingOnly = TRUE)
+#
+# Both ways share one cap, and past it both refuse with the same class rather
+# than one truncating and the other not (#80): a target handed the first 1e7
+# bytes of a longer input would be tested on bytes AFL never sent. AFL++'s
+# own default maximum is 1 MB, so the cap is reached only by a corpus file.
+afl_input_cap <- 1e7
+
+afl_read_input <- function(
+  args = commandArgs(trailingOnly = TRUE),
+  stdin = NULL,
+  max_bytes = afl_input_cap
+) {
   candidates <- args[!startsWith(args, "-")]
   candidates <- candidates[file.exists(candidates) & !dir.exists(candidates)]
   if (length(candidates)) {
-    return(read_input(candidates[[length(candidates)]]))
+    path <- candidates[[length(candidates)]]
+    size <- file.info(path)$size
+    if (isTRUE(size > max_bytes)) {
+      afl_input_too_large(format(size, scientific = FALSE), max_bytes)
+    }
+    return(read_input(path))
   }
-  con <- file("stdin", "rb")
-  on.exit(close(con), add = TRUE)
-  readBin(con, what = "raw", n = max_bytes)
+  if (is.null(stdin)) {
+    stdin <- file("stdin", "rb")
+    on.exit(close(stdin), add = TRUE)
+  }
+  bytes <- readBin(stdin, what = "raw", n = max_bytes + 1)
+  if (length(bytes) > max_bytes) {
+    afl_input_too_large(
+      paste("more than", format(max_bytes, scientific = FALSE)),
+      max_bytes
+    )
+  }
+  bytes
+}
+
+afl_input_too_large <- function(size, max_bytes) {
+  zufuzz_abort(
+    sprintf(
+      "zufuzz: the input (%s bytes) exceeds the cap of %s bytes; the target was not run",
+      size,
+      format(max_bytes, scientific = FALSE)
+    ),
+    "zufuzz_input_too_large"
+  )
+}
+
+# The end of every forked child that did not crash. Not quit(): R's exit path
+# deletes the session tempdir(), which the child shares with the fork server,
+# and runs every exit finalizer, so the first child would break every input
+# after it (#39). The child tells the fork server it finished, then dies of
+# SIGKILL, which runs nothing; the server reports that to AFL as exit 0.
+afl_child_exit <- function() {
+  flush(stdout())
+  flush(stderr())
+  .Call(C_zufuzz_afl_child_done)
+  tools::pskill(Sys.getpid(), tools::SIGKILL)
+  # Not reached: a process cannot outlive SIGKILL sent to itself.
+  invisible(NULL)
+}
+
+# Why the fork server returned in the parent, in words. Codes are
+# ZF_FS_* in src/protocol_afl.c.
+afl_forkserver_stopped <- function(res) {
+  detail <- res[[2L]]
+  msg <- switch(
+    as.character(res[[1L]]),
+    "3" = sprintf(
+      "the AFL supervisor closed the control pipe %d of 4 bytes into a word; stopping",
+      detail
+    ),
+    "4" = sprintf("fork() failed (errno %d); stopping", detail),
+    "5" = sprintf(
+      "could not write to the AFL status pipe (errno %d); stopping",
+      detail
+    ),
+    "6" = sprintf("waitpid() failed (errno %d); stopping", detail),
+    "7" = sprintf(
+      "could not read the AFL control pipe (errno %d); stopping",
+      detail
+    ),
+    "8" = sprintf(
+      "could not create a pipe for the child (errno %d); stopping",
+      detail
+    ),
+    NULL
+  )
+  if (!is.null(msg)) {
+    message("==zufuzz== ", msg)
+  }
+  invisible(res[[1L]])
 }
 
 #' Run as an AFL worker
@@ -496,6 +577,10 @@ run_afl_worker <- function(
     )
   }
   attached <- afl_attach_map()
+  # Every child ends through tools::pskill(). Loading the tools namespace
+  # here, once, in the fork server, keeps each child from loading it again:
+  # that load was half the cost of an execution.
+  loadNamespace("tools")
 
   rng_state <- NULL
   if (!is.null(rng_seed)) {
@@ -504,14 +589,24 @@ run_afl_worker <- function(
   }
 
   repeat {
-    in_child <- .Call(C_zufuzz_afl_forkserver)
-    if (!isTRUE(in_child)) {
+    server <- .Call(C_zufuzz_afl_forkserver)
+    if (server[[1L]] != 1L) {
       # No supervisor was listening, or it went away. Returning lets R exit
       # through its own path rather than waiting to be killed.
+      afl_forkserver_stopped(server)
       break
     }
 
-    bytes <- afl_read_input()
+    bytes <- tryCatch(
+      afl_read_input(),
+      zufuzz_input_too_large = function(e) {
+        message("==zufuzz== ", conditionMessage(e))
+        NULL
+      }
+    )
+    if (is.null(bytes)) {
+      afl_child_exit()
+    }
     outcome <- with_torture(
       gc_torture,
       invoke_target(test_one_input, bytes, before_each, rng_state)
@@ -544,7 +639,7 @@ run_afl_worker <- function(
     # A child runs exactly one input. Not persistent mode: that would save a
     # fork per input but doubles the protocol state machine, and for an R
     # target the fork is not the expensive part. Stage 12 benchmarks decide.
-    quit(save = "no", status = 0L, runLast = FALSE)
+    afl_child_exit()
   }
 
   invisible(attached)
@@ -555,15 +650,27 @@ afl_attach_map <- function() {
   if (!nzchar(shm_id)) {
     return(FALSE)
   }
-  size <- suppressWarnings(as.numeric(Sys.getenv("AFL_MAP_SIZE", unset = "")))
-  if (!isTRUE(is.finite(size)) || size <= 0) {
-    size <- 65536
-  }
-  if (!isTRUE(.Call(C_zufuzz_afl_attach, shm_id, size))) {
+  size <- afl_map_size()
+  res <- .Call(C_zufuzz_afl_attach, shm_id, size)
+  if (res[[1L]] != 1) {
     # Worth a word: the campaign will run, but with no feedback at all, and
     # silence here would look like a target with no branches.
+    why <- switch(
+      as.character(res[[1L]]),
+      "-1" = sprintf(
+        "AFL_MAP_SIZE asks for %s bytes but the segment holds %s; ",
+        format(res[[2L]], scientific = FALSE),
+        format(res[[3L]], scientific = FALSE)
+      ),
+      "-2" = sprintf(
+        "the map size %s is not a usable power of two (at least 2); ",
+        format(res[[2L]], scientific = FALSE)
+      ),
+      ""
+    )
     message(
       "==zufuzz== could not attach to the AFL coverage map; ",
+      why,
       "the campaign will run unguided"
     )
     return(FALSE)
@@ -574,4 +681,16 @@ afl_attach_map <- function() {
     size = .Call(C_zufuzz_afl_map_size)
   )
   TRUE
+}
+
+# AFL's map size: AFL_MAP_SIZE when it is a number, else AFL's default of
+# 65536, rounded down to a power of two because the edge wrap is a mask. The
+# segment's real size is checked in C, which refuses a size larger than it
+# (#48); rounding down only ever uses less of the segment.
+afl_map_size <- function(value = Sys.getenv("AFL_MAP_SIZE", unset = "")) {
+  size <- suppressWarnings(as.numeric(value))
+  if (!isTRUE(is.finite(size)) || size < 1) {
+    return(65536)
+  }
+  2^floor(log2(size))
 }

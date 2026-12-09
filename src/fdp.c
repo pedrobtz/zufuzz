@@ -28,6 +28,7 @@
 #include "zufuzz.h"
 
 #include <limits.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -48,10 +49,31 @@ static void fdp_finalize(SEXP ptr) {
     R_SetExternalPtrAddr(ptr, NULL);
 }
 
+/* A refusal, raised as zufuzz's classed condition (R/conditions.R) so that a
+ * caller can catch it by class. Error paths only: the hot paths never reach
+ * R. Nothing is held when this is called, so the longjmp leaks nothing. */
+static void fdp_abort(const char *cls, const char *msg) {
+    SEXP name = PROTECT(Rf_mkString("zufuzz"));
+    SEXP ns = PROTECT(R_FindNamespace(name));
+    SEXP msg_ = PROTECT(Rf_mkString(msg));
+    SEXP cls_ = PROTECT(Rf_mkString(cls));
+    SEXP call = PROTECT(Rf_lang3(Rf_install("zufuzz_abort"), msg_, cls_));
+    Rf_eval(call, ns);
+    UNPROTECT(5);
+    Rf_error("%s", msg); /* not reached: zufuzz_abort() always signals */
+}
+
 static zufuzz_fdp *fdp_from(SEXP ptr) {
-    zufuzz_fdp *fdp = (zufuzz_fdp *) R_ExternalPtrAddr(ptr);
+    zufuzz_fdp *fdp = (TYPEOF(ptr) == EXTPTRSXP)
+        ? (zufuzz_fdp *) R_ExternalPtrAddr(ptr) : NULL;
     if (fdp == NULL) {
-        Rf_error("zufuzz: this data provider is no longer valid");
+        /* An external pointer comes back from serialize() or saveRDS() as
+         * NULL: the bytes it pointed at belonged to another process. */
+        fdp_abort(
+            "zufuzz_invalid_provider",
+            "zufuzz: this data provider is no longer valid (it was saved and "
+            "restored, or its session ended); create a new one"
+        );
     }
     return fdp;
 }
@@ -104,14 +126,21 @@ SEXP zufuzz_fdp_consumed(SEXP ptr) {
 
 SEXP zufuzz_fdp_bytes(SEXP ptr, SEXP n_) {
     zufuzz_fdp *fdp = fdp_from(ptr);
-    double requested = Rf_asReal(n_);
+    /* No count at all (a harness computing one and getting integer(0)) is
+     * zero, as clamp_count() treats it. NA is refused: it is not a number of
+     * bytes, and reading it as "all of them" consumed the input (#40). A
+     * negative count, -Inf included, takes nothing; Inf takes the rest. */
+    double requested = (XLENGTH(n_) == 0) ? 0 : Rf_asReal(n_);
+    if (ISNAN(requested)) {
+        fdp_abort("zufuzz_bad_argument", "zufuzz: a byte count must not be NA");
+    }
     size_t available = fdp_remaining(fdp);
 
     size_t take;
-    if (!R_FINITE(requested) || requested >= (double) available) {
-        take = available; /* never more than there is */
-    } else if (requested <= 0) {
+    if (requested <= 0) {
         take = 0;
+    } else if (requested >= (double) available) {
+        take = available; /* never more than there is */
     } else {
         take = (size_t) requested;
     }
@@ -148,11 +177,11 @@ static uint64_t fdp_take_back(zufuzz_fdp *fdp, size_t bytes) {
 SEXP zufuzz_fdp_int(SEXP ptr, SEXP bits_) {
     zufuzz_fdp *fdp = fdp_from(ptr);
     int bits = Rf_asInteger(bits_);
-    if (bits == NA_INTEGER || bits < 1) {
-        bits = 32;
-    }
-    if (bits > 32) {
-        bits = 32;
+    if (bits == NA_INTEGER || bits < 1 || bits > 32) {
+        fdp_abort(
+            "zufuzz_bad_argument",
+            "zufuzz: `bits` must be a whole number from 1 to 32"
+        );
     }
     size_t bytes = (size_t) ((bits + 7) / 8);
     uint64_t raw = fdp_take_back(fdp, bytes);
@@ -167,17 +196,32 @@ SEXP zufuzz_fdp_int(SEXP ptr, SEXP bits_) {
     return Rf_ScalarInteger(value);
 }
 
-/* Inclusive on both ends, uniform over the width, and correct when the width
- * exceeds what a signed 32-bit value can express. */
+/* Inclusive on both ends, uniform over the width.
+ *
+ * The bounds are checked rather than trusted (#40): each must be a whole
+ * number an R integer can hold, [-2^31 + 1, 2^31 - 1], because NA_integer_
+ * takes -2^31 and converting a double outside int's range to int is
+ * undefined behaviour in C. The width is then computed in 64 bits, where
+ * 2^32 - 1 fits, and the result cannot leave [lo, hi]. A reversed range is
+ * swapped, not refused: fuzzed code computes its own bounds. */
+static double fdp_int_bound(SEXP x_) {
+    double x = Rf_asReal(x_);
+    if (!R_FINITE(x) || x != floor(x) || x < -INT_MAX || x > INT_MAX) {
+        fdp_abort(
+            "zufuzz_bad_argument",
+            "zufuzz: the bounds must be whole numbers an R integer can hold, "
+            "from -2147483647 to 2147483647"
+        );
+    }
+    return x;
+}
+
 SEXP zufuzz_fdp_int_in_range(SEXP ptr, SEXP min_, SEXP max_) {
     zufuzz_fdp *fdp = fdp_from(ptr);
-    double lo = Rf_asReal(min_);
-    double hi = Rf_asReal(max_);
-    if (!R_FINITE(lo) || !R_FINITE(hi)) {
-        Rf_error("zufuzz: the range must be finite");
-    }
+    int64_t lo = (int64_t) fdp_int_bound(min_);
+    int64_t hi = (int64_t) fdp_int_bound(max_);
     if (lo > hi) {
-        double swap = lo;
+        int64_t swap = lo;
         lo = hi;
         hi = swap;
     }
@@ -191,27 +235,50 @@ SEXP zufuzz_fdp_int_in_range(SEXP ptr, SEXP min_, SEXP max_) {
         bytes++;
     }
     uint64_t raw = fdp_take_back(fdp, bytes);
-    double value = lo + (double) (raw % width);
+    int64_t value = lo + (int64_t) (raw % width);
     return Rf_ScalarInteger((int) value);
 }
 
+/* A double in [lo, hi]. When hi - lo overflows (it is Inf for
+ * (-DBL_MAX, DBL_MAX)), the range is split in two halves and one byte picks
+ * the half, as LLVM's ConsumeFloatingPointInRange does (#40); that byte is
+ * taken only in that case, so every other range consumes what it always
+ * did. */
 SEXP zufuzz_fdp_double_in_range(SEXP ptr, SEXP min_, SEXP max_) {
     zufuzz_fdp *fdp = fdp_from(ptr);
     double lo = Rf_asReal(min_);
     double hi = Rf_asReal(max_);
     if (!R_FINITE(lo) || !R_FINITE(hi)) {
-        Rf_error("zufuzz: the range must be finite");
+        fdp_abort("zufuzz_bad_argument", "zufuzz: the range must be finite");
     }
     if (lo > hi) {
         double swap = lo;
         lo = hi;
         hi = swap;
     }
+    double range;
+    double result = lo;
+    if (!R_FINITE(hi - lo)) {
+        range = hi / 2.0 - lo / 2.0;
+        if (fdp_take_back(fdp, 1) & 1) {
+            result += range;
+        }
+    } else {
+        range = hi - lo;
+    }
     /* 53 bits is what a double can hold exactly, so the fraction is uniform
      * over representable values rather than over a subset of them. */
     uint64_t raw = fdp_take_back(fdp, 8);
     double fraction = (double) (raw >> 11) / (double) ((uint64_t) 1 << 53);
-    return Rf_ScalarReal(lo + fraction * (hi - lo));
+    result += fraction * range;
+    /* Rounding can carry a sum one ulp past an end. */
+    if (result > hi) {
+        result = hi;
+    }
+    if (result < lo) {
+        result = lo;
+    }
+    return Rf_ScalarReal(result);
 }
 
 SEXP zufuzz_fdp_probability(SEXP ptr) {

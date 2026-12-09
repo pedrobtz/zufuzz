@@ -296,3 +296,180 @@ test_that("a zero-length or absent length is zero, not an error", {
   expect_identical(fdp$consume_double_list(integer(0)), numeric(0))
   expect_identical(fdp$consume_probability_list(NULL), numeric(0))
 })
+
+# -- ranges and counts at their limits (#40, #75) ---------------------------
+
+test_that("issue #40: int ranges at the int32 bounds stay in range and are never NA", {
+  # Known answers. Integers come from the back, the last byte most
+  # significant; a width of 2^32 - 1 takes four bytes.
+  zero <- fuzzed_data_provider(as.raw(rep(0, 8)))
+  expect_identical(zero$consume_int_in_range(-int_max_r, int_max_r), -int_max_r)
+
+  ones <- fuzzed_data_provider(as.raw(rep(0xff, 8)))
+  # raw = 2^32 - 1, which is 0 modulo the width.
+  expect_identical(ones$consume_int_in_range(-int_max_r, int_max_r), -int_max_r)
+
+  top <- fuzzed_data_provider(as.raw(c(0xfe, 0xff, 0xff, 0xff)))
+  # raw = 0xfffffffe = 2^32 - 2, the last value of the width.
+  expect_identical(top$consume_int_in_range(-int_max_r, int_max_r), int_max_r)
+
+  # Either side of each bound: one value inside, and the edges themselves.
+  near_top <- fuzzed_data_provider(as.raw(c(1, 1)))
+  expect_identical(
+    near_top$consume_int_in_range(int_max_r - 1, int_max_r),
+    int_max_r
+  )
+  near_bottom <- fuzzed_data_provider(as.raw(c(0, 0)))
+  expect_identical(
+    near_bottom$consume_int_in_range(-int_max_r, -int_max_r + 1),
+    -int_max_r
+  )
+  expect_identical(
+    fuzzed_data_provider(raw(0))$consume_int_in_range(int_max_r, int_max_r),
+    int_max_r
+  )
+
+  withr::local_seed(40)
+  for (i in 1:50) {
+    p <- fuzzed_data_provider(as.raw(sample(0:255, 8, replace = TRUE)))
+    v <- p$consume_int_in_range(-int_max_r, int_max_r)
+    expect_false(is.na(v))
+    expect_true(v >= -int_max_r && v <= int_max_r)
+  }
+})
+
+test_that("issue #40: bounds an R integer cannot hold are refused", {
+  p <- fuzzed_data_provider(as.raw(rep(0, 8)))
+  bad <- list(
+    c(-2^31, 0),
+    c(0, 2^31),
+    c(0, 3e9),
+    c(NA, 1),
+    c(0, Inf),
+    c(0.5, 3)
+  )
+  for (b in bad) {
+    expect_error(
+      p$consume_int_in_range(b[[1L]], b[[2L]]),
+      class = "zufuzz_bad_argument"
+    )
+  }
+  # Nothing was consumed by a refusal.
+  expect_identical(p$remaining_bytes(), 8)
+})
+
+test_that("issue #40: the widest double range gives finite numbers inside it", {
+  big <- .Machine$double.xmax
+  # Known answers: one byte picks the half, then eight make the fraction.
+  zero <- fuzzed_data_provider(as.raw(rep(0, 16)))
+  expect_identical(zero$consume_number_in_range(-big, big), -big)
+  expect_identical(zero$remaining_bytes(), 7)
+
+  ones <- fuzzed_data_provider(as.raw(rep(0xff, 16)))
+  expect_identical(
+    ones$consume_number_in_range(-big, big),
+    big * (1 - 2^-53)
+  )
+
+  withr::local_seed(40)
+  for (i in 1:50) {
+    p <- fuzzed_data_provider(as.raw(sample(0:255, 9, replace = TRUE)))
+    v <- p$consume_number_in_range(-big, big)
+    expect_true(is.finite(v) && v >= -big && v <= big)
+  }
+  # A range whose width does fit takes eight bytes, as before.
+  narrow <- fuzzed_data_provider(as.raw(rep(0, 16)))
+  narrow$consume_number_in_range(-1, 1)
+  expect_identical(narrow$remaining_bytes(), 8)
+
+  p <- fuzzed_data_provider(as.raw(rep(0, 16)))
+  expect_error(
+    p$consume_number_in_range(-Inf, 1),
+    class = "zufuzz_bad_argument"
+  )
+  expect_error(p$consume_number_in_range(NA, 1), class = "zufuzz_bad_argument")
+})
+
+test_that("issue #40: an NA byte count is refused, not read as everything", {
+  p <- fuzzed_data_provider(as.raw(1:10))
+  expect_error(p$consume_bytes(NA), class = "zufuzz_bad_argument")
+  expect_error(p$consume_string(NA), class = "zufuzz_bad_argument")
+  expect_identical(p$remaining_bytes(), 10)
+  # A negative count takes nothing, -Inf included; Inf takes the rest.
+  expect_identical(p$consume_bytes(-Inf), raw(0))
+  expect_identical(p$consume_bytes(-1), raw(0))
+  expect_identical(p$remaining_bytes(), 10)
+  expect_identical(p$consume_bytes(Inf), as.raw(1:10))
+})
+
+test_that("byte counts straddle the bytes left", {
+  for (n in c(9, 10, 11)) {
+    p <- fuzzed_data_provider(as.raw(1:10))
+    expect_identical(p$consume_bytes(n), as.raw(seq_len(min(n, 10))))
+    expect_identical(p$remaining_bytes(), max(10 - n, 0))
+  }
+  for (n in c(2, 3, 4)) {
+    p <- fuzzed_data_provider(charToRaw("abc"))
+    expect_identical(p$consume_string(n), substr("abc", 1, n))
+    expect_identical(p$remaining_bytes(), max(3 - n, 0))
+  }
+})
+
+test_that("consume_int(bits) straddles 1 and 32", {
+  p <- fuzzed_data_provider(as.raw(rep(0xff, 16)))
+  expect_error(p$consume_int(0), class = "zufuzz_bad_argument")
+  expect_error(p$consume_int(33), class = "zufuzz_bad_argument")
+  expect_error(p$consume_int(NA), class = "zufuzz_bad_argument")
+  expect_identical(p$remaining_bytes(), 16)
+
+  # Known answers on all-ones bytes: the low `bits` bits, as an R integer.
+  expect_identical(p$consume_int(1), 1L) # one byte
+  expect_identical(p$consume_int(31), int_max_r) # four bytes
+  expect_identical(p$consume_int(32), -1L) # four bytes
+  expect_identical(p$remaining_bytes(), 7)
+
+  # 0x80000000 is NA_integer_'s pattern, so it moves to the next value.
+  na_bits <- fuzzed_data_provider(as.raw(c(0, 0, 0, 0x80)))
+  expect_identical(na_bits$consume_int(32), -int_max_r)
+})
+
+test_that("clamp_count straddles its cap of 1e6", {
+  expect_identical(clamp_count(1e6 - 1), 999999L)
+  expect_identical(clamp_count(1e6), 1000000L)
+  expect_identical(clamp_count(1e6 + 1), 1000000L)
+  # Through a list method: the cap, not the request, sets the length.
+  p <- fuzzed_data_provider(raw(0))
+  expect_length(p$consume_probability_list(1e6 + 1), 1e6)
+})
+
+# -- the provider's native state (#70) ---------------------------------------
+
+test_that("a provider restored from serialize() refuses with a class", {
+  p <- fuzzed_data_provider(as.raw(1:8))
+  restored <- unserialize(serialize(p, NULL))
+  expect_error(restored$consume_bytes(1), class = "zufuzz_invalid_provider")
+  expect_error(restored$remaining_bytes(), class = "zufuzz_invalid_provider")
+
+  path <- withr::local_tempfile(fileext = ".rds")
+  saveRDS(p, path)
+  expect_error(
+    readRDS(path)$consume_int(),
+    class = "zufuzz_invalid_provider"
+  )
+  # The original is untouched.
+  expect_identical(p$consume_bytes(8), as.raw(1:8))
+})
+
+test_that("a provider built from a temporary owns a copy of it", {
+  # Large enough that R allocates the temporary with malloc() and frees it
+  # with free(), so a borrowed pointer would be a use after free that ASan
+  # (the sanitizer job) reports, and that the refill below makes visible
+  # without it.
+  n <- 1e5
+  p <- fuzzed_data_provider(as.raw(rep(7, n)))
+  gc()
+  gc()
+  refill <- lapply(1:20, function(i) as.raw(rep(9, n)))
+  expect_identical(p$consume_bytes(n), as.raw(rep(7, n)))
+  rm(refill)
+})

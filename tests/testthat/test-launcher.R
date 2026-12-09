@@ -7,16 +7,6 @@
 
 harness <- function(name) test_path("fixtures", name)
 
-corpus_with <- function(...) {
-  dir <- tempfile("zufuzz-corpus-")
-  dir.create(dir, recursive = TRUE)
-  items <- list(...)
-  for (i in seq_along(items)) {
-    writeBin(items[[i]], file.path(dir, sprintf("in-%02d", i)))
-  }
-  dir
-}
-
 skip_without_install <- function() {
   skip_if(
     is.na(installed_zufuzz_lib()),
@@ -190,4 +180,21 @@ test_that("a result prints even when there is no stderr to show", {
   )
   expect_output(print(empty), "infrastructure")
   expect_silent(capture.output(print(empty)))
+})
+
+test_that("an installed zufuzz older than the code under test is not used", {
+  lib <- withr::local_tempdir()
+  dir.create(file.path(lib, "zufuzz", "R"), recursive = TRUE)
+  index <- file.path(lib, "zufuzz", "R", "zufuzz.rdx")
+  saveRDS(list(variables = list(fuzz = 1L)), index)
+  # Missing every other object: a stale build, so subprocess tests skip.
+  expect_false(installed_is_current(lib))
+  expect_identical(installed_zufuzz_lib(lib), NA_character_)
+
+  everything <- ls(asNamespace("zufuzz"), all.names = TRUE)
+  variables <- as.list(everything)
+  names(variables) <- everything
+  saveRDS(list(variables = variables), index)
+  expect_true(installed_is_current(lib))
+  expect_identical(installed_zufuzz_lib(lib), lib)
 })
