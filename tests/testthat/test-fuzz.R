@@ -283,9 +283,147 @@ test_that("an unavailable engine is refused with a message that says so", {
     fuzz(function(d) NULL, args = character(), engine = "afl"),
     "needs a supervisor"
   )
+  # The companion is looked up by name; a name that is not installed stands
+  # for the state CRAN checks this package in.
+  local_mocked_bindings(companion_package = "zufuzz.no.such.companion")
   expect_error(
     fuzz(function(d) NULL, args = character(), engine = "libfuzzer"),
-    "not available"
+    "not available",
+    class = "zufuzz_engine_unavailable"
+  )
+})
+
+# A stand-in for the companion's libfuzzer_engine(): it records what fuzz()
+# handed it and returns, where the real one never does.
+recording_engine <- function() {
+  seen <- new.env()
+  list(
+    seen = seen,
+    engine = function(run_input, args, harness, wrapper) {
+      seen$run_input <- run_input
+      seen$args <- args
+      seen$harness <- harness
+      seen$wrapper <- wrapper
+      seen$sink <- counter_sink()
+      "returned"
+    }
+  )
+}
+
+test_that("engine = \"libfuzzer\" hands the campaign to the companion", {
+  rec <- recording_engine()
+  local_mocked_bindings(companion_engine = function() rec$engine)
+  on.exit(counter_thaw(), add = TRUE)
+  dir <- tempfile("zf-artifacts-")
+
+  out <- fuzz(
+    function(d) NULL,
+    args = c("corpus", "-runs=5", "-timeout=3"),
+    max_len = 10,
+    engine = "libfuzzer",
+    artifact_dir = dir
+  )
+
+  expect_identical(out, "returned")
+  # Design section 3: zufuzz's defaults first, then `args`, then the named
+  # flags, so that explicit R arguments win; libFuzzer keeps the last value.
+  expect_identical(
+    rec$seen$args,
+    c(
+      paste0("-artifact_prefix=", dir, "/"),
+      "-print_final_stats=1",
+      "-timeout=25",
+      "corpus",
+      "-runs=5",
+      "-timeout=3",
+      "-max_len=10"
+    )
+  )
+  # The sink is switched before the engine starts, so the probes wrap as
+  # sancov counters do and the plan is frozen.
+  expect_identical(rec$seen$sink, "libfuzzer")
+  # testthat is not a script: no harness, so nothing to re-execute.
+  expect_identical(rec$seen$harness, harness_path())
+  expect_identical(rec$seen$wrapper, libfuzzer_wrapper_path(harness_path()))
+  expect_true(dir.exists(dir))
+  expect_false(isTRUE(state$in_fuzz))
+})
+
+test_that("the companion's run_input reports, writes and says so", {
+  rec <- recording_engine()
+  local_mocked_bindings(companion_engine = function() rec$engine)
+  on.exit(counter_thaw(), add = TRUE)
+  dir <- tempfile("zf-artifacts-")
+  target <- function(data) {
+    if (identical(data, charToRaw("zf"))) {
+      stop("zufuzz test: magic input")
+    }
+    invisible(NULL)
+  }
+  fuzz(target, args = character(), engine = "libfuzzer", artifact_dir = dir)
+  run_input <- rec$seen$run_input
+
+  expect_false(run_input(charToRaw("ok")))
+  expect_length(list.files(dir), 0L)
+
+  bytes <- charToRaw("zf")
+  expect_message(
+    expect_true(run_input(bytes)),
+    "==zufuzz== Uncaught R error"
+  )
+  # The name libFuzzer will give the same bytes: crash-<sha1>.
+  sha1 <- digest::digest(bytes, algo = "sha1", serialize = FALSE)
+  artifact <- file.path(dir, paste0("crash-", sha1))
+  expect_identical(readBin(artifact, "raw", 16L), bytes)
+  sidecar <- read_sidecar(artifact)
+  expect_identical(sidecar$engine, "libfuzzer")
+  expect_identical(sidecar$sha1, sha1)
+  expect_identical(
+    sidecar$extra$flags,
+    c(
+      paste0("-artifact_prefix=", dir, "/"),
+      "-print_final_stats=1",
+      "-timeout=25"
+    )
+  )
+})
+
+test_that("run_input honours the expected fingerprint", {
+  rec <- recording_engine()
+  local_mocked_bindings(companion_engine = function() rec$engine)
+  on.exit(counter_thaw(), add = TRUE)
+  withr::local_envvar(ZUFUZZ_EXPECT_FINGERPRINT = "not-this-one")
+  dir <- tempfile("zf-artifacts-")
+  fuzz(
+    function(data) stop("zufuzz test: always"),
+    args = character(),
+    engine = "libfuzzer",
+    artifact_dir = dir
+  )
+  # A different bug is a normal outcome, so the bridge returns rather than
+  # aborting, and nothing is written.
+  expect_false(rec$seen$run_input(as.raw(1)))
+  expect_length(list.files(dir), 0L)
+})
+
+test_that("the re-exec wrapper is named by the SHA-1 of the harness path", {
+  path <- "/some/where/harness.R"
+  # SHA-1 of those 21 bytes, from `printf %s /some/where/harness.R | shasum`.
+  expect_identical(
+    libfuzzer_wrapper_path(path),
+    file.path(".zufuzz", "bin", "2e389c5ba77ef4243f222d03b6b24bbf56c2aaee.sh")
+  )
+  expect_identical(libfuzzer_wrapper_path(NA_character_), NA_character_)
+})
+
+test_that("an installed package without the engine is refused", {
+  # An older companion, or another package of that name: refused by class,
+  # rather than failing later inside get(). The real lookup is exercised by
+  # the companion's own suite, which installs both packages.
+  expect_error(
+    companion_engine("stats"),
+    "does not provide",
+    class = "zufuzz_engine_unavailable"
   )
 })
 

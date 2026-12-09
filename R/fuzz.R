@@ -28,9 +28,9 @@ default_artifact_dir <- function() {
 #'   everywhere, and never terminates the process. This is how [replay()] runs
 #'   an artifact and how coverage over a corpus is reported.
 #' * `"afl"`, `"libfuzzer"` — a campaign. These require an engine that is not
-#'   part of this package; see the package documentation for how to install
-#'   one. A campaign never returns, so `fuzz()` refuses to start one from an
-#'   interactive session.
+#'   part of this package: an AFL++ supervisor, or the zufuzz.libfuzzer
+#'   companion package, which runs libFuzzer in this process. A campaign never
+#'   returns, so `fuzz()` refuses to start one from an interactive session.
 #'
 #' @param test_one_input A function of one argument, called with a raw vector.
 #'   Its return value is ignored; an escaped error is a finding.
@@ -106,19 +106,10 @@ fuzz <- function(
         call. = FALSE
       )
     }
-    if (!identical(resolved, "afl")) {
-      stop(
-        "zufuzz: engine \"",
-        resolved,
-        "\" is not available in this build of ",
-        "zufuzz yet; use engine = \"none\" to run listed inputs once.",
-        call. = FALSE
-      )
-    }
     # A supervisor announces itself before exec'ing the target. Without one,
     # the fork server handshake would fail on its first write and the harness
     # would return having done nothing at all -- so say what is wrong instead.
-    if (!nzchar(Sys.getenv("__AFL_SHM_ID"))) {
+    if (identical(resolved, "afl") && !nzchar(Sys.getenv("__AFL_SHM_ID"))) {
       stop(
         "zufuzz: engine \"afl\" needs a supervisor. Run this harness under ",
         "afl-fuzz, or through fuzz_file(engine = \"afl\"); ",
@@ -141,8 +132,25 @@ fuzz <- function(
     )
   }
 
+  # Looked up before anything changes, so a missing companion is refused
+  # with the session as it was.
+  companion <- if (identical(resolved, "libfuzzer")) companion_engine()
+
   state$in_fuzz <- TRUE
   on.exit(state$in_fuzz <- FALSE, add = TRUE)
+
+  if (identical(resolved, "libfuzzer")) {
+    return(run_libfuzzer(
+      engine = companion,
+      test_one_input = test_one_input,
+      args = args,
+      dots = list(...),
+      before_each = before_each,
+      rng_seed = rng_seed,
+      gc_torture = gc_torture,
+      artifact_dir = artifact_dir %||% default_artifact_dir()
+    ))
+  }
 
   if (identical(resolved, "afl")) {
     return(invisible(run_afl_worker(
@@ -476,6 +484,151 @@ print.zufuzz_run <- function(x, ...) {
     ))
   }
   invisible(x)
+}
+
+# -- the in-process engine (the zufuzz.libfuzzer companion) -----------------
+
+# The companion's package name, written once. It is not a Suggests yet: that
+# waits until the companion is installable from r-universe (roadmap Stage
+# 11), and `R CMD check` notes a requireNamespace() of a literal name that
+# DESCRIPTION does not declare.
+companion_package <- "zufuzz.libfuzzer"
+
+# The companion's engine: its internal `libfuzzer_engine()`, found by name in
+# its namespace, which is loaded but not attached. Design section 15: the
+# companion depends on zufuzz, never the reverse, so zufuzz reaches it only
+# here, at run time, when a harness asks for it.
+companion_engine <- function(package = companion_package) {
+  if (!requireNamespace(package, quietly = TRUE)) {
+    zufuzz_abort(
+      sprintf(
+        paste0(
+          "zufuzz: engine \"libfuzzer\" is not available: it needs the %s ",
+          "package, which is not installed. engine = \"none\" runs listed ",
+          "inputs once."
+        ),
+        package
+      ),
+      "zufuzz_engine_unavailable"
+    )
+  }
+  ns <- asNamespace(package)
+  if (!exists("libfuzzer_engine", envir = ns, inherits = FALSE)) {
+    zufuzz_abort(
+      sprintf(
+        "zufuzz: the installed %s does not provide the libfuzzer engine; update it",
+        package
+      ),
+      "zufuzz_engine_unavailable"
+    )
+  }
+  get("libfuzzer_engine", envir = ns, inherits = FALSE)
+}
+
+# Design section 3: zufuzz's defaults, then the harness's own `args`, then the
+# named flags, so that an explicit R argument wins (libFuzzer keeps the last
+# value of a flag). Positional entries are corpus directories or input files,
+# as libFuzzer reads them.
+libfuzzer_arguments <- function(args, dots, artifact_dir) {
+  c(
+    libfuzzer_defaults(artifact_dir),
+    args,
+    flag_arguments(dots)
+  )
+}
+
+libfuzzer_defaults <- function(artifact_dir) {
+  c(
+    paste0("-artifact_prefix=", artifact_dir, "/"),
+    "-print_final_stats=1",
+    "-timeout=25"
+  )
+}
+
+#' Hand a campaign to the companion's in-process engine
+#'
+#' zufuzz keeps what is the same on every engine: the target invocation, the
+#' fingerprint gate, the diagnostic and the sidecar. The companion gets one
+#' function per input, `run_input(bytes)`, which returns `TRUE` when an
+#' escaped error was reported and written (so the bridge must `abort()`, and
+#' libFuzzer write `crash-<sha1>`), and `FALSE` otherwise; with it the
+#' argument vector, the harness path, and the path at which to write the
+#' re-exec wrapper. The companion owns `argv[0]`, the signals and the
+#' driver, and does not return.
+#'
+#' @noRd
+run_libfuzzer <- function(
+  engine,
+  test_one_input,
+  args,
+  dots,
+  before_each,
+  rng_seed,
+  gc_torture,
+  artifact_dir
+) {
+  dir.create(artifact_dir, recursive = TRUE, showWarnings = FALSE)
+  argv <- libfuzzer_arguments(args, dots, artifact_dir)
+  harness <- harness_path()
+
+  rng_state <- NULL
+  if (!is.null(rng_seed)) {
+    # The process never returns to a caller, so there is no state to give
+    # back: capture once, copy back before each input.
+    set.seed(rng_seed)
+    rng_state <- get(".Random.seed", envir = globalenv())
+  }
+
+  run_input <- function(bytes) {
+    outcome <- with_torture(
+      gc_torture,
+      invoke_target(test_one_input, bytes, before_each, rng_state)
+    )
+    if (!identical(outcome$kind, "error")) {
+      return(FALSE)
+    }
+    sidecar <- new_sidecar(
+      bytes,
+      kind = "crash",
+      fingerprint = outcome$fingerprint,
+      traceback = outcome$traceback,
+      harness = harness,
+      rng_seed = rng_seed,
+      engine = "libfuzzer",
+      extra = list(flags = argv)
+    )
+    # A sidecar that cannot be written must not hide the finding: libFuzzer
+    # still writes the artifact once the bridge aborts.
+    written <- tryCatch(
+      write_artifact(bytes, sidecar, artifact_dir),
+      error = function(e) NA_character_
+    )
+    report_finding(outcome, written)
+    TRUE
+  }
+
+  # Probes wrap as sancov's counters do, and the plan is frozen: a site id
+  # must mean the same counter for the whole campaign.
+  counter_attach("libfuzzer")
+  engine(
+    run_input = run_input,
+    args = argv,
+    harness = harness,
+    wrapper = libfuzzer_wrapper_path(harness)
+  )
+}
+
+# Where the companion writes the re-exec wrapper that libFuzzer runs as
+# argv[0] for -fork, -jobs and -minimize_crash (design section 8:
+# `.zufuzz/bin/<harness-sha1>.sh`). The SHA-1 is of the harness's path, since
+# the wrapper's content is a function of the path alone: an edited harness
+# keeps its wrapper. NA when R is not running a script, as under
+# `Rscript -e`, where there is nothing to re-execute.
+libfuzzer_wrapper_path <- function(harness, dir = file.path(".zufuzz", "bin")) {
+  if (is.na(harness)) {
+    return(NA_character_)
+  }
+  file.path(dir, paste0(bytes_digest(charToRaw(enc2utf8(harness))), ".sh"))
 }
 
 # -- the AFL worker ------------------------------------------------------

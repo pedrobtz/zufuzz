@@ -10,6 +10,7 @@
 #   zufuzz_alloc_error         native memory for a provider or the counter
 #                              region could not be allocated
 #   zufuzz_input_too_large     an AFL input past afl_input_cap
+#   zufuzz_engine_unavailable  engine = "libfuzzer" without the companion
 #   zufuzz_map_wrap            more sites than the AFL map has slots (warning)
 
 zufuzz_abort <- function(message, class) {

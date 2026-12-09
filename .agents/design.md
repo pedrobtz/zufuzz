@@ -501,6 +501,25 @@ region from `zufuzz` (§6) and registers it with libFuzzer itself.
 4. Expose `LLVMFuzzerCustomMutator` and `LLVMFuzzerCustomCrossOver` that
    delegate to `LLVMFuzzerMutate` unless an R mutator is registered (0.2).
 
+How `fuzz()` reaches the companion (decided 2026-12-09, for companion Stage
+E1): `fuzz(engine = "libfuzzer")` loads the companion's namespace by name,
+without attaching it, and calls its internal `libfuzzer_engine(run_input,
+args, harness, wrapper)`. zufuzz builds the argument vector (its defaults,
+`args`, then the named flags, as §3 says), names the re-exec wrapper
+(`.zufuzz/bin/<sha1>.sh`, the SHA-1 of the harness's path, since the
+wrapper's content depends on nothing else), switches the sink to
+`libfuzzer`, and
+supplies `run_input(bytes)`: the shared target invocation, fingerprint gate,
+diagnostic and sidecar of the run-once and worker models, returning `TRUE`
+when an escaped error was reported and written, so the bridge aborts. The
+companion writes the wrapper and owns `argv[0]`, the signal reset, the region
+registration and the driver. One reason: the sidecar and fingerprint code
+then exists once, in zufuzz, and the companion needs none of zufuzz's
+internals. zufuzz names the companion only in that lookup, and declares it
+in `Suggests` once it is installable (roadmap Stage 11); until then a
+missing companion is a `zufuzz_engine_unavailable` error. `engine = "auto"`
+and `fuzz_file(engine = "libfuzzer")` still resolve without it until then.
+
 ### Signals: the R-specific trap
 
 Verified against R's `src/main/main.c` and libFuzzer's `FuzzerUtilPosix.cpp`:
@@ -512,14 +531,15 @@ Verified against R's `src/main/main.c` and libFuzzer's `FuzzerUtilPosix.cpp`:
   `SIGUSR2`, `SIGPIPE`.
 - libFuzzer's `SetSigaction` does not install its handler over an existing
   one, with one exception in current releases: an upstream `SA_SIGINFO`
-  `SIGSEGV` handler is remembered and chained after libFuzzer's own. Older
-  releases skipped `SIGSEGV` too, so the pinned version matters.
+  `SIGSEGV` handler is remembered and called *in place of* libFuzzer's own
+  (`SegvHandler` returns `upstream_segv_handler(...)`), not after it:
+  corrected 2026-12-09, when companion Stage E1 disabled the reset and saw
+  no artifact. Older releases skipped `SIGSEGV` too.
 
-Without intervention: a segfault is handled (current libFuzzer first, R
-second), but `SIGILL`/`SIGBUS` go to R's handler, which prints "caught
-segfault" and terminates *without writing the artifact*; Ctrl-C sets R's
-interrupt flag instead of stopping libFuzzer; `SIGUSR1` saves a workspace and
-quits.
+Without intervention: `SIGSEGV`, `SIGILL` and `SIGBUS` all go to R's
+handler, which prints "caught segfault" and terminates *without writing the
+artifact*; Ctrl-C sets R's interrupt flag instead of stopping libFuzzer;
+`SIGUSR1` saves a workspace and quits.
 
 Decision: the re-exec wrapper and `fuzz_file()` set `R_NO_SEGV_HANDLER=1` so R
 never installs the alternate-stack handlers, and the bridge resets `SIGSEGV`,

@@ -61,9 +61,9 @@ The entry point a harness script calls. What it does depends on the engine:
 everywhere, and never terminates the process. This is how \code{\link[=replay]{replay()}} runs
 an artifact and how coverage over a corpus is reported.
 \item \code{"afl"}, \code{"libfuzzer"} — a campaign. These require an engine that is not
-part of this package; see the package documentation for how to install
-one. A campaign never returns, so \code{fuzz()} refuses to start one from an
-interactive session.
+part of this package: an AFL++ supervisor, or the zufuzz.libfuzzer
+companion package, which runs libFuzzer in this process. A campaign never
+returns, so \code{fuzz()} refuses to start one from an interactive session.
 }
 }
 \examples{
