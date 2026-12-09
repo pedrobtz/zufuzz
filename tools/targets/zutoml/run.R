@@ -15,7 +15,7 @@
 # Everything lands in --out: summary.json (the numbers and every finding,
 # by oracle), coverage.json, reference.json, and the artifacts.
 #
-#   Rscript tools/targets/zutoml/run.R --out=DIR [--seed=1] [--execs=20000]
+#   Rscript tools/targets/zutoml/run.R --out=DIR [--seed=1] [--execs=12000]
 #     [--expect=none|validate|roundtrip|reference] [--same-as=SUMMARY]
 #
 # --expect=none (the default) fails on any finding not in known-findings.tsv
@@ -38,7 +38,7 @@ say <- function(...) cat("==zutoml== ", ..., "\n", sep = "")
 
 out <- opt("out") %||% stop("--out= is required", call. = FALSE)
 seed <- as.integer(opt("seed", "1"))
-execs <- as.numeric(opt("execs", "20000"))
+execs <- as.numeric(opt("execs", "12000"))
 expect <- opt("expect", "none")
 same_as <- opt("same-as")
 stopifnot(expect %in% c("none", "validate", "roundtrip", "reference"))

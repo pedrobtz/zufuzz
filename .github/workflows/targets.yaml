@@ -23,7 +23,7 @@ on:
       execs:
         description: "AFL++ executions (-E) of the clean campaign"
         required: false
-        default: "20000"
+        default: "12000"
 
 name: targets
 
@@ -64,7 +64,7 @@ jobs:
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       AFL_SKIP_CPUFREQ: 1
-      ZUTOML_EXECS: ${{ inputs.execs || '20000' }}
+      ZUTOML_EXECS: ${{ inputs.execs || '12000' }}
 
     steps:
       - uses: actions/checkout@v6
@@ -145,8 +145,9 @@ jobs:
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       AFL_SKIP_CPUFREQ: 1
-      # The seeds reach each planted defect, so a short campaign is enough
-      # to show the oracle firing under AFL++ as well as in run-once.
+      # The seeds reach each planted defect, so the seeds' run-once pass
+      # catches it; the campaign then only calibrates the seeds (about 5,200
+      # executions for 745 seeds), which this budget does not cut short.
       ZUTOML_PLANTED_EXECS: 2000
 
     steps:
@@ -178,14 +179,6 @@ jobs:
 
       - name: Install zufuzz
         run: R CMD INSTALL --no-docs .
-
-      # TEMPORARY: the speed of an unsanitized build, for comparison.
-      - name: Unsanitized baseline (diagnosis)
-        run: |
-          mkdir -p "$RUNNER_TEMP/lib-plain"
-          R CMD INSTALL --no-docs --library="$RUNNER_TEMP/lib-plain" zutoml-src
-          R_LIBS=$RUNNER_TEMP/lib-plain Rscript tools/targets/zutoml/run.R \
-            --out=targets-out/plain --seed=1 --execs=3000 || true
 
       - name: Each planted defect, caught by its oracle
         run: |

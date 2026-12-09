@@ -241,11 +241,16 @@ def classify(z, data):
 def replay(paths, rscript, report):
     records = zutoml_read(paths, rscript)
     counts = {"documents": 0, "accepted": 0, "agree": 0}
+    # AFL's queue starts as a copy of the seeds: each document once.
+    seen = set()
     by_category = {}
     failures = []
     for z in records:
         with open(z["file"], "rb") as f:
             data = f.read()
+        if data in seen:
+            continue
+        seen.add(data)
         counts["documents"] += 1
         counts["accepted"] += z["status"] == "accept"
         c = classify(z, data)
