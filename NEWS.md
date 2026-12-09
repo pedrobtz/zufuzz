@@ -1,5 +1,47 @@
 # zufuzz 0.0.0.9000
 
+* R-layer correctness (roadmap Stage 14):
+  * Breaking: `fuzz_file()` loses its `coverage` argument, which was never
+    read. Coverage over a corpus is `fuzz(coverage_out =)`, and its report is
+    zufuzz's own JSON, not `covr`-compatible; the claim is dropped from the
+    documentation (#49, #61).
+  * Breaking: every `timeout` is in seconds. `fuzz_file(engine = "afl",
+    timeout = 5)` used to reach `afl-fuzz` as `-t 5`, five milliseconds; it
+    is now converted to `-t 5000` (#81). `timeout`, `time_limit` and `runs`
+    are checked, with class `zufuzz_bad_argument`.
+  * `fuzz_file(engine = "none", runs = n)` runs at most n inputs: the harness
+    reads libFuzzer's `-runs=n` (#81).
+  * An R error's fingerprint no longer includes its message, which often
+    quotes the input or is translated, so one defect was a new finding per
+    input and per locale. The call that raised the condition, as written,
+    keeps two `stop()`s in one function apart, and is recorded in the sidecar
+    as `condition.site` (#50). Fingerprints from earlier versions do not
+    match.
+  * Sanitizer frames are classified by the file or module they are in, not by
+    their symbol, so a package function named `do_*`, `R_*`, `str*` or
+    `mem*` is no longer dropped and two such defects no longer share a
+    fingerprint (#43). Signal numbers are the platform's: SIGBUS on Linux is
+    7 (#58).
+  * `minimize()` accepts `runs = Inf`, and keeps its last run for the
+    reconfirmation, so a budget the reducer exhausts still returns the
+    smallest confirmed input (#42).
+  * `fuzz_function()`'s harness instruments the package before it fetches
+    the target, so the target's own branches count, and runs under whichever
+    engine it is launched with instead of always run-once (#44).
+  * `instrument()` that fails partway leaves every binding and its undo
+    record as they were (#45).
+  * `fuzz(gc_torture =)` restores the caller's `gctorture2()` step instead of
+    turning torture off, and `fuzz(rng_seed =)` leaves no `.Random.seed`
+    behind in a session that had none (#46, #72).
+  * `draw()` works for `max_len` up to `.Machine$integer.max` (#41).
+    `r_object()` refuses a `max_len` or `max_depth` that is not a whole
+    number, and a `max_depth` over 100, with `zufuzz_bad_argument` (#76).
+  * Sidecars (schema 2) write absent values as `null`, so every field reads
+    back with `jsonlite` as it was written (#60).
+  * `fuzz_file()`, `replay()` and `minimize()` kill the whole process tree
+    they started, so a target's own children do not outlive a stopped or
+    interrupted run (#73).
+
 * Native correctness (roadmap Stage 13):
   * Under AFL++, each forked child now ends with `SIGKILL` after telling the
     fork server it finished, instead of `quit()`. R's exit path deleted the

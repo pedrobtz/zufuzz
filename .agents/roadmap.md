@@ -1122,6 +1122,37 @@ changes comes back.
 [§10](design.md#10-native-code-sanitizers-native-coverage) (reports),
 [§12](design.md#12-launcher-results-ci).
 
+**Settled (2026-12-09).**
+
+- An R error's fingerprint is classes + normalised call + the signalling
+  call as written (design §9); the message is display only. Fingerprint
+  version 2; sanitizer report version 2.
+- Sanitizer frames are classified by file or module; symbols decide only for
+  a frame with no location (design §10).
+- `coverage_out` is not covr-compatible; `fuzz_file(coverage =)` is removed
+  (design §6, #61, #49).
+- Every `timeout` and `time_limit` is in seconds; AFL's `-t` gets
+  milliseconds; run-once reads `-runs=N` (design §3, #81).
+- `r_object(max_depth)` is capped at 100 and `max_len` at
+  `.Machine$integer.max`, both `zufuzz_bad_argument` past the cap (design
+  §11).
+- Sidecar schema 2: absent values are `null` (design §8).
+- `fuzz_file()`, `replay()` and `minimize()` run their children with
+  processx's `cleanup_tree` (design §12).
+
+**Deviations (2026-12-09).**
+
+- #73's issue also asks that a killed afl-fuzz leave no SysV segment
+  (`ipcs -m`). The roadmap's row (no process left) is met; the segment check
+  needs a real afl-fuzz and is split into #95.
+- Two rows are verified only in CI's `afl-engine` job: `fuzz_function(engine
+  = "afl")` ending in `budget`, and the AFL `timeout` unit over a slow
+  target. SIGBUS's Linux number was seen failing by swapping the table's
+  entries on macOS, not on Linux itself.
+- The `bytes_needed` straddle is 65535, 65536 and 65537 on the cap itself;
+  through a spec the size moves in steps of 32, so the specs straddle it at
+  65504, 65536 and 65568.
+
 ## Stage 15 — Native checks: alloc-failure, mutation and fuzzing zufuzz
 
 **Issue.** [#86][i86], sub-issue of [v0.1.0][i16].
