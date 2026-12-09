@@ -1266,6 +1266,46 @@ oracles that know the answer.
 
 **Design.** [§14, First real target: zutoml](design.md#first-real-target-zutoml).
 
+**Done (2026-12-09).** Dispatched `targets.yaml` run
+[48282988863](https://github.com/pedrobtz/zufuzz/actions/runs/48282988863)
+on `0d0a1c3`, green, artifacts `zutoml-campaign` and `zutoml-planted`.
+The work merged in two pull requests: [#100][i100] was merged while it
+was still a draft of the harness, and the rest (fixes found by the first
+dispatched runs, the records below) followed in a second.
+
+- **Campaign.** zutoml at `22aad8d`, ASan and UBSan, `-s 1 -E 12000`, the
+  745 toml-test seeds and the TOML dictionary: 12,000 executions in about
+  25 minutes (14.5 per second), of which about 5,200 calibrate the seeds.
+  The queue stayed at the 745 seeds, 79 map edges: the seeds already reach
+  every branch of zutoml's R code that `toml_parse()`, `toml_validate()`
+  and `toml_emit()` can reach with default arguments, 69 of its 575 sites
+  (12%); the rest is options the harness does not vary (`select`,
+  `data_frame`, the emitter's styles) and the argument checks. zutoml's
+  parser is C, which zufuzz does not instrument, so AFL++ had no new edge
+  to find: on this target the campaign is unguided, as design §14 expects
+  of the AFL++ half until native coverage (track N).
+- **Findings.** None in zutoml: no oracle failed, no sanitizer report, no
+  hang, and `tomllib` agreed on all 694 distinct documents outside 4
+  listed deviations (U+0000, `unrepresentable`). Nothing was filed in
+  zutoml. In zufuzz: [#101][i101] (`afl-fuzz` refuses the documented
+  `ASAN_OPTIONS`, which lack `symbolize=0`; `run.R` works around it) and
+  [#102][i102] (the AFL worker spends about 90 ms per execution outside the
+  target). `fuzz_file()` also warns "no sanitizer runtime is loaded" when
+  the runtime reaches the child by `AFL_PRELOAD`, since it checks the
+  parent; recorded in #101.
+- **Planted defects** (`tools/targets/zutoml/planted/`): validate (26
+  inputs, one fingerprint) and round trip (4 inputs) are caught by the
+  harness on the seeds' run-once pass, before AFL++ starts; the octal
+  defect by `reference.py` on 2 documents, and by neither harness oracle,
+  which is what it was chosen to show.
+- **Determinism.** The campaign ran twice with the same `-s` and `-E` and
+  found the same fingerprints, none; the planted runs' fingerprints come
+  from the seeds' run-once pass, one per defect.
+- **Deviation (2026-12-09).** Not a sanitized R: zutoml is built with ASan
+  and UBSan and the ASan runtime preloaded, sanitizer.yaml's configuration
+  (design §14 has the reasons). And the planted defects are caught on the
+  seeds, not by mutation: each is reachable from toml-test's own cases.
+
 ## Stage 17 — zutoml under the companion
 
 **Issue.** [#88][i88], sub-issue of [v0.1.0][i16].
@@ -1653,3 +1693,5 @@ Each is covered by deterministic automated tests, and items 1, 2, 4, 5, 9, and
 [i96]: https://github.com/pedrobtz/zufuzz/issues/96
 [i99]: https://github.com/pedrobtz/zufuzz/pull/99
 [i100]: https://github.com/pedrobtz/zufuzz/issues/100
+[i101]: https://github.com/pedrobtz/zufuzz/issues/101
+[i102]: https://github.com/pedrobtz/zufuzz/issues/102
