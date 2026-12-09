@@ -197,7 +197,13 @@ harness_source <- function(spec, input, expect, instrument) {
   instrument_line <- if (is.null(to_instrument)) {
     "# nothing to instrument: the target is not a package function"
   } else {
-    sprintf("instrument_package(%s)", encodeString(to_instrument, quote = '"'))
+    # instrument_package() selects only loaded namespaces, and in a fresh
+    # harness process nothing has loaded them yet (#44).
+    quoted <- encodeString(to_instrument, quote = '"')
+    c(
+      sprintf("invisible(loadNamespace(%s))", quoted),
+      sprintf("instrument_package(%s)", quoted)
+    )
   }
 
   adapt <- input_adapter_lines(input)
@@ -219,7 +225,7 @@ harness_source <- function(spec, input, expect, instrument) {
     "target_fn(value)"
   }
 
-  # Instrument first, then resolve: instrument_package() replaces the
+  # Load, instrument, then resolve: instrument_package() replaces the
   # namespace binding, and a closure fetched before that is the original,
   # whose own branches would never count (#44).
   c(

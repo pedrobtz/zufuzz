@@ -158,7 +158,7 @@ test_that("the harness path is reported so it can be promoted", {
 })
 
 test_that("issue #44: the target's own sites count after one input", {
-  withr::defer(clean_slate())
+  skip_without_install()
   spec <- describe_target(digest::digest, quote(digest::digest))
   src <- harness_source(
     spec,
@@ -166,23 +166,41 @@ test_that("issue #44: the target's own sites count after one input", {
     expect = character(),
     instrument = NULL
   )
-  exprs <- parse(text = src)
-  heads <- vapply(
-    exprs,
-    function(e) if (is.call(e)) deparse(e[[1L]]) else "",
-    character(1)
+  # A fresh process, as the harness always runs in: there digest is not
+  # loaded until the harness loads it. Everything but starting the campaign.
+  path <- withr::local_tempfile(fileext = ".R")
+  writeLines(utils::head(src, -1L), path)
+  code <- sprintf(
+    paste(
+      ".libPaths(c(Sys.getenv('ZUFUZZ_TEST_LIB'), .libPaths()))",
+      "cat('loaded before:', 'digest' %%in%% loadedNamespaces(), '\\n')",
+      "source(%s)",
+      "zufuzz:::counter_reset()",
+      "test_one_input(as.raw(1:8))",
+      "s <- zufuzz:::coverage_sites()",
+      "own <- s[s[['function']] == 'digest:::digest', , drop = FALSE]",
+      "cat('own sites:', nrow(own), '\\n')",
+      "cat('own hits:', sum(own$hits), '\\n')",
+      sep = "; "
+    ),
+    encodeString(path, quote = "'")
   )
-  # Everything but loading zufuzz and starting the campaign.
-  env <- new.env(parent = asNamespace("zufuzz"))
-  for (e in exprs[!heads %in% c("library", "fuzz")]) {
-    eval(e, env)
+  res <- processx::run(
+    rscript_bin(),
+    c("--vanilla", "-e", code),
+    env = child_env(),
+    error_on_status = FALSE,
+    timeout = 120
+  )
+  expect_identical(res$status, 0L, info = res$stderr)
+  out <- strsplit(res$stdout, "\n")[[1L]]
+  value <- function(label) {
+    line <- grep(paste0("^", label, ":"), out, value = TRUE)
+    trimws(sub(paste0("^", label, ":"), "", line))
   }
-  counter_reset()
-  env$test_one_input(as.raw(1:8))
-  sites <- coverage_sites()
-  own <- sites[sites[["function"]] == "digest:::digest", , drop = FALSE]
-  expect_gt(nrow(own), 0L)
-  expect_gt(sum(own$hits), 0L)
+  expect_identical(value("loaded before"), "FALSE")
+  expect_gt(as.numeric(value("own sites")), 0)
+  expect_gt(as.numeric(value("own hits")), 0)
 })
 
 test_that("issue #44: the generated harness follows the engine it is run under", {

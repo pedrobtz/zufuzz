@@ -25,9 +25,9 @@
   * `minimize()` accepts `runs = Inf`, and keeps its last run for the
     reconfirmation, so a budget the reducer exhausts still returns the
     smallest confirmed input (#42).
-  * `fuzz_function()`'s harness instruments the package before it fetches
-    the target, so the target's own branches count, and runs under whichever
-    engine it is launched with instead of always run-once (#44).
+  * `fuzz_function()`'s harness loads and instruments the package before it
+    fetches the target, so the target's own branches count, and runs under
+    whichever engine it is launched with instead of always run-once (#44).
   * `instrument()` that fails partway leaves every binding and its undo
     record as they were (#45).
   * `fuzz(gc_torture =)` restores the caller's `gctorture2()` step instead of
