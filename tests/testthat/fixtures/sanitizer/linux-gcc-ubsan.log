@@ -1,21 +1,21 @@
 consume.c:38:9: runtime error: signed integer overflow: 5 + 2147483647 cannot be represented in type 'int'
-    #0 0x7e918285c4fe in C_overflow /tmp/Rtmpa5AU4r/zufuzz-fixture-15d55da7e6da/zufuzzasan/src/consume.c:38
-    #1 0x7e918330ab3d in R_doDotCall /tmp/R-4.6.2/src/main/dotcode.c:754
-    #2 0x7e9183353c33 in bcEval_loop /tmp/R-4.6.2/src/main/eval.c:8686
-    #3 0x7e918335b15a in bcEval /tmp/R-4.6.2/src/main/eval.c:7515
-    #4 0x7e918335b15a in bcEval /tmp/R-4.6.2/src/main/eval.c:7500
-    #5 0x7e918335b55a in Rf_eval /tmp/R-4.6.2/src/main/eval.c:1167
-    #6 0x7e918335d6d6 in R_execClosure /tmp/R-4.6.2/src/main/eval.c:2389
-    #7 0x7e918335e487 in applyClosure_core /tmp/R-4.6.2/src/main/eval.c:2302
-    #8 0x7e918335b691 in Rf_applyClosure /tmp/R-4.6.2/src/main/eval.c:2324
-    #9 0x7e918335b691 in Rf_eval /tmp/R-4.6.2/src/main/eval.c:1280
-    #10 0x7e9183360b4a in Rf_evalList /tmp/R-4.6.2/src/main/eval.c:3679
-    #11 0x7e918335ba1e in Rf_eval /tmp/R-4.6.2/src/main/eval.c:1251
-    #12 0x7e9183396934 in Rf_ReplIteration /tmp/R-4.6.2/src/main/main.c:264
-    #13 0x7e9183396d6f in R_ReplConsole /tmp/R-4.6.2/src/main/main.c:319
-    #14 0x7e9183396e0f in run_Rmainloop /tmp/R-4.6.2/src/main/main.c:1237
-    #15 0x5a668f42709e in main /tmp/R-4.6.2/src/main/Rmain.c:29
-    #16 0x7e9182e2a8c0  (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a8c0) (BuildId: 86304dcc94791043688c314c38955023b3ccc64a)
-    #17 0x7e9182e2a9d7 in __libc_start_main (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a9d7) (BuildId: 86304dcc94791043688c314c38955023b3ccc64a)
-    #18 0x5a668f4270d4 in _start (/opt/R/4.6.2/lib/R/bin/exec/R+0x10d4) (BuildId: 51d60d9e15e57b81e7bb34cb85a90eda195adcab)
+    #0 0x7442238324fe in C_overflow /tmp/RtmpO3LC05/zufuzz-fixture-16fa49193dd6/zufuzzasan/src/consume.c:38
+    #1 0x74422430ab3d in R_doDotCall /tmp/R-4.6.2/src/main/dotcode.c:754
+    #2 0x744224353c33 in bcEval_loop /tmp/R-4.6.2/src/main/eval.c:8686
+    #3 0x74422435b15a in bcEval /tmp/R-4.6.2/src/main/eval.c:7515
+    #4 0x74422435b15a in bcEval /tmp/R-4.6.2/src/main/eval.c:7500
+    #5 0x74422435b55a in Rf_eval /tmp/R-4.6.2/src/main/eval.c:1167
+    #6 0x74422435d6d6 in R_execClosure /tmp/R-4.6.2/src/main/eval.c:2389
+    #7 0x74422435e487 in applyClosure_core /tmp/R-4.6.2/src/main/eval.c:2302
+    #8 0x74422435b691 in Rf_applyClosure /tmp/R-4.6.2/src/main/eval.c:2324
+    #9 0x74422435b691 in Rf_eval /tmp/R-4.6.2/src/main/eval.c:1280
+    #10 0x744224360b4a in Rf_evalList /tmp/R-4.6.2/src/main/eval.c:3679
+    #11 0x74422435ba1e in Rf_eval /tmp/R-4.6.2/src/main/eval.c:1251
+    #12 0x744224396934 in Rf_ReplIteration /tmp/R-4.6.2/src/main/main.c:264
+    #13 0x744224396d6f in R_ReplConsole /tmp/R-4.6.2/src/main/main.c:319
+    #14 0x744224396e0f in run_Rmainloop /tmp/R-4.6.2/src/main/main.c:1237
+    #15 0x650ab1bf909e in main /tmp/R-4.6.2/src/main/Rmain.c:29
+    #16 0x744223e2a8c0  (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a8c0) (BuildId: 86304dcc94791043688c314c38955023b3ccc64a)
+    #17 0x744223e2a9d7 in __libc_start_main (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a9d7) (BuildId: 86304dcc94791043688c314c38955023b3ccc64a)
+    #18 0x650ab1bf90d4 in _start (/opt/R/4.6.2/lib/R/bin/exec/R+0x10d4) (BuildId: 51d60d9e15e57b81e7bb34cb85a90eda195adcab)
 

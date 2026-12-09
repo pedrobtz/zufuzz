@@ -1,0 +1,22 @@
+consume.c:38:19: runtime error: signed integer overflow: 2147483647 + 5 cannot be represented in type 'int'
+    #0 0x7ac0836553f7 in C_overflow /tmp/RtmpO3LC05/zufuzz-fixture-16fa1db96132/zufuzzasan/src/consume.c:38:19
+    #1 0x7ac08410ab3d in R_doDotCall /tmp/R-4.6.2/src/main/dotcode.c:754:12
+    #2 0x7ac084153c33 in bcEval_loop /tmp/R-4.6.2/src/main/eval.c:8686:21
+    #3 0x7ac08415b15a in bcEval /tmp/R-4.6.2/src/main/eval.c:7515:16
+    #4 0x7ac08415b15a in bcEval /tmp/R-4.6.2/src/main/eval.c:7500:13
+    #5 0x7ac08415b55a in Rf_eval /tmp/R-4.6.2/src/main/eval.c:1167:8
+    #6 0x7ac08415d6d6 in R_execClosure /tmp/R-4.6.2/src/main/eval.c:2389:22
+    #7 0x7ac08415e487 in applyClosure_core /tmp/R-4.6.2/src/main/eval.c:2302:16
+    #8 0x7ac08415b691 in Rf_applyClosure /tmp/R-4.6.2/src/main/eval.c:2324:16
+    #9 0x7ac08415b691 in Rf_eval /tmp/R-4.6.2/src/main/eval.c:1280:12
+    #10 0x7ac084160b4a in Rf_evalList /tmp/R-4.6.2/src/main/eval.c:3679:12
+    #11 0x7ac08415ba1e in Rf_eval /tmp/R-4.6.2/src/main/eval.c:1251:6
+    #12 0x7ac084196934 in Rf_ReplIteration /tmp/R-4.6.2/src/main/main.c:264:15
+    #13 0x7ac084196d6f in R_ReplConsole /tmp/R-4.6.2/src/main/main.c:319:11
+    #14 0x7ac084196e0f in run_Rmainloop /tmp/R-4.6.2/src/main/main.c:1237:5
+    #15 0x601f090ee09e in main /tmp/R-4.6.2/src/main/Rmain.c:29:5
+    #16 0x7ac083c2a8c0  (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a8c0) (BuildId: 86304dcc94791043688c314c38955023b3ccc64a)
+    #17 0x7ac083c2a9d7 in __libc_start_main (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a9d7) (BuildId: 86304dcc94791043688c314c38955023b3ccc64a)
+    #18 0x601f090ee0d4 in _start (/opt/R/4.6.2/lib/R/bin/exec/R+0x10d4) (BuildId: 51d60d9e15e57b81e7bb34cb85a90eda195adcab)
+
+SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior consume.c:38:19 
