@@ -1,0 +1,23 @@
+corpus/: the seed corpus of the zutoml target (roadmap Stage 16)
+
+Source:   toml-test, https://github.com/toml-lang/toml-test
+Tag:      v2.2.0
+Commit:   ce08da1ddb075d1c7596d663c7fcba9a2ae02c5c
+Licence:  MIT, copied unmodified as corpus-LICENSE
+          (sha256 01ef58ee6449fa01a284c10808e27800d66bfea271bc29281125ff8e5642b86f)
+Taken from: pedrobtz/zutoml at 22aad8da348d1aad577837e6d42ca39aefb3a71e,
+          tests/testthat/toml-test/, which tools/update-fixtures writes from
+          the tag above and checks against its manifest.tsv (SHA-256 per file).
+
+Every valid/**/*.toml and invalid/**/*.toml file there (746: the TOML 1.0.0
+and 1.1.0 cases both), byte for byte, flattened: the path's "/" become "--"
+(valid/string/multiline.toml -> valid--string--multiline.toml), so that
+afl-fuzz and run-once read one directory. The expected JSON is not copied;
+reference.py --self-test reads it from a zutoml checkout.
+
+Checksums, from tools/targets/zutoml/corpus:
+  cat $(ls) | shasum -a 256   ae93a2a0406b0da5f174117a506f0dc05cb2e1d223fad4a94d129a310ec7de3e
+  ls | shasum -a 256          7e54093cb9246dae95b6d80e73238707c78a6e33afadfaf987ef17aaecc8508c
+
+Some invalid cases are deliberately invalid UTF-8 or hold control bytes;
+never re-encode them.

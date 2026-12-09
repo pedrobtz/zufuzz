@@ -1,0 +1,17 @@
+Planted defect for the validate oracle (roadmap Stage 16): toml_validate()
+accepts a document whose only fault is a repeated key, which toml_parse()
+still refuses. Applies to pedrobtz/zutoml at 22aad8d with git apply.
+
+diff --git a/R/validate.R b/R/validate.R
+index a83f5f6..7c7df6c 100644
+--- a/R/validate.R
++++ b/R/validate.R
+@@ -54,7 +54,7 @@ toml_validate <- function(
+     ztm_check_limit(max_items, "max_items"),
+     ztm_check_limit(max_string, "max_string")
+   )
+-  if (is.null(fault)) {
++  if (is.null(fault) || identical(fault$status, "duplicate_key")) {
+     return(TRUE)
+   }
+   if (error) {

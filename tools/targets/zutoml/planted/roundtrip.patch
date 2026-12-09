@@ -1,0 +1,19 @@
+Planted defect for the round-trip oracle (roadmap Stage 16): the emitter
+drops the last newline of a string it writes as a multi-line basic string,
+so toml_parse(toml_emit(v)) loses it. Applies to pedrobtz/zutoml at 22aad8d
+with git apply.
+
+diff --git a/src/ztm_emit.c b/src/ztm_emit.c
+index 85e2815..155a755 100644
+--- a/src/ztm_emit.c
++++ b/src/ztm_emit.c
+@@ -322,7 +322,8 @@ static void put_ml_basic(emitter *e, const char *s, size_t n)
+     for (size_t i = 0; i < n; i++) {
+         unsigned char c = (unsigned char) s[i];
+         if (c == '\n') {
+-            putc_(e, '\n');
++            if (i + 1 < n)
++                putc_(e, '\n');
+         } else if (c == '"' && !(i + 1 < n && s[i + 1] == '"') && i + 1 < n) {
+             putc_(e, '"');
+         } else {

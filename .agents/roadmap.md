@@ -167,7 +167,7 @@ Stages 13–16 need no companion and are the work to do now; 9, 10, 12 and
 | 13 | [Native correctness: fork server, map and provider](#stage-13--native-correctness-fork-server-map-and-provider) | full | [#84][i84] | [#94][i94] | 2026-12-09 |
 | 14 | [R-layer correctness: fingerprints, minimize and instrumentation](#stage-14--r-layer-correctness-fingerprints-minimize-and-instrumentation) | quick | [#85][i85] | [#96][i96] | 2026-12-09 |
 | 15 | [Native checks: alloc-failure, mutation and fuzzing zufuzz](#stage-15--native-checks-alloc-failure-mutation-and-fuzzing-zufuzz) | quick | [#86][i86] | [#99][i99] | 2026-12-09 |
-| 16 | [First real target: zutoml under AFL++](#stage-16--first-real-target-zutoml-under-afl) | quick | [#87][i87] | |  |
+| 16 | [First real target: zutoml under AFL++](#stage-16--first-real-target-zutoml-under-afl) | quick | [#87][i87] | [#100][i100] | 2026-12-09 |
 | 17 | [zutoml under the companion](#stage-17--zutoml-under-the-companion) | quick | [#88][i88] | |  |
 | 18 | [Assurance](#stage-18--assurance) | quick | [#89][i89] | |  |
 | 19 | [Full CI](#stage-19--full-ci) | full | [#90][i90] | |  |
@@ -1652,3 +1652,4 @@ Each is covered by deterministic automated tests, and items 1, 2, 4, 5, 9, and
 [i94]: https://github.com/pedrobtz/zufuzz/issues/94
 [i96]: https://github.com/pedrobtz/zufuzz/issues/96
 [i99]: https://github.com/pedrobtz/zufuzz/pull/99
+[i100]: https://github.com/pedrobtz/zufuzz/issues/100
