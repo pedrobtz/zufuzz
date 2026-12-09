@@ -7,16 +7,6 @@
 
 harness <- function(name) test_path("fixtures", name)
 
-corpus_with <- function(...) {
-  dir <- tempfile("zufuzz-corpus-")
-  dir.create(dir, recursive = TRUE)
-  items <- list(...)
-  for (i in seq_along(items)) {
-    writeBin(items[[i]], file.path(dir, sprintf("in-%02d", i)))
-  }
-  dir
-}
-
 skip_without_install <- function() {
   skip_if(
     is.na(installed_zufuzz_lib()),

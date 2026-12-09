@@ -11,16 +11,6 @@ skip_without_install <- function() {
   )
 }
 
-corpus_with <- function(...) {
-  dir <- tempfile("zufuzz-corpus-")
-  dir.create(dir, recursive = TRUE)
-  items <- list(...)
-  for (i in seq_along(items)) {
-    writeBin(items[[i]], file.path(dir, sprintf("in-%02d", i)))
-  }
-  dir
-}
-
 test_that("a generic condition class in expect is rejected up front", {
   # Catching `error` would catch the defects the campaign exists to find, so
   # this is refused before anything runs rather than silently hiding results.

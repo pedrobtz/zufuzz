@@ -26,7 +26,8 @@ Imports:
 Suggests:
     knitr,
     rmarkdown,
-    testthat (>= 3.0.0)
+    testthat (>= 3.0.0),
+    withr
 SystemRequirements: AFL++ (optional, only for engine = "afl")
 URL: https://github.com/pedrobtz/zufuzz,
     https://pedrobtz.github.io/zufuzz/

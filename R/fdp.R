@@ -27,6 +27,16 @@
 #' Bytes are taken from the front and integers from the back, as LLVM does, so
 #' the two never overlap.
 #'
+#' Arguments are another matter: a call the provider cannot honour is refused
+#' with an error of class `zufuzz_bad_argument`, whatever the bytes. That is
+#' an `NA` count to `consume_bytes()` or `consume_string()` (a negative count
+#' takes nothing, `Inf` takes the rest), `bits` outside 1 to 32, bounds to
+#' `consume_int_in_range()` that are not whole numbers from -2147483647 to
+#' 2147483647, and non-finite bounds to `consume_number_in_range()`. Every
+#' result lies within the bounds given, and none is `NA`. A provider restored
+#' from `saveRDS()` or `serialize()` no longer has its input and refuses with
+#' class `zufuzz_invalid_provider`.
+#'
 #' @param data A raw vector.
 #' @return A `zufuzz_fdp` object; call its methods with `$`.
 #' @export
@@ -40,6 +50,10 @@ fuzzed_data_provider <- function(data) {
     data <- as.raw(data)
   }
   ptr <- .Call(C_zufuzz_fdp_create, data)
+  # The provider owns a copy of the input; the methods' environment does not
+  # keep the original alive as well. That halves the memory a large input
+  # costs, and it is what makes "a copy, not a borrow" testable (#70).
+  rm(data)
 
   self <- list(
     remaining_bytes = function() {

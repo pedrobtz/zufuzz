@@ -30,6 +30,16 @@ methods return zero-length or zero-ish results and the cursor stops.
 
 Bytes are taken from the front and integers from the back, as LLVM does, so
 the two never overlap.
+
+Arguments are another matter: a call the provider cannot honour is refused
+with an error of class \code{zufuzz_bad_argument}, whatever the bytes. That is
+an \code{NA} count to \code{consume_bytes()} or \code{consume_string()} (a negative count
+takes nothing, \code{Inf} takes the rest), \code{bits} outside 1 to 32, bounds to
+\code{consume_int_in_range()} that are not whole numbers from -2147483647 to
+2147483647, and non-finite bounds to \code{consume_number_in_range()}. Every
+result lies within the bounds given, and none is \code{NA}. A provider restored
+from \code{saveRDS()} or \code{serialize()} no longer has its input and refuses with
+class \code{zufuzz_invalid_provider}.
 }
 \examples{
 fdp <- fuzzed_data_provider(as.raw(c(1, 2, 3, 4, 5, 6, 7, 8)))
