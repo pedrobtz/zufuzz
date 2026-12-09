@@ -116,3 +116,42 @@ test_that("coverage works with no engine attached", {
   f(TRUE)
   expect_gt(length(coverage_reached()), 0L)
 })
+
+test_that("issue #47: a branch run 255, 256 or 257 times is reported reached", {
+  on.exit(uninstrument(), add = TRUE)
+
+  repeat_branch <- function(n) {
+    hits <- 0
+    for (i in seq_len(n)) {
+      if (i > 0) {
+        hits <- hits + 1
+      }
+    }
+    hits
+  }
+  instrument("repeat_branch")
+
+  for (n in c(255, 256, 257)) {
+    out <- withr::local_tempfile(fileext = ".json")
+    corpus <- withr::local_tempdir()
+    writeBin(as.raw(1), file.path(corpus, "one"))
+    fuzz(
+      function(data) repeat_branch(n),
+      args = corpus,
+      engine = "none",
+      quiet = TRUE,
+      artifact_dir = withr::local_tempdir(),
+      coverage_out = out
+    )
+    report <- jsonlite::read_json(out, simplifyVector = TRUE)
+    branch <- report$sites[report$sites$kind == "if_true", , drop = FALSE]
+    expect_identical(nrow(branch), 1L)
+    expect_true(branch$hits > 0L, info = paste(n, "hits"))
+    # Every site ran except the synthesized else, and the report says so.
+    expect_identical(
+      report$sites$kind[report$sites$hits == 0L],
+      "if_false_absent",
+      info = paste(n, "hits")
+    )
+  }
+})

@@ -58,6 +58,12 @@ SEXP zufuzz_sink_mode(void);
 SEXP zufuzz_is_frozen(void);
 SEXP zufuzz_thaw(void);
 SEXP zufuzz_region_via_ccallable(void);
+SEXP zufuzz_sink_prev(void);
+
+/* counters.c, for protocol_afl.c and the unload hook. */
+void zufuzz_sink_forget(const uint8_t *map);
+void zufuzz_sink_child_reset(void);
+void zufuzz_counters_unload(void);
 
 /* counters.c, exported to the companion via R_RegisterCCallable(). */
 void zufuzz_counter_region(uint8_t **start, uint8_t **end);
@@ -85,5 +91,8 @@ SEXP zufuzz_afl_attach(SEXP id_, SEXP size_);
 SEXP zufuzz_afl_map_ptr(void);
 SEXP zufuzz_afl_map_size(void);
 SEXP zufuzz_afl_forkserver(void);
+SEXP zufuzz_afl_child_done(void);
+SEXP zufuzz_afl_detach(void);
+void zufuzz_afl_detach_map(void);
 
 #endif /* ZUFUZZ_H */

@@ -59,3 +59,75 @@ write_input <- function(bytes, dir = tempdir(), name = "input.bin") {
   writeBin(bytes, path)
   path
 }
+
+# -- the mock AFL supervisor ----------------------------------------------
+
+# A go word, and the hello / status words the worker sends back, as the mock
+# records them: four bytes, hex, in the order they were written (the worker
+# writes native-endian uint32s; every platform AFL runs on is little-endian).
+afl_word <- function(n) {
+  paste(format(as.raw(c(n %% 256, (n %/% 256) %% 256, 0, 0))), collapse = "")
+}
+
+skip_without_mock_afl <- function() {
+  skip_on_os("windows")
+  skip_if(
+    is.na(installed_zufuzz_lib()),
+    "zufuzz is not installed; the worker runs in a child"
+  )
+  skip_if_not(nzchar(Sys.which("bash")), "no bash to place descriptors 198/199")
+}
+
+# Runs fixtures/mock-afl.R in its own Rscript, which starts `harness` as an
+# AFL worker and plays `steps` against it. Returns what the mock recorded,
+# plus `out`, the directory the harness's children write into.
+run_mock_afl <- function(
+  steps,
+  harness = test_path("fixtures", "harness-afl-child.R"),
+  args = character(),
+  env = character(),
+  stdin = NULL,
+  timeout = 60
+) {
+  dir <- tempfile("mock-afl-")
+  out <- file.path(dir, "out")
+  dir.create(out, recursive = TRUE)
+  plan <- list(
+    harness = normalizePath(harness),
+    args = as.list(args),
+    stdin = stdin,
+    env = as.list(c(
+      ZUFUZZ_TEST_LIB = installed_zufuzz_lib(),
+      ZUFUZZ_MOCK_OUT = out,
+      ZUFUZZ_MOCK_TEMPDIR = file.path(dir, "tempdir"),
+      ZUFUZZ_ARTIFACT_DIR = file.path(dir, "artifacts"),
+      `__AFL_SHM_ID` = "zufuzz-mock-no-such-segment",
+      env
+    )),
+    steps = steps,
+    timeout = timeout
+  )
+  plan_path <- file.path(dir, "plan.json")
+  result_path <- file.path(dir, "result.json")
+  jsonlite::write_json(plan, plan_path, auto_unbox = TRUE, null = "null")
+  processx::run(
+    rscript_bin(),
+    c("--vanilla", test_path("fixtures", "mock-afl.R"), plan_path, result_path),
+    env = child_env(),
+    error_on_status = TRUE,
+    timeout = timeout * 3
+  )
+  res <- jsonlite::read_json(result_path, simplifyVector = TRUE)
+  res$out <- out
+  res$children <- lapply(
+    list.files(out, pattern = "^child-", full.names = TRUE),
+    readLines
+  )
+  res
+}
+
+mock_send <- function(hex) list(op = "send", hex = hex)
+mock_read <- function(n = 4L) list(op = "read", n = n)
+mock_close <- function() list(op = "close")
+mock_sleep <- function(secs = 0.3) list(op = "sleep", secs = secs)
+mock_tempdir <- function() list(op = "tempdir")

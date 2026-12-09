@@ -28,8 +28,10 @@ counter_size <- function() {
 #' Read the region back
 #'
 #' A copy, so R never holds a pointer into the live region. Integer rather
-#' than raw because a hit count is a number, and because the counters
-#' saturate at 255 in C and a reader should see that plainly.
+#' than raw because a hit count is a number. Under the `none` sink, which is
+#' what `coverage_out` reads, a counter saturates at 255, so a reached site is
+#' never read back as 0 (#47); under `libfuzzer` it wraps at 256, as sancov's
+#' do, and the engine buckets it.
 #'
 #' @noRd
 counter_hits <- function() {
@@ -57,6 +59,21 @@ counter_attach <- function(
   # A raw vector carries its own length; an external pointer into the
   # supervisor's shared memory does not, so the size travels separately.
   size <- size %||% if (is.raw(map)) length(map) else 0
+  if (identical(mode, "afl") && counter_size() > size && size > 0) {
+    # Site ids past the map wrap onto the same slots, so two sites can no
+    # longer be told apart. Not an error: AFL's own edges collide too.
+    zufuzz_warn(
+      sprintf(
+        paste0(
+          "zufuzz: %.0f sites are instrumented but the AFL map has %.0f ",
+          "slots; sites past the map share slots"
+        ),
+        counter_size(),
+        size
+      ),
+      "zufuzz_map_wrap"
+    )
+  }
   invisible(.Call(
     C_zufuzz_attach_sink,
     sink_modes[[mode]],
@@ -94,4 +111,11 @@ counter_thaw <- function() {
 #' @noRd
 counter_probe <- function(id) {
   invisible(.Call(C_zufuzz_probe, as.integer(id)))
+}
+
+#' The AFL sink's previous location (`prev`), for tests
+#'
+#' @noRd
+counter_prev <- function() {
+  .Call(C_zufuzz_sink_prev)
 }
