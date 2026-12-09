@@ -342,6 +342,8 @@ The shared workflows this package calls:
 - `coverage.yaml`: `coverage.yml` with `native: true`, pinned to a commit,
   with its badge on `gh-pages` because `main` takes no direct pushes.
 - `format.yaml`: `air format . --check`, gated by `changes.yml`.
+- `assurance.yaml`: `assurance.yml`, which checks
+  [`.agents/assurance.md`](.agents/assurance.md).
 - `pkgdown.yaml`: `pkgdown.yml`, which keeps `CLAUDE.md` off the site.
 - `cran-release.yaml`: `cran-release.yml`, pinned to a commit.
 
