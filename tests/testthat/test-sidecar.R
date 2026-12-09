@@ -43,7 +43,11 @@ test_that("no environment variable reaches the sidecar", {
   old <- Sys.getenv("ZUFUZZ_TEST_SECRET", unset = NA)
   Sys.setenv(ZUFUZZ_TEST_SECRET = marker)
   on.exit(
-    if (is.na(old)) Sys.unsetenv("ZUFUZZ_TEST_SECRET") else Sys.setenv(ZUFUZZ_TEST_SECRET = old),
+    if (is.na(old)) {
+      Sys.unsetenv("ZUFUZZ_TEST_SECRET")
+    } else {
+      Sys.setenv(ZUFUZZ_TEST_SECRET = old)
+    },
     add = TRUE
   )
 

@@ -58,7 +58,9 @@ test_that("the fingerprint is stable across processes", {
   expect_true(nzchar(one))
   expect_identical(one, two)
 
-  local <- fingerprint_condition(condition_from(stop("a stable message")))$digest
+  local <- fingerprint_condition(condition_from(stop(
+    "a stable message"
+  )))$digest
   expect_identical(one, local)
 })
 
@@ -70,14 +72,22 @@ test_that("the traceback is bounded and marks its truncation", {
 })
 
 test_that("zufuzz's own frames are stripped", {
-  calls <- list(quote(run_one_input(x)), quote(user_function(y)), quote(fuzz(z)))
+  calls <- list(
+    quote(run_one_input(x)),
+    quote(user_function(y)),
+    quote(fuzz(z))
+  )
   expect_identical(strip_zufuzz_frames(calls), "user_function(y)")
 })
 
 test_that("the expected-fingerprint gate reads the environment", {
   old <- Sys.getenv("ZUFUZZ_EXPECT_FINGERPRINT", unset = NA)
   on.exit(
-    if (is.na(old)) Sys.unsetenv("ZUFUZZ_EXPECT_FINGERPRINT") else Sys.setenv(ZUFUZZ_EXPECT_FINGERPRINT = old),
+    if (is.na(old)) {
+      Sys.unsetenv("ZUFUZZ_EXPECT_FINGERPRINT")
+    } else {
+      Sys.setenv(ZUFUZZ_EXPECT_FINGERPRINT = old)
+    },
     add = TRUE
   )
   Sys.unsetenv("ZUFUZZ_EXPECT_FINGERPRINT")
@@ -89,7 +99,11 @@ test_that("the expected-fingerprint gate reads the environment", {
 test_that("a non-matching error is reported as normal, not as a finding", {
   old <- Sys.getenv("ZUFUZZ_EXPECT_FINGERPRINT", unset = NA)
   on.exit(
-    if (is.na(old)) Sys.unsetenv("ZUFUZZ_EXPECT_FINGERPRINT") else Sys.setenv(ZUFUZZ_EXPECT_FINGERPRINT = old),
+    if (is.na(old)) {
+      Sys.unsetenv("ZUFUZZ_EXPECT_FINGERPRINT")
+    } else {
+      Sys.setenv(ZUFUZZ_EXPECT_FINGERPRINT = old)
+    },
     add = TRUE
   )
 

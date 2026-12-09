@@ -54,7 +54,14 @@ test_that("both outcomes of if are sites, and an absent else is marked", {
   }
   expect_identical(
     sites_of(with_else),
-    c("entry@", "block@2", "if_true@2.3", "block@2.3.2", "if_false@2.4", "block@2.4.2")
+    c(
+      "entry@",
+      "block@2",
+      "if_true@2.3",
+      "block@2.3.2",
+      "if_false@2.4",
+      "block@2.4.2"
+    )
   )
 
   # The synthesised branch is planned but has no sub-expression yet; Stage 3
@@ -166,7 +173,9 @@ test_that("paths round-trip to the expression they name", {
   for (i in seq_len(nrow(p$sites))) {
     idx <- path_indices(p$sites$path[[i]])
     node <- body_expr
-    for (j in idx) node <- node[[j]]
+    for (j in idx) {
+      node <- node[[j]]
+    }
     # Every planned site must name a real node -- except the absent else,
     # which is the one position Stage 3 creates rather than finds.
     if (p$sites$kind[[i]] != "if_false_absent") {
@@ -193,7 +202,10 @@ test_that("each traced comparison function is recognised", {
   expect_identical(cmps_of(function(s) if (s != "a") 1), "!=@2")
   expect_identical(cmps_of(function(s) if (identical(s, "a")) 1), "identical@2")
   expect_identical(cmps_of(function(s) if (s %in% c("a", "b")) 1), "%in%@2")
-  expect_identical(cmps_of(function(s) if (startsWith(s, "a")) 1), "startsWith@2")
+  expect_identical(
+    cmps_of(function(s) if (startsWith(s, "a")) 1),
+    "startsWith@2"
+  )
   expect_identical(cmps_of(function(s) if (endsWith(s, "a")) 1), "endsWith@2")
 })
 
@@ -205,21 +217,36 @@ test_that("several comparisons in one condition are all found", {
 })
 
 test_that("grepl and regexpr are sites only when fixed = TRUE", {
-  expect_identical(cmps_of(function(s) if (grepl("a", s, fixed = TRUE)) 1), "grepl@2")
+  expect_identical(
+    cmps_of(function(s) if (grepl("a", s, fixed = TRUE)) 1),
+    "grepl@2"
+  )
   # Here the condition is `regexpr(...) > 0`, so the traced call is one level
   # further in, at "2.2".
-  expect_identical(cmps_of(function(s) if (regexpr("a", s, fixed = TRUE) > 0) 1), "regexpr@2.2")
+  expect_identical(
+    cmps_of(function(s) if (regexpr("a", s, fixed = TRUE) > 0) 1),
+    "regexpr@2.2"
+  )
 
   # A regex is not a byte comparison, and forwarding its operands would be a
   # lie about what the target compared.
   expect_identical(cmps_of(function(s) if (grepl("a.*b", s)) 1), character(0))
-  expect_identical(cmps_of(function(s) if (grepl("a", s, fixed = FALSE)) 1), character(0))
+  expect_identical(
+    cmps_of(function(s) if (grepl("a", s, fixed = FALSE)) 1),
+    character(0)
+  )
 })
 
 test_that("switch is a comparison site only in its string form", {
-  expect_identical(cmps_of(function() if (switch("a", a = TRUE, FALSE)) 1), "switch@2")
+  expect_identical(
+    cmps_of(function() if (switch("a", a = TRUE, FALSE)) 1),
+    "switch@2"
+  )
   # switch on a number is an index, not a comparison.
-  expect_identical(cmps_of(function(i) if (switch(i, TRUE, FALSE)) 1), character(0))
+  expect_identical(
+    cmps_of(function(i) if (switch(i, TRUE, FALSE)) 1),
+    character(0)
+  )
 })
 
 test_that("quoted regions are left entirely alone", {
@@ -273,7 +300,10 @@ test_that("site ids are dense, ordered, and named deterministically", {
   a <- function(x) if (x) 1 else 2
   b <- function() NULL
 
-  plan <- new_plan(list(beta = plan_function(b, "beta"), alpha = plan_function(a, "alpha")))
+  plan <- new_plan(list(
+    beta = plan_function(b, "beta"),
+    alpha = plan_function(a, "alpha")
+  ))
   sites <- plan_sites(plan)
 
   # Functions sorted by name, not by the order they were handed over.
@@ -310,7 +340,10 @@ test_that("a duplicate selection is not a second set of counters", {
 
 test_that("a plan prints its shape", {
   f <- function(x) if (x) 1 else 2
-  expect_output(print(plan_selections(list(new_selection("f", f)))), "zufuzz plan")
+  expect_output(
+    print(plan_selections(list(new_selection("f", f)))),
+    "zufuzz plan"
+  )
 })
 
 # Regression: rbind() with every part NULL does not return NULL. Passing

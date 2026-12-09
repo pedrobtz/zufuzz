@@ -63,7 +63,12 @@ test_that("a namespace function travels by name, not by value", {
 
 test_that("the generated harness is a real harness", {
   spec <- list(kind = "name", pkg = "digest", name = "getVDigest")
-  src <- harness_source(spec, input = "raw", expect = character(), instrument = NULL)
+  src <- harness_source(
+    spec,
+    input = "raw",
+    expect = character(),
+    instrument = NULL
+  )
   txt <- paste(src, collapse = "\n")
 
   expect_true(any(grepl("^library\\(zufuzz\\)$", src)))
@@ -76,7 +81,12 @@ test_that("the generated harness is a real harness", {
 
 test_that("expect is caught around the call and nothing else", {
   spec <- list(kind = "object", path = "/tmp/x.rds")
-  src <- harness_source(spec, input = "string", expect = "pair_error", instrument = NULL)
+  src <- harness_source(
+    spec,
+    input = "string",
+    expect = "pair_error",
+    instrument = NULL
+  )
   txt <- paste(src, collapse = "\n")
 
   expect_true(grepl("tryCatch(target_fn(value)", txt, fixed = TRUE))
@@ -84,16 +94,21 @@ test_that("expect is caught around the call and nothing else", {
   expect_silent(parse(text = txt))
 
   # Without expect there is no handler at all: an escaped error is the point.
-  plain <- paste(harness_source(spec, "raw", character(), NULL), collapse = "\n")
+  plain <- paste(
+    harness_source(spec, "raw", character(), NULL),
+    collapse = "\n"
+  )
   expect_false(grepl("tryCatch", plain, fixed = TRUE))
 })
 
 test_that("the string adapter never errors, whatever the bytes", {
-  decode <- eval(parse(text = paste0(
-    "function(data) {\n",
-    paste(input_adapter_lines("string"), collapse = "\n"),
-    "\n  value\n}"
-  )))
+  decode <- eval(parse(
+    text = paste0(
+      "function(data) {\n",
+      paste(input_adapter_lines("string"), collapse = "\n"),
+      "\n  value\n}"
+    )
+  ))
 
   # Fuzzed bytes are arbitrary; a harness that errors while *decoding* reports
   # a defect in the adapter rather than in the target.
@@ -149,8 +164,10 @@ test_that("the harness path is reported so it can be promoted", {
   result <- fuzz_function(
     parse_pair,
     corpus = corpus_with(charToRaw("a=b")),
-    input = "string", expect = "pair_error",
-    harness_out = out, quiet = TRUE
+    input = "string",
+    expect = "pair_error",
+    harness_out = out,
+    quiet = TRUE
   )
   expect_identical(result$harness, out)
   expect_true(file.exists(out))

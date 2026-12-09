@@ -28,7 +28,9 @@ timeit <- function(expr, reps) {
   expr <- substitute(expr)
   env <- parent.frame()
   # Warm-up: enough calls that the JIT has compiled everything involved.
-  for (i in 1:5) eval(expr, env)
+  for (i in 1:5) {
+    eval(expr, env)
+  }
   times <- numeric(reps)
   for (i in seq_len(reps)) {
     t0 <- proc.time()[["elapsed"]]
@@ -47,20 +49,33 @@ timeit <- function(expr, reps) {
 # the wrong conclusion.
 report <- function(label, plain, instrumented, unit_n, comparable = TRUE) {
   if (instrumented < 0.05) {
-    cat(sprintf("%-28s %9.4f %9.4f %9s %10s  (too fast to time reliably)\n",
-                label, plain, instrumented, "-", "-"))
+    cat(sprintf(
+      "%-28s %9.4f %9.4f %9s %10s  (too fast to time reliably)\n",
+      label,
+      plain,
+      instrumented,
+      "-",
+      "-"
+    ))
     return(invisible(NULL))
   }
   if (comparable && plain > 0) {
     cat(sprintf(
       "%-28s %9.4f %9.4f %8.2fx %10.2f\n",
-      label, plain, instrumented, instrumented / plain,
+      label,
+      plain,
+      instrumented,
+      instrumented / plain,
       1e9 * (instrumented - plain) / unit_n
     ))
   } else {
     cat(sprintf(
       "%-28s %9s %9.4f %9s %10.2f\n",
-      label, "-", instrumented, "-", 1e9 * instrumented / unit_n
+      label,
+      "-",
+      instrumented,
+      "-",
+      1e9 * instrumented / unit_n
     ))
   }
 }
@@ -68,10 +83,20 @@ report <- function(label, plain, instrumented, unit_n, comparable = TRUE) {
 cat("zufuzz overhead\n")
 cat(sprintf(
   "  %s, R %s.%s, %s\n  %d repetitions, median reported\n\n",
-  Sys.info()[["sysname"]], R.version$major, R.version$minor,
-  R.version$platform, reps
+  Sys.info()[["sysname"]],
+  R.version$major,
+  R.version$minor,
+  R.version$platform,
+  reps
 ))
-cat(sprintf("%-28s %9s %9s %9s %10s\n", "", "plain s", "instr s", "ratio", "ns/unit"))
+cat(sprintf(
+  "%-28s %9s %9s %9s %10s\n",
+  "",
+  "plain s",
+  "instr s",
+  "ratio",
+  "ns/unit"
+))
 cat(strrep("-", 70), "\n")
 
 # -- 1. probe overhead ---------------------------------------------------
@@ -107,7 +132,12 @@ uninstrument()
 # Probes executed, not sites planted: a loop body is one site and many hits.
 probes_executed <- iterations * 3
 report("probe (branch-heavy)", plain_branchy, instr_branchy, probes_executed)
-cat(sprintf("%-28s %d sites, ~%d probe executions per run\n\n", "", sites, probes_executed))
+cat(sprintf(
+  "%-28s %d sites, ~%d probe executions per run\n\n",
+  "",
+  sites,
+  probes_executed
+))
 
 # -- 2. provider overhead ------------------------------------------------
 
@@ -131,14 +161,26 @@ provider_read <- timeit(
   },
   reps
 )
-report("provider (per input)", plain_read, provider_read, 20000, comparable = FALSE)
+report(
+  "provider (per input)",
+  plain_read,
+  provider_read,
+  20000,
+  comparable = FALSE
+)
 
 # -- 3. object generation ------------------------------------------------
 
-spec <- r_object(types = c("integer", "character", "list"), max_len = 8, max_depth = 2)
+spec <- r_object(
+  types = c("integer", "character", "list"),
+  max_len = 8,
+  max_depth = 2
+)
 gen <- timeit(
   {
-    for (i in 1:2000) fuzzed_data_provider(bytes)$consume_object(spec)
+    for (i in 1:2000) {
+      fuzzed_data_provider(bytes)$consume_object(spec)
+    }
   },
   reps
 )
@@ -155,7 +197,13 @@ artifacts <- tempfile("bench-art-")
 
 noop <- function(data) NULL
 loop <- timeit(
-  fuzz(noop, args = corpus, engine = "none", quiet = TRUE, artifact_dir = artifacts),
+  fuzz(
+    noop,
+    args = corpus,
+    engine = "none",
+    quiet = TRUE,
+    artifact_dir = artifacts
+  ),
   max(5L, reps %/% 3L)
 )
 report("run-once loop (per input)", 0, loop, 200, comparable = FALSE)

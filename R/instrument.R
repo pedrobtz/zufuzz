@@ -67,24 +67,38 @@ instrument <- function(..., compare = TRUE) {
 #' @param recursive Also instrument the package's `Imports` and `Depends`.
 #'   This is the analogue of Atheris's `instrument_imports()`.
 #' @export
-instrument_package <- function(pkg, exclude = character(), recursive = FALSE,
-                               compare = TRUE) {
+instrument_package <- function(
+  pkg,
+  exclude = character(),
+  recursive = FALSE,
+  compare = TRUE
+) {
   if (instrumentation_disabled()) {
     return(invisible(instrumentation_report()))
   }
-  apply_instrumentation(select_packages(pkg, exclude = exclude, recursive = recursive))
+  apply_instrumentation(select_packages(
+    pkg,
+    exclude = exclude,
+    recursive = recursive
+  ))
 }
 
 #' @rdname instrument
 #' @param include_base Also instrument base and recommended packages. Off by
 #'   default: the noise and the cost are rarely worth it.
 #' @export
-instrument_all <- function(exclude = character(), include_base = FALSE,
-                           compare = TRUE) {
+instrument_all <- function(
+  exclude = character(),
+  include_base = FALSE,
+  compare = TRUE
+) {
   if (instrumentation_disabled()) {
     return(invisible(instrumentation_report()))
   }
-  apply_instrumentation(select_all(exclude = exclude, include_base = include_base))
+  apply_instrumentation(select_all(
+    exclude = exclude,
+    include_base = include_base
+  ))
 }
 
 apply_instrumentation <- function(selections) {
@@ -252,7 +266,10 @@ find_aliases <- function(replaced) {
     }
     present <- intersect(ls(imports, all.names = TRUE), wanted)
     for (nm in present) {
-      value <- tryCatch(get(nm, envir = imports, inherits = FALSE), error = function(e) NULL)
+      value <- tryCatch(
+        get(nm, envir = imports, inherits = FALSE),
+        error = function(e) NULL
+      )
       if (!is.null(value) && identical(value, originals[[nm]])) {
         out <- c(out, paste0(ns_name, " imports an uninstrumented ", nm, "()"))
       }
@@ -265,12 +282,19 @@ find_aliases <- function(replaced) {
 print.zufuzz_instrumentation_report <- function(x, ...) {
   cat(sprintf(
     "<zufuzz instrumentation> %d function(s), %d site(s), %d comparison site(s)\n",
-    x$n_functions, x$n_sites, x$n_comparisons
+    x$n_functions,
+    x$n_sites,
+    x$n_comparisons
   ))
   if (!is.na(x$digest)) {
-    cat(sprintf("  version %s, digest %s\n", x$version, substr(x$digest, 1, 12)))
+    cat(sprintf(
+      "  version %s, digest %s\n",
+      x$version,
+      substr(x$digest, 1, 12)
+    ))
   }
-  cat(sprintf("  sink %s%s, JIT level %s\n",
+  cat(sprintf(
+    "  sink %s%s, JIT level %s\n",
     x$sink,
     if (isTRUE(x$frozen)) " (frozen)" else "",
     if (is.na(x$jit)) "unknown" else x$jit
@@ -280,7 +304,9 @@ print.zufuzz_instrumentation_report <- function(x, ...) {
   }
   if (length(x$aliases)) {
     cat(sprintf("  %d uninstrumented alias(es):\n", length(x$aliases)))
-    for (a in utils::head(x$aliases, 5L)) cat("    ", a, "\n", sep = "")
+    for (a in utils::head(x$aliases, 5L)) {
+      cat("    ", a, "\n", sep = "")
+    }
     if (length(x$aliases) > 5L) {
       cat("    ... and ", length(x$aliases) - 5L, " more\n", sep = "")
     }

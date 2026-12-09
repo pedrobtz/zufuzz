@@ -80,7 +80,12 @@ test_that("the same defect fingerprints the same from a different build tree", {
   # directories. If the path went into the fingerprint, every confirmed
   # reproduction would be reported as a different bug.
   original <- log_fixture("asan-linux-over-r.log")
-  moved <- gsub("/src/zujson/src/", "/home/reviewer/pkg/src/", original, fixed = TRUE)
+  moved <- gsub(
+    "/src/zujson/src/",
+    "/home/reviewer/pkg/src/",
+    original,
+    fixed = TRUE
+  )
   expect_false(identical(original, moved))
 
   expect_identical(
@@ -90,8 +95,12 @@ test_that("the same defect fingerprints the same from a different build tree", {
 })
 
 test_that("different defects fingerprint differently", {
-  overflow <- fingerprint_sanitizer(parse_sanitizer_log(log_fixture("asan-linux-over-r.log")))
-  shift <- fingerprint_sanitizer(parse_sanitizer_log(log_fixture("ubsan-shift.log")))
+  overflow <- fingerprint_sanitizer(parse_sanitizer_log(log_fixture(
+    "asan-linux-over-r.log"
+  )))
+  shift <- fingerprint_sanitizer(parse_sanitizer_log(log_fixture(
+    "ubsan-shift.log"
+  )))
   expect_false(identical(overflow$digest, shift$digest))
 })
 
@@ -173,7 +182,8 @@ test_that("the runtime is detected from the process map, not from intent", {
     "asan"
   )
   expect_length(
-    maps_evidence(test_path("fixtures", "sanitizer", "maps-plain.txt")), 0L
+    maps_evidence(test_path("fixtures", "sanitizer", "maps-plain.txt")),
+    0L
   )
   expect_null(maps_evidence(tempfile("definitely-not-here-")))
 })
@@ -188,7 +198,11 @@ test_that("status never claims sanitized without proof, and says so when it cann
   old <- Sys.getenv("LD_PRELOAD", unset = NA)
   Sys.setenv(LD_PRELOAD = "/nowhere/libasan.so.8")
   on.exit(
-    if (is.na(old)) Sys.unsetenv("LD_PRELOAD") else Sys.setenv(LD_PRELOAD = old),
+    if (is.na(old)) {
+      Sys.unsetenv("LD_PRELOAD")
+    } else {
+      Sys.setenv(LD_PRELOAD = old)
+    },
     add = TRUE
   )
   faked <- sanitizer_status()
@@ -249,10 +263,13 @@ test_that("replay reports a native death without inventing a fingerprint", {
   expect_identical(segv$outcome, "signal")
   expect_null(segv$fingerprint)
 
-  report <- paste(readLines(
-    test_path("fixtures", "sanitizer", "asan-linux-over-r.log"),
-    warn = FALSE
-  ), collapse = "\n")
+  report <- paste(
+    readLines(
+      test_path("fixtures", "sanitizer", "asan-linux-over-r.log"),
+      warn = FALSE
+    ),
+    collapse = "\n"
+  )
   asan <- classify_replay(
     list(status = 134L, stderr = report, timeout = FALSE),
     tempfile("no-sidecars-")
@@ -264,7 +281,11 @@ test_that("replay reports a native death without inventing a fingerprint", {
   # Exited non-zero with no report and no signal: the harness failed to load.
   # Calling that a crash would invent a finding.
   broken <- classify_replay(
-    list(status = 1L, stderr = "there is no package called 'nope'", timeout = FALSE),
+    list(
+      status = 1L,
+      stderr = "there is no package called 'nope'",
+      timeout = FALSE
+    ),
     tempfile("no-sidecars-")
   )
   expect_identical(broken$outcome, "infrastructure")
@@ -339,7 +360,9 @@ test_that("a real in-process overflow fingerprints on the package's own frame", 
 
   # CI, a container and a reviewer's checkout build in different directories.
   moved <- gsub(
-    "/home/runner/work/zufuzz/zufuzz/", "/build/pkg/", original,
+    "/home/runner/work/zufuzz/zufuzz/",
+    "/build/pkg/",
+    original,
     fixed = TRUE
   )
   expect_false(identical(original, moved))

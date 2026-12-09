@@ -8,7 +8,12 @@
 # Catching one of these would catch everything, including the defects the
 # campaign exists to find. `expect` names what the function may legitimately
 # raise for bad input, so it has to be specific.
-generic_condition_classes <- c("error", "simpleError", "condition", "simpleCondition")
+generic_condition_classes <- c(
+  "error",
+  "simpleError",
+  "condition",
+  "simpleCondition"
+)
 
 #' Fuzz a single function
 #'
@@ -30,9 +35,15 @@ generic_condition_classes <- c("error", "simpleError", "condition", "simpleCondi
 #'   by default.
 #' @return A `zufuzz_result`, with the harness path in `$harness`.
 #' @export
-fuzz_function <- function(fn, corpus = NULL, ..., input = c("raw", "string"),
-                          expect = character(), instrument = NULL,
-                          harness_out = NULL) {
+fuzz_function <- function(
+  fn,
+  corpus = NULL,
+  ...,
+  input = c("raw", "string"),
+  expect = character(),
+  instrument = NULL,
+  harness_out = NULL
+) {
   input <- match.arg(input)
   fn_expr <- substitute(fn)
 
@@ -56,7 +67,12 @@ fuzz_function <- function(fn, corpus = NULL, ..., input = c("raw", "string"),
 
   harness_out <- harness_out %||% tempfile("zufuzz-harness-", fileext = ".R")
   writeLines(
-    harness_source(spec, input = input, expect = expect, instrument = instrument),
+    harness_source(
+      spec,
+      input = input,
+      expect = expect,
+      instrument = instrument
+    ),
     harness_out
   )
 
@@ -83,12 +99,14 @@ describe_target <- function(fn, fn_expr) {
     # Caught here rather than in the child, where it would surface as an
     # ordinary error inside the target and be reported as a finding -- sending
     # someone to debug a defect that does not exist.
-    return(list(error = paste0(
-      "this closure refers to ",
-      paste(sQuote(orphans), collapse = ", "),
-      " in the global environment, which will not exist in the child process. ",
-      "Move it into a package, or write a harness script."
-    )))
+    return(list(
+      error = paste0(
+        "this closure refers to ",
+        paste(sQuote(orphans), collapse = ", "),
+        " in the global environment, which will not exist in the child process. ",
+        "Move it into a package, or write a harness script."
+      )
+    ))
   }
 
   path <- tempfile("zufuzz-target-", fileext = ".rds")
@@ -98,7 +116,10 @@ describe_target <- function(fn, fn_expr) {
 
 binding_name_in <- function(fn, env) {
   for (nm in ls(env, all.names = TRUE)) {
-    value <- tryCatch(get(nm, envir = env, inherits = FALSE), error = function(e) NULL)
+    value <- tryCatch(
+      get(nm, envir = env, inherits = FALSE),
+      error = function(e) NULL
+    )
     if (is.function(value) && identical(value, fn)) {
       return(nm)
     }
@@ -121,16 +142,20 @@ globals_lost_by_serialization <- function(fn) {
   if (!is.environment(env)) {
     return(character(0))
   }
-  lost <- vapply(globals, function(g) {
-    where <- env
-    while (!identical(where, emptyenv())) {
-      if (exists(g, envir = where, inherits = FALSE)) {
-        return(identical(where, globalenv()))
+  lost <- vapply(
+    globals,
+    function(g) {
+      where <- env
+      while (!identical(where, emptyenv())) {
+        if (exists(g, envir = where, inherits = FALSE)) {
+          return(identical(where, globalenv()))
+        }
+        where <- parent.env(where)
       }
-      where <- parent.env(where)
-    }
-    FALSE
-  }, logical(1))
+      FALSE
+    },
+    logical(1)
+  )
   globals[lost]
 }
 
@@ -160,13 +185,15 @@ harness_source <- function(spec, input, expect, instrument) {
   resolve <- if (identical(spec$kind, "name")) {
     sprintf(
       'target_fn <- get(%s, envir = asNamespace(%s), inherits = FALSE)',
-      encodeString(spec$name, quote = '"'), encodeString(spec$pkg, quote = '"')
+      encodeString(spec$name, quote = '"'),
+      encodeString(spec$pkg, quote = '"')
     )
   } else {
     sprintf("target_fn <- readRDS(%s)", encodeString(spec$path, quote = '"'))
   }
 
-  to_instrument <- instrument %||% (if (identical(spec$kind, "name")) spec$pkg else NULL)
+  to_instrument <- instrument %||%
+    (if (identical(spec$kind, "name")) spec$pkg else NULL)
   instrument_line <- if (is.null(to_instrument)) {
     "# nothing to instrument: the target is not a package function"
   } else {
@@ -180,10 +207,13 @@ harness_source <- function(spec, input, expect, instrument) {
   call_line <- if (length(expect)) {
     sprintf(
       "tryCatch(target_fn(value), %s)",
-      paste(sprintf(
-        "%s = function(cnd) NULL",
-        vapply(expect, function(x) encodeString(x, quote = "`"), character(1))
-      ), collapse = ", ")
+      paste(
+        sprintf(
+          "%s = function(cnd) NULL",
+          vapply(expect, function(x) encodeString(x, quote = "`"), character(1))
+        ),
+        collapse = ", "
+      )
     )
   } else {
     "target_fn(value)"

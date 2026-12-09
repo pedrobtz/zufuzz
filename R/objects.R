@@ -38,16 +38,19 @@ object_types <- c("logical", "integer", "double", "character", "list", "NULL")
 #' @examples
 #' spec <- r_object(types = c("integer", "character"), max_len = 8)
 #' draw(spec, n = 2, seed = 1)
-r_object <- function(types = c("logical", "integer", "double", "character", "list"),
-                     max_len = 16L,
-                     max_depth = 3L,
-                     validity = c("nasty", "strict"),
-                     names = TRUE) {
+r_object <- function(
+  types = c("logical", "integer", "double", "character", "list"),
+  max_len = 16L,
+  max_depth = 3L,
+  validity = c("nasty", "strict"),
+  names = TRUE
+) {
   validity <- match.arg(validity)
   unknown <- setdiff(types, object_types)
   if (length(unknown)) {
     stop(
-      "zufuzz: unknown type(s) ", paste(sQuote(unknown), collapse = ", "),
+      "zufuzz: unknown type(s) ",
+      paste(sQuote(unknown), collapse = ", "),
       call. = FALSE
     )
   }
@@ -71,7 +74,10 @@ r_object <- function(types = c("logical", "integer", "double", "character", "lis
 print.r_object_spec <- function(x, ...) {
   cat(sprintf(
     "<r_object spec> %s, max_len %d, max_depth %d, names %s\n",
-    x$validity, x$max_len, x$max_depth, if (x$names) "yes" else "no"
+    x$validity,
+    x$max_len,
+    x$max_depth,
+    if (x$names) "yes" else "no"
   ))
   cat("  types:", paste(x$types, collapse = ", "), "\n")
   invisible(x)
@@ -96,13 +102,16 @@ consume_object_impl <- function(fdp, spec, depth = 0L) {
   type <- available[[fdp$consume_int_in_range(1L, length(available))]]
   n <- fdp$consume_int_in_range(0L, spec$max_len)
 
-  value <- switch(type,
+  value <- switch(
+    type,
     NULL = NULL,
     logical = consume_logical(fdp, n, spec),
     integer = consume_integer(fdp, n, spec),
     double = consume_numeric(fdp, n, spec),
     character = consume_character(fdp, n, spec),
-    list = lapply(seq_len(n), function(i) consume_object_impl(fdp, spec, depth + 1L)),
+    list = lapply(seq_len(n), function(i) {
+      consume_object_impl(fdp, spec, depth + 1L)
+    }),
     NULL
   )
 
@@ -121,23 +130,35 @@ consume_logical <- function(fdp, n, spec) {
   if (!n) {
     return(logical(0))
   }
-  vapply(seq_len(n), function(i) {
-    # NA is legal in every logical vector and is the single most common thing
-    # R code forgets to handle, so `nasty` reaches it often rather than rarely.
-    if (nasty(spec) && fdp$consume_int_in_range(0L, 3L) == 0L) NA else fdp$consume_bool()
-  }, logical(1))
+  vapply(
+    seq_len(n),
+    function(i) {
+      # NA is legal in every logical vector and is the single most common thing
+      # R code forgets to handle, so `nasty` reaches it often rather than rarely.
+      if (nasty(spec) && fdp$consume_int_in_range(0L, 3L) == 0L) {
+        NA
+      } else {
+        fdp$consume_bool()
+      }
+    },
+    logical(1)
+  )
 }
 
 consume_integer <- function(fdp, n, spec) {
   if (!n) {
     return(integer(0))
   }
-  vapply(seq_len(n), function(i) {
-    if (nasty(spec) && fdp$consume_int_in_range(0L, 5L) == 0L) {
-      return(NA_integer_)
-    }
-    fdp$consume_int()
-  }, integer(1))
+  vapply(
+    seq_len(n),
+    function(i) {
+      if (nasty(spec) && fdp$consume_int_in_range(0L, 5L) == 0L) {
+        return(NA_integer_)
+      }
+      fdp$consume_int()
+    },
+    integer(1)
+  )
 }
 
 consume_numeric <- function(fdp, n, spec) {
@@ -146,19 +167,27 @@ consume_numeric <- function(fdp, n, spec) {
   }
   # consume_double(allow_special =) already reaches NaN, +-Inf, NA_real_ and
   # -0 through one byte, so `nasty` is exactly "let it".
-  vapply(seq_len(n), function(i) fdp$consume_double(allow_special = nasty(spec)), numeric(1))
+  vapply(
+    seq_len(n),
+    function(i) fdp$consume_double(allow_special = nasty(spec)),
+    numeric(1)
+  )
 }
 
 consume_character <- function(fdp, n, spec) {
   if (!n) {
     return(character(0))
   }
-  out <- vapply(seq_len(n), function(i) {
-    if (nasty(spec) && fdp$consume_int_in_range(0L, 5L) == 0L) {
-      return(NA_character_)
-    }
-    fdp$consume_string(fdp$consume_int_in_range(0L, 16L))
-  }, character(1))
+  out <- vapply(
+    seq_len(n),
+    function(i) {
+      if (nasty(spec) && fdp$consume_int_in_range(0L, 5L) == 0L) {
+        return(NA_character_)
+      }
+      fdp$consume_string(fdp$consume_int_in_range(0L, 16L))
+    },
+    character(1)
+  )
 
   if (nasty(spec) && length(out) && fdp$consume_bool()) {
     # An encoding mark changes which branch of most string code runs, and
@@ -178,15 +207,19 @@ consume_character <- function(fdp, n, spec) {
 }
 
 consume_names <- function(fdp, n, spec) {
-  vapply(seq_len(n), function(i) {
-    if (nasty(spec) && fdp$consume_int_in_range(0L, 7L) == 0L) {
-      # Empty and duplicated names are legal and are what breaks code that
-      # assumes names are unique keys.
-      return("")
-    }
-    nm <- fdp$consume_string(fdp$consume_int_in_range(0L, 8L))
-    if (!nzchar(nm)) "" else nm
-  }, character(1))
+  vapply(
+    seq_len(n),
+    function(i) {
+      if (nasty(spec) && fdp$consume_int_in_range(0L, 7L) == 0L) {
+        # Empty and duplicated names are legal and are what breaks code that
+        # assumes names are unique keys.
+        return("")
+      }
+      nm <- fdp$consume_string(fdp$consume_int_in_range(0L, 8L))
+      if (!nzchar(nm)) "" else nm
+    },
+    character(1)
+  )
 }
 
 # -- the interactive surface ---------------------------------------------
@@ -255,8 +288,10 @@ bytes_needed <- function(spec) {
 # parses as `a * (b %% m)`. Both of those bit here before this comment existed.
 expand_seed <- function(seed, stream, n) {
   modulus <- 4294967296 # 2^32
-  state <- (as.double(seed) %% modulus +
-    (as.double(stream) * 2654435761) %% modulus) %% modulus
+  state <- (as.double(seed) %%
+    modulus +
+    (as.double(stream) * 2654435761) %% modulus) %%
+    modulus
   if (state == 0) {
     state <- 1
   }

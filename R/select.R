@@ -9,14 +9,37 @@
 # Fixed by R itself, so a literal list is honest and cheap; resolving them
 # through installed.packages() at selection time would be neither.
 base_package_names <- c(
-  "base", "compiler", "datasets", "grDevices", "graphics", "grid",
-  "methods", "parallel", "splines", "stats", "stats4", "tcltk", "tools",
+  "base",
+  "compiler",
+  "datasets",
+  "grDevices",
+  "graphics",
+  "grid",
+  "methods",
+  "parallel",
+  "splines",
+  "stats",
+  "stats4",
+  "tcltk",
+  "tools",
   "utils"
 )
 
 recommended_package_names <- c(
-  "boot", "class", "cluster", "codetools", "foreign", "KernSmooth",
-  "lattice", "MASS", "Matrix", "mgcv", "nlme", "nnet", "rpart", "spatial",
+  "boot",
+  "class",
+  "cluster",
+  "codetools",
+  "foreign",
+  "KernSmooth",
+  "lattice",
+  "MASS",
+  "Matrix",
+  "mgcv",
+  "nlme",
+  "nnet",
+  "rpart",
+  "spatial",
   "survival"
 )
 
@@ -32,13 +55,23 @@ never_instrument <- "zufuzz"
 # resolution time so that replacement later does not have to look the name up
 # again -- by then the binding may already hold an instrumented copy, and
 # re-resolving would instrument the instrumented.
-new_selection <- function(name, fn = NULL, source = NA_character_,
-                          status = "ok", reason = NA_character_,
-                          env = NULL, binding = NA_character_) {
+new_selection <- function(
+  name,
+  fn = NULL,
+  source = NA_character_,
+  status = "ok",
+  reason = NA_character_,
+  env = NULL,
+  binding = NA_character_
+) {
   list(
-    name = name, fn = fn, source = source,
-    status = status, reason = reason,
-    env = env, binding = binding
+    name = name,
+    fn = fn,
+    source = source,
+    status = status,
+    reason = reason,
+    env = env,
+    binding = binding
   )
 }
 
@@ -60,10 +93,20 @@ unsupported_reason <- function(value) {
   # Checked with inherits() rather than methods::is() so that selection needs
   # no dependency on methods; these are the class names a generic or a
   # generator actually carries.
-  if (inherits(value, c("standardGeneric", "genericFunction", "nonstandardGenericFunction"))) {
+  if (
+    inherits(
+      value,
+      c("standardGeneric", "genericFunction", "nonstandardGenericFunction")
+    )
+  ) {
     return("S4 generic: out of scope for 0.1")
   }
-  if (inherits(value, c("MethodDefinition", "refObjectGenerator", "R6ClassGenerator"))) {
+  if (
+    inherits(
+      value,
+      c("MethodDefinition", "refObjectGenerator", "R6ClassGenerator")
+    )
+  ) {
     return("S4/RC/R6 method or generator: out of scope for 0.1")
   }
   if (is.null(body(value))) {
@@ -92,10 +135,18 @@ resolve_selection <- function(spec, envir = parent.frame()) {
     }
     ns <- tryCatch(asNamespace(pkg), error = function(e) NULL)
     if (is.null(ns)) {
-      return(skipped(spec, paste0("namespace '", pkg, "' is not loaded"), "namespace"))
+      return(skipped(
+        spec,
+        paste0("namespace '", pkg, "' is not loaded"),
+        "namespace"
+      ))
     }
     if (!exists(nm, envir = ns, inherits = FALSE)) {
-      return(skipped(spec, paste0("no binding '", nm, "' in '", pkg, "'"), "namespace"))
+      return(skipped(
+        spec,
+        paste0("no binding '", nm, "' in '", pkg, "'"),
+        "namespace"
+      ))
     }
     value <- get(nm, envir = ns, inherits = FALSE)
     reason <- unsupported_reason(value)
@@ -138,7 +189,11 @@ select_package <- function(pkg, exclude = character()) {
   }
   ns <- tryCatch(asNamespace(pkg), error = function(e) NULL)
   if (is.null(ns)) {
-    return(list(skipped(pkg, paste0("namespace '", pkg, "' is not loaded"), "package")))
+    return(list(skipped(
+      pkg,
+      paste0("namespace '", pkg, "' is not loaded"),
+      "package"
+    )))
   }
 
   out <- list()
@@ -148,7 +203,10 @@ select_package <- function(pkg, exclude = character()) {
     if (nm %in% exclude || qualified %in% exclude) {
       next
     }
-    value <- tryCatch(get(nm, envir = ns, inherits = FALSE), error = function(e) NULL)
+    value <- tryCatch(
+      get(nm, envir = ns, inherits = FALSE),
+      error = function(e) NULL
+    )
     reason <- unsupported_reason(value)
     if (!is.na(reason)) {
       # Only report skips that a user might have expected to work; a
@@ -159,8 +217,11 @@ select_package <- function(pkg, exclude = character()) {
       next
     }
     out[[length(out) + 1L]] <- new_selection(
-      qualified, value, "namespace",
-      env = ns, binding = nm
+      qualified,
+      value,
+      "namespace",
+      env = ns,
+      binding = nm
     )
   }
 
@@ -174,13 +235,19 @@ select_package <- function(pkg, exclude = character()) {
       if (nm %in% exclude || qualified %in% exclude) {
         next
       }
-      value <- tryCatch(get(nm, envir = s3, inherits = FALSE), error = function(e) NULL)
+      value <- tryCatch(
+        get(nm, envir = s3, inherits = FALSE),
+        error = function(e) NULL
+      )
       if (!is.na(unsupported_reason(value))) {
         next
       }
       out[[length(out) + 1L]] <- new_selection(
-        qualified, value, "s3",
-        env = s3, binding = nm
+        qualified,
+        value,
+        "s3",
+        env = s3,
+        binding = nm
       )
     }
   }

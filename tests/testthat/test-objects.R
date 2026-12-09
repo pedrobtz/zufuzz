@@ -74,7 +74,9 @@ test_that("strict produces nothing that base constructors would not", {
   set.seed(5)
   spec <- r_object(
     types = c("logical", "integer", "double", "character"),
-    max_len = 6, max_depth = 0, validity = "strict"
+    max_len = 6,
+    max_depth = 0,
+    validity = "strict"
   )
   for (i in seq_len(200)) {
     obj <- fuzzed_data_provider(random_bytes(200))$consume_object(spec)
@@ -98,12 +100,22 @@ test_that("nasty reaches NA of every type, and the special doubles", {
     if (is.null(flat) || !length(flat)) {
       next
     }
-    if (is.logical(flat) && anyNA(flat)) seen <- c(seen, "NA_logical")
-    if (is.integer(flat) && anyNA(flat)) seen <- c(seen, "NA_integer")
-    if (is.character(flat) && anyNA(flat)) seen <- c(seen, "NA_character")
+    if (is.logical(flat) && anyNA(flat)) {
+      seen <- c(seen, "NA_logical")
+    }
+    if (is.integer(flat) && anyNA(flat)) {
+      seen <- c(seen, "NA_integer")
+    }
+    if (is.character(flat) && anyNA(flat)) {
+      seen <- c(seen, "NA_character")
+    }
     if (is.double(flat)) {
-      if (any(is.nan(flat))) seen <- c(seen, "NaN")
-      if (any(is.infinite(flat))) seen <- c(seen, "Inf")
+      if (any(is.nan(flat))) {
+        seen <- c(seen, "NaN")
+      }
+      if (any(is.infinite(flat))) {
+        seen <- c(seen, "Inf")
+      }
       if (any(is.na(flat) & !is.nan(flat))) seen <- c(seen, "NA_real")
     }
   }
@@ -111,7 +123,8 @@ test_that("nasty reaches NA of every type, and the special doubles", {
   # a `nasty` level that never produced them would be `strict` with a longer
   # name.
   expect_true(all(
-    c("NA_logical", "NA_integer", "NA_character", "NaN", "Inf", "NA_real") %in% seen
+    c("NA_logical", "NA_integer", "NA_character", "NaN", "Inf", "NA_real") %in%
+      seen
   ))
 })
 
@@ -128,7 +141,12 @@ test_that("names are generated, and duplicates and blanks are allowed", {
   }
   expect_true(any_named)
 
-  unnamed <- r_object(types = "integer", max_len = 6, max_depth = 0, names = FALSE)
+  unnamed <- r_object(
+    types = "integer",
+    max_len = 6,
+    max_depth = 0,
+    names = FALSE
+  )
   for (i in seq_len(100)) {
     obj <- fuzzed_data_provider(random_bytes(120))$consume_object(unnamed)
     expect_null(names(obj))
@@ -138,7 +156,10 @@ test_that("names are generated, and duplicates and blanks are allowed", {
 test_that("the same seed draws the same objects, and different seeds differ", {
   spec <- r_object(max_len = 6, max_depth = 2)
   expect_identical(draw(spec, n = 5, seed = 42), draw(spec, n = 5, seed = 42))
-  expect_false(identical(draw(spec, n = 5, seed = 42), draw(spec, n = 5, seed = 43)))
+  expect_false(identical(
+    draw(spec, n = 5, seed = 42),
+    draw(spec, n = 5, seed = 43)
+  ))
   # Each drawn object comes from its own byte stream.
   xs <- draw(spec, n = 3, seed = 11)
   bytes <- lapply(xs, attr, "zufuzz_bytes")
@@ -185,7 +206,9 @@ test_that("as_seed() writes bytes a campaign can start from", {
   expect_true(file.exists(path))
   # The round trip: explore interactively, keep the interesting shapes, start
   # a campaign from them.
-  reloaded <- draw(spec, bytes = readBin(path, "raw", file.info(path)$size))[[1L]]
+  reloaded <- draw(spec, bytes = readBin(path, "raw", file.info(path)$size))[[
+    1L
+  ]]
   attr(reloaded, "zufuzz_bytes") <- NULL
   stripped <- obj
   attr(stripped, "zufuzz_bytes") <- NULL
@@ -198,7 +221,24 @@ test_that("as_seed() refuses an object it cannot account for", {
 
 test_that("object_from() renders an artifact back into the object", {
   spec <- r_object(max_len = 4, max_depth = 1)
-  bytes <- as.raw(c(3, 141, 59, 26, 53, 58, 97, 93, 23, 84, 62, 64, 33, 83, 27, 95))
+  bytes <- as.raw(c(
+    3,
+    141,
+    59,
+    26,
+    53,
+    58,
+    97,
+    93,
+    23,
+    84,
+    62,
+    64,
+    33,
+    83,
+    27,
+    95
+  ))
 
   dir <- tempfile("zufuzz-art-")
   dir.create(dir, recursive = TRUE)
@@ -226,20 +266,25 @@ test_that("the same bytes give an identical object in a fresh session", {
   skip_if(is.na(installed_zufuzz_lib()), "zufuzz is not installed")
 
   bytes_literal <- "as.raw(c(3,141,59,26,53,58,97,93,23,84,62,64,33,83,27,95,2,71,82,81))"
-  script <- sprintf("
+  script <- sprintf(
+    "
     lib <- Sys.getenv('ZUFUZZ_TEST_LIB'); if (nzchar(lib)) .libPaths(c(lib, .libPaths()))
     library(zufuzz)
     spec <- r_object(max_len = 4, max_depth = 1)
     obj <- fuzzed_data_provider(%s)$consume_object(spec)
     cat(digest::digest(obj, algo = 'sha1'))
-  ", bytes_literal)
+  ",
+    bytes_literal
+  )
 
   from_child <- run_rscript_expr(script)
   expect_true(nzchar(from_child))
 
   spec <- r_object(max_len = 4, max_depth = 1)
   here <- digest::digest(
-    fuzzed_data_provider(eval(parse(text = bytes_literal)))$consume_object(spec),
+    fuzzed_data_provider(eval(parse(text = bytes_literal)))$consume_object(
+      spec
+    ),
     algo = "sha1"
   )
   # A corpus has to mean the same thing in the session that recorded it and

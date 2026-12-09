@@ -2,7 +2,8 @@ Package: zufuzz
 Title: Coverage-Guided Fuzzing for R Packages
 Version: 0.0.0.9000
 Authors@R:
-    person("pedrobtz", email = "pedrobtz@gmail.com", role = c("aut", "cre"))
+    person("Pedro", "Baltazar", , "pedrobtz@gmail.com",
+           role = c("aut", "cre", "cph"))
 Description: Instruments R code so that a coverage-guided fuzzing engine can
     search for inputs reaching new branches, and supplies the tooling around a
     campaign: a byte-driven data provider and R object generator, a harness
@@ -32,4 +33,4 @@ URL: https://github.com/pedrobtz/zufuzz,
 BugReports: https://github.com/pedrobtz/zufuzz/issues
 VignetteBuilder: knitr
 Config/testthat/edition: 3
-Config/roxygen2/version: 8.1.0
+Config/roxygen2/version: 8.1.1

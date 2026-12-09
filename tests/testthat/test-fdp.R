@@ -77,7 +77,12 @@ test_that("nothing errors and everything is defined when input is empty", {
 })
 
 test_that("one byte is enough for every method", {
-  for (method in c("consume_int", "consume_bool", "consume_probability", "consume_double")) {
+  for (method in c(
+    "consume_int",
+    "consume_bool",
+    "consume_probability",
+    "consume_double"
+  )) {
     fdp <- fuzzed_data_provider(as.raw(42))
     expect_silent(fdp[[method]]())
   }
@@ -114,13 +119,22 @@ test_that("strings never contain an embedded NUL", {
   # R strings cannot hold one at all; rawToChar() errors on it, and that error
   # would belong to the harness rather than the target.
   bytes <- as.raw(c(65, 0, 66, 0, 67))
-  expect_identical(fuzzed_data_provider(bytes)$consume_string(encoding = "bytes"), "ABC")
-  expect_identical(fuzzed_data_provider(bytes)$consume_string(encoding = "ascii"), "ABC")
+  expect_identical(
+    fuzzed_data_provider(bytes)$consume_string(encoding = "bytes"),
+    "ABC"
+  )
+  expect_identical(
+    fuzzed_data_provider(bytes)$consume_string(encoding = "ascii"),
+    "ABC"
+  )
 })
 
 test_that("ascii encoding masks every byte to seven bits", {
   bytes <- as.raw(c(0xC1, 0xE2)) # 193, 226 -> 65, 98
-  expect_identical(fuzzed_data_provider(bytes)$consume_string(encoding = "ascii"), "Ab")
+  expect_identical(
+    fuzzed_data_provider(bytes)$consume_string(encoding = "ascii"),
+    "Ab"
+  )
 })
 
 test_that("utf8 output is valid UTF-8 whatever went in", {
@@ -177,10 +191,18 @@ test_that("numbers in range stay in range", {
 test_that("consume_double reaches the special values, but only when allowed", {
   seen <- character(0)
   for (b in 0:255) {
-    v <- fuzzed_data_provider(as.raw(c(rep(0, 8), b)))$consume_double(allow_special = TRUE)
-    if (is.nan(v)) seen <- c(seen, "NaN")
-    if (identical(v, Inf)) seen <- c(seen, "Inf")
-    if (identical(v, -Inf)) seen <- c(seen, "-Inf")
+    v <- fuzzed_data_provider(as.raw(c(rep(0, 8), b)))$consume_double(
+      allow_special = TRUE
+    )
+    if (is.nan(v)) {
+      seen <- c(seen, "NaN")
+    }
+    if (identical(v, Inf)) {
+      seen <- c(seen, "Inf")
+    }
+    if (identical(v, -Inf)) {
+      seen <- c(seen, "-Inf")
+    }
     if (!is.nan(v) && is.na(v)) seen <- c(seen, "NA")
   }
   # These take different paths through most numeric code, which is where real
@@ -230,8 +252,11 @@ test_that("the same bytes give the same values, every time", {
   read_all <- function() {
     fdp <- fuzzed_data_provider(bytes)
     list(
-      fdp$consume_bytes(2), fdp$consume_int_in_range(1, 1000),
-      fdp$consume_double(), fdp$consume_string(2), fdp$consume_bool()
+      fdp$consume_bytes(2),
+      fdp$consume_int_in_range(1, 1000),
+      fdp$consume_double(),
+      fdp$consume_string(2),
+      fdp$consume_bool()
     )
   }
   expect_identical(read_all(), read_all())

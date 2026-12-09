@@ -3,13 +3,17 @@
 # bug into the other and reports a smaller reproducer for a bug that was never
 # being minimized. This is the case the fingerprint gate exists for.
 lib <- Sys.getenv("ZUFUZZ_TEST_LIB")
-if (nzchar(lib)) .libPaths(c(lib, .libPaths()))
+if (nzchar(lib)) {
+  .libPaths(c(lib, .libPaths()))
+}
 library(zufuzz)
 
 target <- function(data) {
   text <- rawToChar(data[data != as.raw(0)])
   Encoding(text) <- "UTF-8"
-  if (!isTRUE(validUTF8(text))) text <- ""
+  if (!isTRUE(validUTF8(text))) {
+    text <- ""
+  }
   if (!grepl("zf", text, fixed = TRUE)) {
     return(invisible(NULL))
   }

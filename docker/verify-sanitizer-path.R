@@ -54,12 +54,16 @@ asan_candidates <- function() {
   arch <- R.version$arch
   out <- character(0)
   for (cc in unique(c(Sys.getenv("CC", unset = ""), "gcc", "clang"))) {
-    if (!nzchar(cc) || !nzchar(Sys.which(cc))) next
+    if (!nzchar(cc) || !nzchar(Sys.which(cc))) {
+      next
+    }
     hit <- suppressWarnings(tryCatch(
       system2(cc, "-print-file-name=libasan.so", stdout = TRUE, stderr = FALSE),
       error = function(e) character(0)
     ))
-    if (length(hit) && file.exists(hit[[1]])) out <- c(out, hit[[1]])
+    if (length(hit) && file.exists(hit[[1]])) {
+      out <- c(out, hit[[1]])
+    }
 
     # An unfiltered glob here is what broke this script the first time: it
     # returned libclang_rt.asan-i386.so on an x86_64 runner, ld.so refused it
@@ -70,9 +74,15 @@ asan_candidates <- function() {
       error = function(e) character(0)
     ))
     if (length(rd)) {
-      out <- c(out, Sys.glob(file.path(
-        rd[[1]], "lib", "*", sprintf("libclang_rt.asan-%s.so", arch)
-      )))
+      out <- c(
+        out,
+        Sys.glob(file.path(
+          rd[[1]],
+          "lib",
+          "*",
+          sprintf("libclang_rt.asan-%s.so", arch)
+        ))
+      )
     }
   }
   unique(out[file.exists(out)])
@@ -98,9 +108,13 @@ preloads_cleanly <- function(runtime) {
 
 asan_runtime <- function() {
   candidates <- asan_candidates()
-  if (!length(candidates)) return(NA_character_)
+  if (!length(candidates)) {
+    return(NA_character_)
+  }
   for (cand in candidates) {
-    if (preloads_cleanly(cand)) return(cand)
+    if (preloads_cleanly(cand)) {
+      return(cand)
+    }
     say("  rejected (will not preload here): ", cand)
   }
   NA_character_
@@ -115,18 +129,29 @@ say("ASan runtime: ", runtime)
 # ---------------------------------------------------------------------------
 # Build the fixture with sanitizers, into a library of its own.
 
-root <- dirname(sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)[1]))
-if (!length(root) || is.na(root) || !nzchar(root)) root <- "docker"
+root <- dirname(sub(
+  "^--file=",
+  "",
+  grep("^--file=", commandArgs(), value = TRUE)[1]
+))
+if (!length(root) || is.na(root) || !nzchar(root)) {
+  root <- "docker"
+}
 src <- file.path(root, "fixture", "zufuzzasan")
-if (!dir.exists(src)) fail("fixture package not found at ", src)
+if (!dir.exists(src)) {
+  fail("fixture package not found at ", src)
+}
 
 lib <- tempfile("zufuzz-asan-lib-")
 dir.create(lib, recursive = TRUE)
 makevars <- tempfile("zufuzz-makevars-")
-writeLines(c(
-  "CFLAGS = -g -O1 -fno-omit-frame-pointer -fsanitize=address",
-  "LDFLAGS = -fsanitize=address"
-), makevars)
+writeLines(
+  c(
+    "CFLAGS = -g -O1 -fno-omit-frame-pointer -fsanitize=address",
+    "LDFLAGS = -fsanitize=address"
+  ),
+  makevars
+)
 
 # detect_leaks=0 during the install too: R leaves allocations for the OS at
 # exit, and without it every step ends in a leak report.
@@ -156,10 +181,14 @@ provoke <- function(bytes) {
   script <- tempfile("zufuzz-provoke-", fileext = ".R")
   input <- tempfile("zufuzz-input-")
   writeBin(bytes, input)
-  writeLines(sprintf(
-    'library(zufuzzasan, lib.loc = %s)\ninvisible(consume(readBin(%s, "raw", 1024L)))\ncat("survived\\n")',
-    deparse(lib), deparse(input)
-  ), script)
+  writeLines(
+    sprintf(
+      'library(zufuzzasan, lib.loc = %s)\ninvisible(consume(readBin(%s, "raw", 1024L)))\ncat("survived\\n")',
+      deparse(lib),
+      deparse(input)
+    ),
+    script
+  )
   processx::run(
     file.path(R.home("bin"), "Rscript"),
     c("--vanilla", script),
@@ -210,7 +239,9 @@ say("  signal      : ", report$signal_name %||% NA)
 for (i in seq_along(report$top_frames)) {
   say("  frame ", i, "     : ", report$top_frames[[i]])
 }
-if (!length(report$top_frames)) say("  frames      : <none>")
+if (!length(report$top_frames)) {
+  say("  frames      : <none>")
+}
 
 # Keep the raw report: it is the only real glibc-shaped output this project
 # ever sees, and tests/testthat/fixtures/sanitizer/ is supposed to hold
@@ -239,13 +270,19 @@ if (!length(report$top_frames)) {
   fail("a described defect produced no frames at all")
 }
 if (!grepl("C_consume", report$top_frames[[1]])) {
-  fail("frame 1 is not the function that overflowed, it is: ",
-       report$top_frames[[1]], "\n  (all frames: ",
-       paste(report$top_frames, collapse = " | "), ")")
+  fail(
+    "frame 1 is not the function that overflowed, it is: ",
+    report$top_frames[[1]],
+    "\n  (all frames: ",
+    paste(report$top_frames, collapse = " | "),
+    ")"
+  )
 }
 
 fp <- fingerprint_sanitizer(report)
-if (is.null(fp)) fail("a described defect produced no fingerprint")
+if (is.null(fp)) {
+  fail("a described defect produced no fingerprint")
+}
 say("  fingerprint : ", substr(fp$digest, 1, 16))
 
 # Stability is the property the whole gate rests on. Two runs of the same
@@ -259,9 +296,16 @@ if (identical(crash$stderr, again$stderr)) {
   fail("the two logs are identical, so this proves nothing about stability")
 }
 if (!identical(fp$digest, fp2$digest)) {
-  fail("the same defect fingerprinted differently: ", fp$digest, " vs ", fp2$digest)
+  fail(
+    "the same defect fingerprinted differently: ",
+    fp$digest,
+    " vs ",
+    fp2$digest
+  )
 }
 say("  stable across runs whose logs differ.")
 
 say("")
-say("PASS: a real sanitized process, its report, and zufuzz's reading of it agree.")
+say(
+  "PASS: a real sanitized process, its report, and zufuzz's reading of it agree."
+)

@@ -133,7 +133,10 @@ test_that("a package can be instrumented wholesale", {
   expect_gt(report$n_sites, report$n_functions)
 
   # Still works after being rewritten end to end.
-  expect_identical(digest::digest("abc", algo = "sha1", serialize = FALSE), digest::digest("abc", algo = "sha1", serialize = FALSE))
+  expect_identical(
+    digest::digest("abc", algo = "sha1", serialize = FALSE),
+    digest::digest("abc", algo = "sha1", serialize = FALSE)
+  )
   expect_gt(sum(counter_hits()), 0L)
 })
 
@@ -153,7 +156,10 @@ test_that("instrument_all() selects no zufuzz binding", {
   selected <- vapply(select_all(), function(s) s$name, character(1))
   expect_true(length(selected) > 0L)
   expect_false(any(grepl("^zufuzz:", selected)))
-  expect_false(any(grepl("^zufuzz:", vapply(select_all(include_base = TRUE), function(s) s$name, character(1)))))
+  expect_false(any(grepl(
+    "^zufuzz:",
+    vapply(select_all(include_base = TRUE), function(s) s$name, character(1))
+  )))
 })
 
 test_that("an alias captured before instrumentation is reported", {

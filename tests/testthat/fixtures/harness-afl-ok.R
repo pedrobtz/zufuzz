@@ -7,7 +7,9 @@
 #                    coverage bitmap is still all-zero after its dry run, so
 #                    an uninstrumented harness never starts a campaign at all.
 lib <- Sys.getenv("ZUFUZZ_TEST_LIB")
-if (nzchar(lib)) .libPaths(c(lib, .libPaths()))
+if (nzchar(lib)) {
+  .libPaths(c(lib, .libPaths()))
+}
 library(zufuzz)
 
 # Branches, so the map is non-empty, but no path raises an error.

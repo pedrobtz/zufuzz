@@ -40,8 +40,12 @@ if (!identical(result$stop_reason, "finding")) {
 
 # And the finding has to survive a fresh, uninstrumented process.
 confirmation <- replay(harness, result$finding$artifact)
-cat("\nreplay:", confirmation$outcome,
-    if (isTRUE(confirmation$confirmed)) "(confirmed)" else "(NOT confirmed)", "\n")
+cat(
+  "\nreplay:",
+  confirmation$outcome,
+  if (isTRUE(confirmation$confirmed)) "(confirmed)" else "(NOT confirmed)",
+  "\n"
+)
 if (!isTRUE(confirmation$confirmed)) {
   quit(save = "no", status = 1L)
 }

@@ -12,7 +12,10 @@
 # reporting it as the latter would waste someone's afternoon.
 
 rscript_path <- function() {
-  file.path(R.home("bin"), if (.Platform$OS.type == "windows") "Rscript.exe" else "Rscript")
+  file.path(
+    R.home("bin"),
+    if (.Platform$OS.type == "windows") "Rscript.exe" else "Rscript"
+  )
 }
 
 #' Re-run one artifact through its harness, in a fresh process
@@ -31,8 +34,13 @@ rscript_path <- function() {
 #' @param timeout Seconds before the child is killed.
 #' @return A `zufuzz_replay`.
 #' @export
-replay <- function(harness, input, instrument = FALSE, expect = NULL,
-                   timeout = 60) {
+replay <- function(
+  harness,
+  input,
+  instrument = FALSE,
+  expect = NULL,
+  timeout = 60
+) {
   if (!file.exists(harness)) {
     stop("zufuzz: no such harness: ", harness, call. = FALSE)
   }
@@ -101,8 +109,10 @@ classify_replay <- function(run, out_dir) {
 
   if (isTRUE(run$timeout)) {
     return(list(
-      outcome = "timeout", fingerprint = NULL,
-      status = run$status, stderr = run$stderr
+      outcome = "timeout",
+      fingerprint = NULL,
+      status = run$status,
+      stderr = run$stderr
     ))
   }
   # A non-zero status with no sidecar means the process died before it could
@@ -115,8 +125,10 @@ classify_replay <- function(run, out_dir) {
       # Exited non-zero, no report, no signal: the harness failed to load or
       # refused its input. Calling that a crash would invent a finding.
       return(list(
-        outcome = "infrastructure", fingerprint = NULL,
-        status = run$status, stderr = run$stderr
+        outcome = "infrastructure",
+        fingerprint = NULL,
+        status = run$status,
+        stderr = run$stderr
       ))
     }
     fp <- fingerprint_sanitizer(native)
@@ -147,7 +159,9 @@ print.zufuzz_replay <- function(x, ...) {
   }
   if (length(x$environment_mismatches)) {
     cat("  environment differs from the recording:\n")
-    for (m in utils::head(x$environment_mismatches, 5L)) cat("    ", m, "\n", sep = "")
+    for (m in utils::head(x$environment_mismatches, 5L)) {
+      cat("    ", m, "\n", sep = "")
+    }
   }
   invisible(x)
 }

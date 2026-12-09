@@ -27,11 +27,19 @@
 #' @param quiet Suppress the summary.
 #' @return A `zufuzz_result`.
 #' @export
-fuzz_file <- function(path, corpus = NULL, args = character(), ...,
-                      engine = c("auto", "none", "afl", "libfuzzer"),
-                      time_limit = Inf, runs = Inf,
-                      artifact_dir = NULL, env = character(),
-                      coverage = FALSE, quiet = FALSE) {
+fuzz_file <- function(
+  path,
+  corpus = NULL,
+  args = character(),
+  ...,
+  engine = c("auto", "none", "afl", "libfuzzer"),
+  time_limit = Inf,
+  runs = Inf,
+  artifact_dir = NULL,
+  env = character(),
+  coverage = FALSE,
+  quiet = FALSE
+) {
   engine <- match.arg(engine)
   if (!file.exists(path)) {
     stop("zufuzz: no such harness: ", path, call. = FALSE)
@@ -50,10 +58,15 @@ fuzz_file <- function(path, corpus = NULL, args = character(), ...,
   }
   if (identical(resolved, "afl")) {
     return(run_afl_campaign(
-      harness = path, corpus = corpus, args = args, dots = list(...),
-      time_limit = time_limit, runs = runs,
+      harness = path,
+      corpus = corpus,
+      args = args,
+      dots = list(...),
+      time_limit = time_limit,
+      runs = runs,
       artifact_dir = artifact_dir %||% tempfile("zufuzz-artifacts-"),
-      env = env, quiet = quiet
+      env = env,
+      quiet = quiet
     ))
   }
   if (!identical(resolved, "none")) {
@@ -85,7 +98,8 @@ fuzz_file <- function(path, corpus = NULL, args = character(), ...,
   started <- Sys.time()
   run <- tryCatch(
     processx::run(
-      rscript_path(), argv,
+      rscript_path(),
+      argv,
       env = child_env,
       error_on_status = FALSE,
       # processx wants a time interval, and treats Inf as "no limit"; NULL is
@@ -96,14 +110,20 @@ fuzz_file <- function(path, corpus = NULL, args = character(), ...,
     # Ctrl-C in the caller must not leave an orphan; processx kills the child
     # when the run is interrupted, and this turns it into a result rather than
     # an error escaping into the caller's session.
-    interrupt = function(cnd) structure(list(interrupted = TRUE), class = "zufuzz_interrupted")
+    interrupt = function(cnd) {
+      structure(list(interrupted = TRUE), class = "zufuzz_interrupted")
+    }
   )
   elapsed <- as.numeric(difftime(Sys.time(), started, units = "secs"))
 
   if (inherits(run, "zufuzz_interrupted")) {
     return(new_result(
-      engine = resolved, stop_reason = "interrupted", findings = list(),
-      elapsed = elapsed, artifact_dir = artifact_dir, quiet = quiet
+      engine = resolved,
+      stop_reason = "interrupted",
+      findings = list(),
+      elapsed = elapsed,
+      artifact_dir = artifact_dir,
+      quiet = quiet
     ))
   }
 
@@ -133,7 +153,10 @@ flag_arguments <- function(dots) {
   }
   nms <- names(dots)
   if (is.null(nms) || any(!nzchar(nms))) {
-    stop("zufuzz: engine flags must be named, e.g. max_len = 4096", call. = FALSE)
+    stop(
+      "zufuzz: engine flags must be named, e.g. max_len = 4096",
+      call. = FALSE
+    )
   }
   paste0("-", nms, "=", vapply(dots, as.character, character(1)))
 }
@@ -180,14 +203,28 @@ classify_run <- function(run, findings) {
 
 infrastructure_result <- function(engine, message) {
   new_result(
-    engine = engine, stop_reason = "infrastructure", findings = list(),
-    elapsed = 0, artifact_dir = NA_character_, stderr = message, quiet = TRUE
+    engine = engine,
+    stop_reason = "infrastructure",
+    findings = list(),
+    elapsed = 0,
+    artifact_dir = NA_character_,
+    stderr = message,
+    quiet = TRUE
   )
 }
 
-new_result <- function(engine, stop_reason, findings, elapsed, artifact_dir,
-                       status = NA_integer_, stdout = "", stderr = "",
-                       timed_out = FALSE, quiet = TRUE) {
+new_result <- function(
+  engine,
+  stop_reason,
+  findings,
+  elapsed,
+  artifact_dir,
+  status = NA_integer_,
+  stdout = "",
+  stderr = "",
+  timed_out = FALSE,
+  quiet = TRUE
+) {
   result <- structure(
     list(
       engine = engine,
@@ -213,14 +250,21 @@ new_result <- function(engine, stop_reason, findings, elapsed, artifact_dir,
 print.zufuzz_result <- function(x, ...) {
   cat(sprintf(
     "<zufuzz result> %s via %s, %.1fs\n",
-    x$stop_reason, x$engine, x$elapsed
+    x$stop_reason,
+    x$engine,
+    x$elapsed
   ))
   if (length(x$findings)) {
     cat(sprintf("  %d finding(s):\n", length(x$findings)))
     for (f in x$findings) {
       cat(sprintf(
-        "    %-8s %s %s\n", f$kind,
-        if (is.na(f$fingerprint)) "            " else substr(f$fingerprint, 1, 12),
+        "    %-8s %s %s\n",
+        f$kind,
+        if (is.na(f$fingerprint)) {
+          "            "
+        } else {
+          substr(f$fingerprint, 1, 12)
+        },
         basename(f$artifact)
       ))
     }
@@ -229,9 +273,16 @@ print.zufuzz_result <- function(x, ...) {
   # zero-length operand is an error in current R. A print method that can
   # throw is the worst place for this -- it fails while you are trying to
   # look at what went wrong.
-  if (identical(x$stop_reason, "infrastructure") &&
-      length(x$stderr) && nzchar(x$stderr[[1L]])) {
-    cat("  ", utils::tail(strsplit(x$stderr[[1L]], "\n")[[1L]], 3L), sep = "\n  ")
+  if (
+    identical(x$stop_reason, "infrastructure") &&
+      length(x$stderr) &&
+      nzchar(x$stderr[[1L]])
+  ) {
+    cat(
+      "  ",
+      utils::tail(strsplit(x$stderr[[1L]], "\n")[[1L]], 3L),
+      sep = "\n  "
+    )
     cat("\n")
   }
   invisible(x)
@@ -264,17 +315,29 @@ afl_flag_arguments <- function(dots) {
     stop(
       "zufuzz: afl-fuzz has no option for ",
       paste(sQuote(unknown), collapse = ", "),
-      "; supported: ", paste(names(afl_flag_map), collapse = ", "),
+      "; supported: ",
+      paste(names(afl_flag_map), collapse = ", "),
       call. = FALSE
     )
   }
-  unlist(lapply(nms, function(nm) {
-    c(afl_flag_map[[nm]], as.character(dots[[nm]]))
-  }), use.names = FALSE)
+  unlist(
+    lapply(nms, function(nm) {
+      c(afl_flag_map[[nm]], as.character(dots[[nm]]))
+    }),
+    use.names = FALSE
+  )
 }
 
-afl_command <- function(afl, corpus, out_dir, harness, args, dots,
-                        time_limit, runs) {
+afl_command <- function(
+  afl,
+  corpus,
+  out_dir,
+  harness,
+  args,
+  dots,
+  time_limit,
+  runs
+) {
   argv <- c("-i", corpus, "-o", out_dir)
   # -V is a wall-clock budget and -E an execution budget; both make afl-fuzz
   # exit by itself, which is what turns a campaign into something CI can run.
@@ -288,17 +351,30 @@ afl_command <- function(afl, corpus, out_dir, harness, args, dots,
   c(argv, "--", rscript_path(), "--vanilla", harness, args)
 }
 
-run_afl_campaign <- function(harness, corpus, args, dots, time_limit, runs,
-                             artifact_dir, env, quiet) {
+run_afl_campaign <- function(
+  harness,
+  corpus,
+  args,
+  dots,
+  time_limit,
+  runs,
+  artifact_dir,
+  env,
+  quiet
+) {
   afl <- locate_engine("afl")$path
   if (is.na(afl)) {
-    return(infrastructure_result("afl", "afl-fuzz was not found; see engines()"))
+    return(infrastructure_result(
+      "afl",
+      "afl-fuzz was not found; see engines()"
+    ))
   }
   if (is.null(corpus) || !dir.exists(corpus)) {
     # afl-fuzz refuses to start without seeds, and its own message is about
     # directories rather than about what the caller forgot.
     return(infrastructure_result(
-      "afl", "engine \"afl\" needs a corpus directory with at least one seed"
+      "afl",
+      "engine \"afl\" needs a corpus directory with at least one seed"
     ))
   }
 
@@ -337,14 +413,20 @@ run_afl_campaign <- function(harness, corpus, args, dots, time_limit, runs,
       error_on_status = FALSE,
       timeout = if (is.finite(time_limit)) time_limit * 3 + 60 else Inf
     ),
-    interrupt = function(cnd) structure(list(interrupted = TRUE), class = "zufuzz_interrupted")
+    interrupt = function(cnd) {
+      structure(list(interrupted = TRUE), class = "zufuzz_interrupted")
+    }
   )
   elapsed <- as.numeric(difftime(Sys.time(), started, units = "secs"))
 
   if (inherits(run, "zufuzz_interrupted")) {
     return(new_result(
-      engine = "afl", stop_reason = "interrupted", findings = list(),
-      elapsed = elapsed, artifact_dir = artifact_dir, quiet = quiet
+      engine = "afl",
+      stop_reason = "interrupted",
+      findings = list(),
+      elapsed = elapsed,
+      artifact_dir = artifact_dir,
+      quiet = quiet
     ))
   }
 
@@ -392,7 +474,9 @@ import_afl_findings <- function(out_dir, artifact_dir) {
           jsonlite::write_json(
             new_sidecar(bytes, kind = prefix, engine = "afl"),
             paste0(dest, ".json"),
-            auto_unbox = TRUE, null = "null", pretty = TRUE
+            auto_unbox = TRUE,
+            null = "null",
+            pretty = TRUE
           )
         }
         imported <- c(imported, dest)
@@ -424,7 +508,8 @@ afl_tool <- function(tool, args, timeout = 300, env = character()) {
     child_env[[nm]] <- env[[nm]]
   }
   processx::run(
-    unname(path), args,
+    unname(path),
+    args,
     env = child_env,
     error_on_status = FALSE,
     timeout = timeout
