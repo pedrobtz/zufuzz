@@ -1,0 +1,10 @@
+zufuzz is copyright Pedro Baltazar, under the MIT licence (LICENSE).
+
+The package's sources include one file by someone else, used only by the
+tests:
+
+tests/testthat/fixtures/utf8/UTF-8-test.txt
+  "UTF-8 decoder capability and stress test", copyright Markus Kuhn,
+  2015-08-28, licensed under CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/). Unmodified; source and
+  checksum in tests/testthat/fixtures/utf8/PROVENANCE.
