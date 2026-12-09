@@ -8,9 +8,13 @@
 # It must therefore depend on the *defect* and not on the input. The obvious
 # mistake is to include the originating call verbatim: a call usually carries
 # the offending value, so every input would produce a new fingerprint and
-# nothing would ever match anything.
+# nothing would ever match anything. The message is the same mistake (#50): it
+# often quotes the input ("invalid value 'xyz'"), and R translates it, so one
+# defect became a new finding per input and per locale. The message is kept
+# for the reader and left out of the digest; what tells two stop() calls in
+# one function apart is the signalling call itself, which is code.
 
-fingerprint_version <- "1"
+fingerprint_version <- "2"
 
 # `parse(text = x)` becomes "parse/1", `stop(msg)` becomes "stop/1". The
 # function and its arity survive; the arguments -- which is where the fuzzed
@@ -58,10 +62,13 @@ strip_zufuzz_frames <- function(calls) {
 
 #' Fingerprint an escaped R error
 #'
+#' @param site The signalling call, from `signal_site()`: the code that raised
+#'   the condition, as written.
 #' @return A list with the parts and their digest. The parts are kept so a
-#'   sidecar can show *why* two findings differ, not just that they do.
+#'   sidecar can show *why* two findings differ, not just that they do. The
+#'   message is among the parts, for display, but not in the digest.
 #' @noRd
-fingerprint_condition <- function(cnd, kind = "r_error") {
+fingerprint_condition <- function(cnd, kind = "r_error", site = "") {
   classes <- class(cnd)
   message <- conditionMessage(cnd)
   call_txt <- normalize_call(conditionCall(cnd))
@@ -71,7 +78,8 @@ fingerprint_condition <- function(cnd, kind = "r_error") {
     kind = kind,
     classes = classes,
     message = message,
-    call = call_txt
+    call = call_txt,
+    site = site
   )
   parts$digest <- digest::digest(
     paste(
@@ -79,8 +87,8 @@ fingerprint_condition <- function(cnd, kind = "r_error") {
         fingerprint_version,
         kind,
         paste(classes, collapse = ","),
-        message,
-        call_txt
+        call_txt,
+        site
       ),
       collapse = "\n"
     ),
@@ -88,6 +96,106 @@ fingerprint_condition <- function(cnd, kind = "r_error") {
     serialize = FALSE
   )
   parts
+}
+
+# Where a condition was raised, as code. The stack captured while the error
+# is being signalled holds, innermost last: the code under test, then the
+# library frames that raise (stop(), rlang::abort(), a base closure that
+# failed), then the handlers. The site is the call the innermost frame of the
+# code under test made into that library code -- `stop("bad value: ", x)` as
+# written, never the message it built. An error from a builtin has no frame
+# of its own, and is sited at the condition's call, which is that builtin
+# call as written.
+#
+# `skip` holds the handler functions, which are on the stack but are not part
+# of the defect.
+signal_site <- function(
+  calls,
+  fns,
+  base_depth = 0L,
+  skip = list(),
+  cnd = NULL
+) {
+  n <- length(calls)
+  if (!n || length(fns) != n) {
+    return(site_text(if (is.null(cnd)) NULL else conditionCall(cnd)))
+  }
+  handler <- vapply(
+    fns,
+    function(f) any(vapply(skip, identical, logical(1), f)),
+    logical(1)
+  )
+  idx <- which(seq_len(n) > base_depth & !handler)
+  library <- vapply(fns[idx], is_library_function, logical(1))
+  users <- idx[!library]
+  call <- NULL
+  if (length(users)) {
+    after <- idx[idx > max(users)]
+    if (length(after)) {
+      call <- calls[[after[[1L]]]]
+    }
+  }
+  if (is.null(call) && !is.null(cnd)) {
+    call <- conditionCall(cnd)
+  }
+  site_text(call)
+}
+
+# Code that raises on someone else's behalf: base R, and the condition
+# packages a target raises through. Everything else is the code under test.
+site_library_namespaces <- c("base", "methods", "rlang", "cli")
+
+is_library_function <- function(fn) {
+  if (!is.function(fn)) {
+    return(TRUE)
+  }
+  env <- environment(fn)
+  if (is.null(env)) {
+    return(TRUE)
+  }
+  top <- topenv(env)
+  if (identical(top, baseenv()) || identical(top, .BaseNamespaceEnv)) {
+    return(TRUE)
+  }
+  isNamespace(top) && getNamespaceName(top) %in% site_library_namespaces
+}
+
+# A call as text, with any constant that cannot have been written in source
+# replaced by its shape: a vector of several values, a long string or an
+# object spliced into the call by do.call() or bquote() is data, and data
+# would make the site depend on the input again.
+site_text <- function(call) {
+  if (is.null(call)) {
+    return("")
+  }
+  txt <- deparse(site_shape(call), width.cutoff = 500L)
+  utils::head(paste(trimws(txt), collapse = " "), 1L)
+}
+
+site_shape <- function(x) {
+  if (is.call(x)) {
+    for (i in seq_along(x)) {
+      el <- x[[i]]
+      if (!missing(el)) {
+        shaped <- site_shape(el)
+        x[[i]] <- shaped
+      }
+    }
+    return(x)
+  }
+  if (is.symbol(x)) {
+    return(x)
+  }
+  if (
+    is.atomic(x) &&
+      length(x) == 1L &&
+      is.null(attributes(x)) &&
+      !is.raw(x) &&
+      (!is.character(x) || isTRUE(nchar(x, type = "bytes") <= 80L))
+  ) {
+    return(x)
+  }
+  as.name(paste0("<", class(x)[[1L]], ">"))
 }
 
 # A bounded traceback: enough to locate the defect, capped so a deep recursion
