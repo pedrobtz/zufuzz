@@ -78,6 +78,15 @@ a defect in the target.</p></li>
 methods return zero-length or zero-ish results and the cursor stops.</p></li>
 </ul><p>Bytes are taken from the front and integers from the back, as LLVM does, so
 the two never overlap.</p>
+<p>Arguments are another matter: a call the provider cannot honour is refused
+with an error of class <code>zufuzz_bad_argument</code>, whatever the bytes. That is
+an <code>NA</code> count to <code>consume_bytes()</code> or <code>consume_string()</code> (a negative count
+takes nothing, <code>Inf</code> takes the rest), <code>bits</code> outside 1 to 32, bounds to
+<code>consume_int_in_range()</code> that are not whole numbers from -2147483647 to
+2147483647, and non-finite bounds to <code>consume_number_in_range()</code>. Every
+result lies within the bounds given, and none is <code>NA</code>. A provider restored
+from <code><a href="https://rdrr.io/r/base/readRDS.html" class="external-link">saveRDS()</a></code> or <code><a href="https://rdrr.io/r/base/serialize.html" class="external-link">serialize()</a></code> no longer has its input and refuses with
+class <code>zufuzz_invalid_provider</code>.</p>
     </div>
 
     <div class="section level2">
