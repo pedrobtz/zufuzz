@@ -12,6 +12,9 @@
 # 20,000 inputs per method, and the three-byte UTF-8 inputs only after the
 # lead bytes where RFC 3629's table changes.
 on:
+  # TEMPORARY: registers the workflow so it can be dispatched before it is on main.
+  push:
+    branches: [stage-15-native-checks]
   workflow_dispatch:
 
 name: mutation
