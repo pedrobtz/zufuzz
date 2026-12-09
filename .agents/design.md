@@ -445,7 +445,19 @@ The child half of AFL's protocol, implemented in `src/protocol_afl.c` and
    (mismatch → report ok and continue), then
    `tools::pskill(Sys.getpid(), tools::SIGABRT)`. The supervisor sees a
    signal death and records the crash. No compiled code calls `abort()`.
-4. **Native crashes, hangs, memory.** The supervisor's: it kills on
+4. **Child exit (Stage 13, #39).** A child that ran its input without an
+   escaped error does not `quit()`: R's exit path deletes the session's
+   `tempdir()`, which the child shares with the fork server, and runs every
+   exit finalizer. It writes one byte to a pipe private to that child, then
+   `tools::pskill(Sys.getpid(), tools::SIGKILL)`. The fork server reports a
+   SIGKILL that follows the byte as exit 0, and any other death as it
+   happened, so AFL's own timeout kill is still a hang. No compiled code
+   exits or signals. The 4-byte words are read and written in full, however
+   a pipe splits them; a supervisor that closes mid-word stops the server
+   with a message. The map size is `AFL_MAP_SIZE` (default 65536) rounded
+   down to a power of two and refused when larger than the segment; inputs
+   past 1e7 bytes are refused on stdin and file alike.
+5. **Native crashes, hangs, memory.** The supervisor's: it kills on
    `-t <timeout>` and `-m <memory>`, and any signal death is a crash.
    `R_NO_SEGV_HANDLER=1` is still set by the launcher so R's own handler does
    not turn a segfault into a clean exit.
