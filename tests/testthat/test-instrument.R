@@ -243,3 +243,134 @@ test_that("issue #51: unloading zufuzz restores instrumented bindings and frees 
   '
   expect_identical(run_rscript_expr(code), "TRUE TRUE TRUE TRUE")
 })
+
+# -- the undo record under failure (#45, #71) -------------------------------
+
+test_that("issue #45: a transform that fails partway changes nothing", {
+  withr::defer(clean_slate())
+  e <- new.env()
+  for (nm in c("f1", "f2", "f3")) {
+    f <- eval(bquote(function(x) if (x > 0) .(nm) else "no"))
+    # Bound where it was defined, as a function in a package or a script is.
+    environment(f) <- e
+    assign(nm, f, envir = e)
+  }
+  originals <- mget(c("f1", "f2", "f3"), envir = e)
+  lockEnvironment(e, bindings = TRUE)
+
+  do.call(instrument, list("f1", "f2"), envir = e)
+  instrumented <- mget(c("f1", "f2"), envir = e)
+  before <- instrumentation_report()
+
+  real <- transform_function
+  calls <- 0L
+  local({
+    local_mocked_bindings(
+      transform_function = function(fn, plan, first_id) {
+        calls <<- calls + 1L
+        if (calls == 2L) {
+          stop("mock transform failure")
+        }
+        real(fn, plan, first_id)
+      }
+    )
+    expect_error(do.call(instrument, list("f3"), envir = e), "mock transform")
+  })
+
+  # Bindings, locks and the record are as they were before the call.
+  expect_identical(mget(c("f1", "f2"), envir = e), instrumented)
+  expect_identical(get("f3", envir = e), originals$f3)
+  expect_true(all(vapply(c("f1", "f2", "f3"), bindingIsLocked, NA, e)))
+  expect_identical(instrumentation_report()$functions, before$functions)
+  expect_identical(instrumentation_report()$n_sites, before$n_sites)
+
+  # And the undo still undoes everything.
+  expect_identical(uninstrument(), 2L)
+  expect_identical(mget(c("f1", "f2", "f3"), envir = e), originals)
+})
+
+test_that("instrument, uninstrument, failures and calls agree with a model", {
+  withr::defer(clean_slate())
+  withr::local_seed(71)
+  names <- paste0("f", 1:4)
+  e <- new.env()
+  for (nm in names) {
+    f <- eval(bquote(function(x) if (x > 0) .(nm) else paste0(.(nm), "-")))
+    environment(f) <- e
+    assign(nm, f, envir = e)
+  }
+  originals <- mget(names, envir = e)
+  lockEnvironment(e, bindings = TRUE)
+  real <- transform_function
+
+  model <- character(0)
+  check <- function(step) {
+    for (nm in names) {
+      fn <- get(nm, envir = e)
+      expect_identical(
+        !identical(body(fn), body(originals[[nm]])),
+        nm %in% model,
+        info = paste(step, nm, "instrumented")
+      )
+      expect_true(bindingIsLocked(nm, e), info = paste(step, nm, "locked"))
+      expect_identical(fn(1), nm, info = paste(step, nm, "value"))
+      expect_identical(fn(-1), paste0(nm, "-"), info = paste(step, nm, "value"))
+    }
+    expect_setequal(instrumentation_report()$functions, model)
+  }
+
+  for (step in seq_len(40L)) {
+    op <- sample(c("instrument", "uninstrument", "fail"), 1L, prob = c(4, 1, 3))
+    label <- paste("step", step, op)
+    if (identical(op, "instrument")) {
+      nm <- sample(names, 1L)
+      do.call(instrument, list(nm), envir = e)
+      model <- union(model, nm)
+    } else if (identical(op, "uninstrument")) {
+      uninstrument()
+      model <- character(0)
+    } else {
+      nm <- sample(names, 1L)
+      fail_at <- sample(length(union(model, nm)), 1L)
+      calls <- 0L
+      local({
+        local_mocked_bindings(
+          transform_function = function(fn, plan, first_id) {
+            calls <<- calls + 1L
+            if (calls == fail_at) {
+              stop("mock transform failure")
+            }
+            real(fn, plan, first_id)
+          }
+        )
+        expect_error(
+          do.call(instrument, list(nm), envir = e),
+          "mock transform",
+          info = label
+        )
+      })
+    }
+    check(label)
+  }
+})
+
+test_that("uninstrument twice, and after an engine attached, restores and thaws", {
+  withr::defer(clean_slate())
+  f <- function(x) if (x) 1 else 2
+  original <- f
+  instrument("f")
+  expect_identical(uninstrument(), 1L)
+  expect_identical(uninstrument(), 0L)
+  expect_identical(body(f), body(original))
+
+  instrument("f")
+  counter_attach("libfuzzer")
+  expect_true(counter_frozen())
+  expect_identical(uninstrument(), 1L)
+  expect_identical(body(f), body(original))
+  expect_false(counter_frozen())
+  expect_identical(counter_sink(), "none")
+  # And instrumenting works again after it.
+  instrument("f")
+  expect_identical(instrumentation_report()$n_functions, 1L)
+})
