@@ -130,10 +130,15 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang llvm libubsan1
+          # compiler-rt, where clang keeps its sanitizer runtimes, is a package
+          # of its own since Ubuntu 24.10.
+          v=$(clang --version | sed -n 's/.*clang version \([0-9]*\).*/\1/p' | head -1)
+          sudo apt-get install -y libclang-rt-dev || sudo apt-get install -y "libclang-rt-${v}-dev"
           sudo apt-get install -y libasan8 || sudo apt-get install -y libasan6
           gcc --version | head -1
           clang --version | head -1
           echo "clang runtimes: $(clang -print-runtime-dir)"
+          ls "$(clang -print-runtime-dir)" | grep -E "asan|ubsan" || true
 
       - name: Capture and read the reports
         run: Rscript docker/capture-sanitizer-logs.R

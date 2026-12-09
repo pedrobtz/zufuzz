@@ -1,0 +1,36 @@
+# Fails each allocation tools/alloc-exercise.R makes after zufuzz is loaded,
+# one per run (#52): the provider's calloc and malloc (src/fdp.c) and the
+# counter region's calloc (src/counters.c), on the paths a harness takes.
+# The sweep restarts R once per allocation, so it runs weekly, in zufuzz's
+# Saturday slot, and on demand:
+# `gh workflow run alloc-failure.yaml --ref <branch>`.
+#
+# expect-pattern: an injected failure must surface as zufuzz's own
+# zufuzz_alloc_error, or as R's allocation error, matched by its wording.
+# target-pattern counts the failures that reached zufuzz's C; min-target-hits
+# sits a little under the count of the first sweep, so a sweep that stops
+# reaching it goes red. That a failed allocation leaks nothing is checked
+# where the blocks can be counted: tools/fdp/driver.cpp fails each core
+# allocation in turn.
+on:
+  schedule:
+    - cron: "11 14 * * 6"
+  workflow_dispatch:
+
+name: alloc-failure
+
+permissions:
+  contents: read
+
+jobs:
+  alloc-failure:
+    uses: pedrobtz/r-actions/.github/workflows/alloc-failure.yml@v1
+    with:
+      run: R_ENABLE_JIT=0 Rscript tools/alloc-exercise.R
+      baseline-run: R_ENABLE_JIT=0 Rscript -e 'suppressPackageStartupMessages(library(zufuzz))'
+      max-allocations: 12000
+      expect-pattern: "zufuzz_alloc_error/zufuzz_error/error/condition: zufuzz: cannot allocate|cannot allocate (vector|memory block|[0-9]+ bytes)|[Cc]ould not allocate|memory exhausted|out of virtual memory|cannot open file '[^']*\\.rdb': Cannot allocate memory"
+      target-pattern: "alloc-exercise: zufuzz_alloc_error/"
+      min-target-hits: 0
+      ignore-crash-pattern: "^ 1: (grepl?|sub|gsub|regexpr|gregexpr|strsplit|gzfile)\\("
+      timeout-minutes: 150

@@ -64,7 +64,10 @@ runtime <- function(cc, san) {
   if (identical(cc, "gcc")) {
     lib <- first_line(
       "gcc",
-      sprintf("-print-file-name=lib%s.so", if (san == "asan") "asan" else "ubsan")
+      sprintf(
+        "-print-file-name=lib%s.so",
+        if (san == "asan") "asan" else "ubsan"
+      )
     )
     return(if (!is.na(lib) && file.exists(lib)) lib else NA_character_)
   }
@@ -188,7 +191,13 @@ provenance <- c(
   "",
   sprintf("date      %s", format(Sys.time(), "%Y-%m-%d", tz = "UTC")),
   sprintf("R         %s", R.version.string),
-  sprintf("os        %s", first_line("sh", c("-c", shQuote(". /etc/os-release && echo \"$PRETTY_NAME\"")))),
+  sprintf(
+    "os        %s",
+    first_line(
+      "sh",
+      c("-c", shQuote(". /etc/os-release && echo \"$PRETTY_NAME\""))
+    )
+  ),
   sprintf("gcc       %s", first_line("gcc", "--version")),
   sprintf("clang     %s", first_line("clang", "--version")),
   sprintf(
@@ -259,7 +268,9 @@ for (cc in c("gcc", "clang")) {
     if (!identical(report$category, want$category)) {
       problem(cc, " ", san, ": category ", report$category)
     }
-    if (!length(report$top_frames) || !grepl(want$frame, report$top_frames[[1]])) {
+    if (
+      !length(report$top_frames) || !grepl(want$frame, report$top_frames[[1]])
+    ) {
       problem(cc, " ", san, ": frame 1 is ", report$top_frames[1])
     }
     if (is.null(fingerprint_sanitizer(report))) {
