@@ -4,32 +4,10 @@
 # Under `R CMD check` there is one; under `devtools::test()` the package is
 # loaded from source and no child can see it, so they skip with a reason.
 
-skip_without_install <- function() {
-  skip_if(
-    is.na(installed_zufuzz_lib()),
-    "zufuzz is not installed; subprocess replay needs an installed copy"
-  )
-}
-
-harness <- function(name) test_path("fixtures", name)
-
-# Produce a real finding the way a campaign would, and hand back the artifact.
-make_finding <- function(harness_name, bytes) {
-  artifacts <- tempfile("zufuzz-found-")
-  input <- write_input(bytes, tempfile("zufuzz-in-"), "seed")
-  run <- run_harness(harness(harness_name), input, artifacts)
-  found <- list.files(
-    artifacts,
-    pattern = "^crash-[0-9a-f]+$",
-    full.names = TRUE
-  )
-  list(run = run, artifact = if (length(found)) found[[1L]] else NA_character_)
-}
-
 test_that("a deterministic finding replays with the same fingerprint", {
   skip_without_install()
 
-  found <- make_finding("harness-error.R", charToRaw("zfMAGIC"))
+  found <- make_finding_run("harness-error.R", charToRaw("zfMAGIC"))
   expect_false(is.na(found$artifact))
 
   recorded <- read_sidecar(found$artifact)
@@ -119,7 +97,7 @@ test_that("the expected-fingerprint gate records only the error it was given", {
 
   # Two distinct errors, chosen by the first byte. With the gate set to the
   # first, feeding the second must produce no finding at all.
-  wanted <- make_finding("harness-two-errors.R", as.raw(0x01))
+  wanted <- make_finding_run("harness-two-errors.R", as.raw(0x01))
   expect_false(is.na(wanted$artifact))
   fp <- read_sidecar(wanted$artifact)$fingerprint
 

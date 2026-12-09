@@ -25,7 +25,13 @@ installed_is_current <- function(lib, ns = asNamespace("zufuzz")) {
     return(FALSE)
   }
   installed <- names(readRDS(index)$variables)
-  all(ls(ns, all.names = TRUE) %in% c(installed, ".__DEVTOOLS__"))
+  # The R functions only: native symbols (C_*) are made when the DLL loads,
+  # and pkgload adds objects of its own.
+  loaded <- Filter(
+    function(nm) is.function(get(nm, envir = ns)),
+    ls(ns, all.names = TRUE)
+  )
+  all(loaded %in% installed)
 }
 
 child_env <- function(...) {
