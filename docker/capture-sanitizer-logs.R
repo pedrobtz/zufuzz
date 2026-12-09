@@ -78,6 +78,16 @@ runtime <- function(cc, san) {
     file.path(dir, sprintf("libclang_rt.%s.so", stem))
   )
   cands <- cands[file.exists(cands)]
+  if (!length(cands)) {
+    # The packaged runtimes may sit beside the triple directory clang
+    # reports rather than in it.
+    cands <- list.files(
+      dirname(dir),
+      pattern = sprintf("^libclang_rt\\.%s(-%s)?\\.so$", stem, arch),
+      recursive = TRUE,
+      full.names = TRUE
+    )
+  }
   if (length(cands)) cands[[1L]] else NA_character_
 }
 
@@ -89,11 +99,10 @@ options_env <- function() {
   )
 }
 
-build <- function(cc, san) {
+build <- function(cc, san, rt) {
   flag <- if (san == "asan") "address" else "undefined"
   extra <- if (identical(cc, "clang")) {
-    dir <- first_line("clang", "-print-runtime-dir")
-    sprintf(" -shared-libsan -Wl,-rpath,%s", dir)
+    sprintf(" -shared-libsan -Wl,-rpath,%s", dirname(rt))
   } else {
     ""
   }
@@ -232,7 +241,7 @@ for (cc in c("gcc", "clang")) {
       fail(cc, " ", san, ": no runtime found to preload")
     }
     say("== ", cc, " ", san, " (", rt, ")")
-    lib <- build(cc, san)
+    lib <- build(cc, san, rt)
 
     control <- provoke(lib, rt, want$fn, charToRaw("harmless"))
     if (!identical(control$status, 0L)) {
