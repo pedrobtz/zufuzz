@@ -12,6 +12,7 @@ Description: Instruments R code so that a coverage-guided fuzzing engine can
     is external and optional, so instrumentation, generation, replay,
     minimization and coverage reporting all work with nothing else installed.
 License: MIT + file LICENSE
+Copyright: see file inst/COPYRIGHTS
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 Depends:

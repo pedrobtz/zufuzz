@@ -6,8 +6,8 @@ columns as they are.
 
 - **Statuses:** a cell is a fact, `gap #<issue>` or `n/a: <reason>`.
 - **Written:** 2026-12-08, from the code, by reading each test's
-  assertion. Stage 13's and Stage 14's rows updated 2026-12-09. A row says what a test compares, not what the design
-  promises.
+  assertion. Stage 13's, 14's and 15's rows updated 2026-12-09. A row
+  says what a test compares, not what the design promises.
 
 ## Kinds
 
@@ -19,23 +19,33 @@ columns as they are.
 check. Add `(own)` when that workflow is the package's own rather than a
 call to r-actions.
 
-| Check         | Status  | Where             |
-| ------------- | ------- | ----------------- |
-| sanitizers    | done    | native-checks.yml |
-| valgrind      | done    | native-checks.yml |
-| rchk          | done    | native-checks.yml |
-| gctorture     | done    | native-checks.yml |
-| analyzers     | done    | native-checks.yml |
-| alloc-failure | gap #52 |                   |
-| mutation      | gap #53 |                   |
-| fuzz          | gap #54 |                   |
-| fuzz-reach    | gap #55 |                   |
+| Check         | Status | Where              |
+| ------------- | ------ | ------------------ |
+| sanitizers    | done   | native-checks.yml  |
+| valgrind      | done   | native-checks.yml  |
+| rchk          | done   | native-checks.yml  |
+| gctorture     | done   | native-checks.yml  |
+| analyzers     | done   | native-checks.yml  |
+| alloc-failure | done   | alloc-failure.yaml |
+| mutation      | done   | mutation.yaml      |
+| fuzz          | done   | fuzz.yaml          |
+| fuzz-reach    | done   | fuzz.yaml          |
 
 `sanitizer.yaml` (own) adds an ASan build of the AFL worker path, with a
 planted overflow whose report must parse to a known answer.
 `fuzz-smoke.yaml` (own) runs a short real AFL++ campaign. Neither is
 `fuzz` in the standard's sense: the smoke target has no oracle beyond
 "a planted crash is found".
+
+`fuzz.yaml` fuzzes the C provider and counters against LLVM's
+FuzzedDataProvider.h and a model (`tools/fdp/harness.cpp`, through
+r-actions `fuzz.yml`, with its reach floor), runs the differential
+driver at 10^6 inputs per method, and runs zufuzz on itself under AFL++
+over three R harnesses with oracles (`tools/fuzz/`, design §14).
+`mutation.yaml` mutates `src/fdp.c` and `src/counters.c` against that
+driver; `alloc-failure.yaml` fails each allocation of
+`tools/alloc-exercise.R`, and the driver fails each core allocation and
+counts the blocks left.
 
 ## Boundaries
 
@@ -59,16 +69,16 @@ One row per boundary the package crosses. An oracle knows the answer:
 | AFL `crashes/` and `hangs/id:*` import | real AFL output imported in the campaign test; layout also from a hand-made tree | tests/testthat/test-afl.R |
 | afl-fuzz argv (`-x -t -m -s -p -V -E`) | partial: `-i -o -V -s` reach real afl-fuzz; `-x -m -p` are checked as strings only | gap #65 |
 | afl-tmin accelerator (`minimize(accelerate = TRUE)`) | none: never run | gap #66 |
-| Sanitizer report text (ASan, UBSan, LSan) | vectors: captured logs, and an end-to-end planted overflow that must give asan, heap-buffer-overflow, SIGABRT and a stable fingerprint | tests/testthat/test-sanitizer.R; docker/verify-sanitizer-path.R (sanitizer.yaml); gap #57 for gcc and Linux UBSan logs and the hand-written `asan-linux-over-r.log` |
+| Sanitizer report text (ASan, UBSan, LSan) | vectors: captured logs, and an end-to-end planted overflow that must give asan, heap-buffer-overflow, SIGABRT and a stable fingerprint; real Linux reports from gcc and clang under ASan and UBSan, inside R, each read to its known kind, category, location, function and frames; a report built from fuzzed fields parses back to those fields | tests/testthat/test-sanitizer.R (fixtures/sanitizer/linux-*.log, linux-captured.PROVENANCE); docker/capture-sanitizer-logs.R and docker/verify-sanitizer-path.R (sanitizer.yaml); tools/fuzz/harness-sanitizer.R (fuzz.yaml) |
 | Sanitizer fingerprint (frame filter) | round trip: real reruns hash the same; differential: the real in-process capture with its package frame renamed `do_*`, `R_*`, `str*`, `mem*` and moved fingerprints apart pair by pair, and each rerun the same; frame classes by location over real R, sanitizer, libc and package frames | tests/testthat/test-sanitizer.R |
 | Signal from exit status | real children: `sh` killed by SIGSEGV, SIGABRT, SIGBUS and SIGKILL, decoded from processx's status and from a shell's 128 + n, against the number `kill -l` gives on that platform | tests/testthat/test-sanitizer.R |
 | R-error fingerprint across processes | round trip in a fresh Rscript; differential: two inputs reaching one `stop()` or one translated base error, under `LANGUAGE=en` and `fr`, share one digest, and two `stop()`s in one function do not | tests/testthat/test-fingerprint.R |
-| Artifact name `crash-<sha1>` | none: checked with `digest`, the code that wrote it | gap #59 |
+| Artifact name `crash-<sha1>` | vectors: the FIPS 180-4 examples ("", "abc", the 448-bit message, a million "a"); reference implementation: `sha1sum` or `shasum` over the written file | tests/testthat/test-sidecar.R |
 | JSON sidecar | round trip: every field read back with `jsonlite` is identical to the one written, with and without optional fields, and equals the finding it records | tests/testthat/test-sidecar.R |
 | `coverage_out` JSON (zufuzz's own format; the covr claim was dropped, design §6) | known answer: the exact sites a deterministic fixture reaches, read back from the file; `fuzz_file()` has no `coverage` argument left to ignore | tests/testthat/test-coverage.R |
-| FuzzedDataProvider bytes to values (claimed LLVM-compatible) | none for the claim: three hand-worked vectors for `consume_int_in_range`; `consume_int`, `consume_probability` and `consume_double` differ from LLVM | gap #62 |
-| UTF-8 filter (RFC 3629) | partial: `validUTF8()` confirms the output is valid; nothing checks that valid input is kept | gap #63 |
-| Object generator (`r_object()`, `draw()`) | round trip: `as_seed()` to bytes to `draw()` gives an identical object | tests/testthat/test-objects.R |
+| FuzzedDataProvider bytes to values (claimed LLVM-compatible) | reference implementation: LLVM 18.1.8's FuzzedDataProvider.h (vendored, tools/fdp/PROVENANCE) on the same bytes, 10^6 random inputs per method and call sequences, no difference outside deviations D1 to D7 (design §11); the R face's refusals and ranges under AFL++ | tools/fdp/driver.cpp and tools/fdp/harness.cpp (fuzz.yaml); tools/fuzz/harness-provider.R (fuzz.yaml); tests/testthat/test-fdp.R |
+| UTF-8 filter (RFC 3629) | round trip: random code points through `intToUtf8()` kept byte for byte; vectors: Markus Kuhn's stress file (vendored, CC BY 4.0) filtered as an independent `validUTF8()` reference filters it; reference implementation: every input of one to three bytes against an RFC 3629 decoder | tests/testthat/test-fdp.R; tools/fdp/driver.cpp (fuzz.yaml) |
+| Object generator (`r_object()`, `draw()`) | round trip: `as_seed()` to bytes to `draw()` gives an identical object, also under AFL++ over fuzzed specs, with the seed named by its SHA-1 and the spec's limits held; specs that can generate `NULL` are skipped, gap #98 | tests/testthat/test-objects.R; tools/fuzz/harness-draw.R (fuzz.yaml) |
 | AST rewrite keeps semantics | reference implementation: the original closure (`expect_same`); Gate B diffs real packages' examples, in bench only | tests/testthat/test-transform.R; gap #64 |
 | Generated harness (`fuzz_function()`) | the counter region: after one input through the generated harness the target's own sites have hits; real AFL++ runs it to `budget` | tests/testthat/test-fuzz-function.R; tests/testthat/test-afl.R (`afl-engine` job) |
 | `stop_reason` from processx | known answer from planted fixtures under run-once; real AFL for `budget` and `finding` | tests/testthat/test-launcher.R; tests/testthat/test-afl.R |
@@ -84,11 +94,11 @@ cannot apply.
 <!-- markdownlint-disable MD013 -->
 | Object | Sequences | Fork | Unwind | Owner |
 | ------ | --------- | ---- | ------ | ----- |
-| Counter region (`zf_region`, `zf_n`, `zf_frozen`, src/counters.c) | tests/testthat/test-counters.R: alloc, attach, thaw, alloc; uninstrument then a captured alias; ids n - 1, n, n + 1 | n/a: a forked child gets a copy-on-write copy; under AFL the probes write the shared map | n/a: leaf C, which errors before any state change | `counter_alloc()` and `uninstrument()`; `R_unload_zufuzz()` on unload (tests/testthat/test-instrument.R) |
+| Counter region (`zf_region`, `zf_n`, `zf_frozen`, src/counters.c) | tests/testthat/test-counters.R: alloc, attach, thaw, alloc; uninstrument then a captured alias; ids n - 1, n, n + 1; tools/fdp/driver.cpp and tools/fdp/harness.cpp: random sequences of every operation against a model, with guard bytes past each block | n/a: a forked child gets a copy-on-write copy; under AFL the probes write the shared map | n/a: leaf C, which errors before any state change | `counter_alloc()` and `uninstrument()`; `R_unload_zufuzz()` on unload (tests/testthat/test-instrument.R) |
 | AFL sink (`zf_afl_map`, holder, `prev`) | tests/testthat/test-counters.R: attach twice, AFL then thaw then probe, AFL then none | tests/testthat/test-afl.R: `prev == 0` in each forked child, through the mock supervisor | n/a: leaf C | the preserved raw vector is released on thaw, re-attach and unload (tests/testthat/test-instrument.R) |
 | Shared-memory map (src/protocol_afl.c) | tests/testthat/test-afl.R: a bogus id, a size larger than the segment (SysV and POSIX), and double attach leaving one mapping (`/proc/self/maps`, Linux) | n/a: shared with every child on purpose | n/a: no R calls | the supervisor; unmapped on re-attach and on unload, the sink moved off it first |
 | Fork server fds 198/199 and the forked child | real protocol in the `afl-engine` job; the mock supervisor in tests/testthat/test-afl.R | tests/testthat/test-afl.R: the parent's `tempdir()` survives each child, no exit finalizer runs, and a real campaign over such a target ends in `budget` | n/a: the child exits after one input by design | the child ends by SIGKILL after a done byte, reported as exit 0; the parent exits on EOF |
-| FuzzedDataProvider external pointer (src/fdp.c) | tests/testthat/test-fdp.R: exhaustion, reset, use after `serialize()` and `saveRDS()` (`zufuzz_invalid_provider`), and a copy test that fails on a borrow | n/a: per-input heap, private to the child | n/a: create frees before it errors | C finalizer, `onexit = TRUE` |
+| FuzzedDataProvider external pointer (src/fdp.c) | tests/testthat/test-fdp.R: exhaustion, reset, use after `serialize()` and `saveRDS()` (`zufuzz_invalid_provider`), and a copy test that fails on a borrow; tools/fdp/driver.cpp: call sequences against LLVM, and each allocation failed in turn leaves no block | n/a: per-input heap, private to the child | n/a: create frees before it errors | C finalizer, `onexit = TRUE` |
 | Instrumented bindings and the `state` environment (R/instrument.R) | tests/testthat/test-instrument.R: a model-based sequence of instrument, uninstrument, a transform mocked to fail partway and calls, against a model of which bindings are instrumented and locked; uninstrument twice and after an engine attached | n/a: the child is killed after one input | tests/testthat/test-instrument.R: a failure partway leaves bindings, locks and the undo record as before the call | `uninstrument()`, and `.onUnload()` (tests/testthat/test-instrument.R) |
 | Fuzz state (`state$in_fuzz`, gctorture, `.Random.seed`) | tests/testthat/test-fuzz.R: re-entry, RNG restore with and without a seed, the caller's gctorture step | n/a: the parent's state, unchanged by a child | tests/testthat/test-fuzz.R: a `before_each` that errors leaves `in_fuzz` FALSE, the caller's step and the caller's `.Random.seed`, absent if it was absent | `on.exit()` in `fuzz()` |
 | processx children (launcher, replay, minimize) | tests/testthat/test-launcher.R: a run stopped by `time_limit` and a launcher interrupted by SIGINT leave neither the harness nor a grandchild in a process group of its own (`ps`) | n/a: processx owns the fork | `cleanup_tree = TRUE` on every run (tests/testthat/test-launcher.R); the SysV segment of a killed afl-fuzz is not checked, gap #95 | processx |
@@ -117,7 +127,7 @@ One row per limit the package enforces. "Straddled by" is the test of
 | AFL map size, a power of two, at least 2 | bytes | tests/testthat/test-counters.R; tests/testthat/test-afl.R |
 | AFL default map size 65536 | bytes | tests/testthat/test-afl.R |
 | 64K sites before the edge map wraps | sites | tests/testthat/test-counters.R |
-| Counter region size n | sites | tests/testthat/test-counters.R |
+| Counter region size n, below 2^64 and allocatable | sites | tests/testthat/test-counters.R: 2^64, 1e19 and the largest double are `zufuzz_alloc_error` |
 | Fork-server words, 4 bytes | bytes | tests/testthat/test-afl.R |
 | AFL input cap 1e7, stdin and file alike | bytes | tests/testthat/test-afl.R |
 | `minimize(runs)`, at least 3, or `Inf` | runs | tests/testthat/test-minimize.R: 2 and 0 refused; 3, `Inf` and a budget the reducer exhausts end reconfirmed |

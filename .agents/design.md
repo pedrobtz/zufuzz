@@ -1053,6 +1053,31 @@ caveats from the first revision stand: embedded NULs error, trailing NULs
 vanish, and marking a string UTF-8 does not validate it. The provider's
 `consume_string` exists so harnesses do not each reinvent a policy.
 
+### Where the provider departs from LLVM (2026-12-09)
+
+`tools/fdp/driver.cpp` runs zufuzz's C provider and LLVM 18.1.8's
+`FuzzedDataProvider.h` (vendored in `tools/fdp/`) on the same bytes, 10^6
+random inputs per method, and fails on any difference not in this list. The
+list is the specification of where "mirrors LLVM" stops, and
+`tools/fdp/check.h` holds the same seven with the code that tests each.
+
+<!-- markdownlint-disable MD013 -->
+| | Method | zufuzz | Why |
+| --- | --- | --- | --- |
+| D1 | `consume_int(bits)` | LLVM's `ConsumeIntegralInRange<uint32_t>(0, 2^bits - 1)` read as an int32, with `INT32_MIN` mapped to `INT32_MIN + 1` | `INT32_MIN` is `NA_integer_` |
+| D2 | `consume_probability()` | the top 53 bits of the 8-byte draw over 2^53, within 2^-52 of LLVM's | LLVM divides by 2^64 - 1 and can return 1 |
+| D3 | `consume_number_in_range()` | inherits D2, clamps to the range; splits the range when `!isfinite(max - min)`, where LLVM tests `max > min + DBL_MAX` | the two tests disagree at, for example, (-DBL_MAX, 1); only the range is compared there |
+| D4 | both range methods | reversed bounds are swapped | LLVM aborts |
+| D5 | `consume_int_in_range()` | bounds lie in [-2^31 + 1, 2^31 - 1] | an R integer; #40 |
+| D6 | `consume_double()` | its own specification, read through LLVM's `ConsumeIntegral` calls | R's specials (`NA_real_`) have no LLVM counterpart |
+| D7 | `consume_string("utf8")` | invalid sequences dropped, compared with an RFC 3629 decoder | LLVM has no UTF-8 filter |
+<!-- markdownlint-enable MD013 -->
+
+So that the driver links the provider without R, `src/fdp.c` and
+`src/counters.c` are each an R-free core and, under `#ifndef
+ZUFUZZ_CORE_ONLY`, the R entry points over it; `src/zufuzz_core.h`
+declares the core. The byte-to-value mapping still exists once.
+
 ### Generating R objects
 
 Most R functions take R objects, not bytes. A generator turns the same bytes
@@ -1277,7 +1302,7 @@ Correctness tests use deterministic fixtures; stochastic discovery lives in
 | Worker protocol (AFL++) | Same fixtures under `afl-fuzz`: R error → child-written sidecar + `crashes/id:*` imported as `crash-<sha1>`; segfault and `pskill(SIGABRT)` both reach the supervisor; hangs → `hangs/` → `timeout-`; fork server survives three `library()` calls before `fuzz()`; 10 000 persistent-mode inputs without RSS growth. |
 | Instrumentation semantics | Original vs transformed agree on value, visibility, side effects, laziness, conditions, control transfers; fixtures include missing args, empty bodies, recursion, `on.exit`, byte-compiled input, S3 methods via the table. |
 | Feedback | Counters reach the engine (companion: "Loaded 1 modules (N counters)"; AFL++: a non-zero bitmap and new paths); nested-prefix fixture solved by each engine with a fixed seed and budget; magic-string fixture solved via cmp hooks under the companion; the same fixtures are *not* solved by either unguided baseline in that budget. |
-| Provider | Every method on empty input, one byte, and boundary ranges; the consumption algorithm matches its written spec byte for byte. |
+| Provider | Every method on empty input, one byte, and boundary ranges; the consumption algorithm matches its written spec byte for byte, and LLVM's `FuzzedDataProvider.h` outside the deviations of §11. |
 | Reproduction | Deterministic error fixture confirms via `replay()`; history-dependent fixture reported as unconfirmed; fingerprint stable across processes. |
 | Minimization | Reducible fixture shrinks and reconfirms; a candidate that changes the error is rejected; original untouched. |
 | Launcher | Each `stop_reason` from a fixture; interrupt cleans up the child. |
@@ -1293,6 +1318,30 @@ Benchmarks: empty target, branch-heavy R target, thin `.Call` wrapper, one real
 package. Separate probe overhead, provider overhead, and per-execution bridge
 overhead. Report OS, R/compiler versions, hardware, flags, and seeds. Report
 time-to-finding over all runs, not only successful ones.
+
+### Fuzzing zufuzz itself (decided 2026-12-09)
+
+The standard's `fuzz` row asks for coverage-guided fuzzing with an oracle
+for each harness, and a reach floor (#54, #55). zufuzz has two kinds of
+untrusted-input code, and each is fuzzed where its oracle lives:
+
+- **The C provider and counters** under libFuzzer, through r-actions
+  `fuzz.yml` (`tools/fdp/harness.cpp`, with its reach floor): the oracle
+  is LLVM's own `FuzzedDataProvider.h` and a model of the counters, the
+  same checks as the differential driver.
+- **The R surface** (the provider's R face, `draw()` and `as_seed()`,
+  `parse_sanitizer_log()`) under AFL++, by zufuzz itself: a job in
+  `fuzz.yaml` installs zufuzz and runs `fuzz_file(engine = "afl")` over
+  `tools/fuzz/harness-*.R`, each instrumenting copies of zufuzz's own
+  functions so the engine is not measuring what it fuzzes. The oracles
+  are round trips and known answers built from the fuzzed fields.
+
+Rejected: an R-embedding libFuzzer harness for the R surface. It would
+measure C coverage of R's interpreter, not the R code's branches, and
+zufuzz is the tool that measures those. The self-fuzz job has no reach
+floor of its own; r-actions' applies to the C harness. That it can find
+something is shown by re-introducing #40's NA: the C harness reaches the
+`INT32_MIN` bound through its argument header and fails on it.
 
 ### First real target: zutoml
 

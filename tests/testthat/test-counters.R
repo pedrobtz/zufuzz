@@ -333,3 +333,21 @@ test_that("prev is reset by attach, thaw and the forked child, and moves with pr
   counter_attach("afl", raw(64L))
   expect_identical(counter_prev(), 0L)
 })
+
+# #52: a region no allocation could hold is a classed error, and the region
+# in place survives it. A failed calloc() itself is reached by the
+# allocation sweep in tools/fdp/driver.cpp and by alloc-failure.yaml.
+test_that("a region too large to allocate is a zufuzz_alloc_error (#52)", {
+  reset_counters(8)
+  on.exit(withr_teardown(), add = TRUE)
+  counter_probe(3L)
+
+  for (n in c(2^64, 1e19, .Machine$double.xmax)) {
+    expect_error(counter_alloc(n), class = "zufuzz_alloc_error")
+    expect_identical(counter_size(), 8)
+    expect_identical(as.integer(counter_hits()), c(0L, 0L, 0L, 1L, rep(0L, 4)))
+  }
+  # Just under 2^64 is a number of sites size_t can hold; it reaches calloc()
+  # only on a platform where that could succeed, so it is not run here.
+  expect_error(counter_alloc(-1), "non-negative")
+})

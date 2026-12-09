@@ -1,0 +1,34 @@
+# Mutates the provider (src/fdp.c) and the counters (src/counters.c) and
+# runs tools/fdp/driver against each mutant (#53): the provider diffed with
+# LLVM's FuzzedDataProvider.h method by method, the UTF-8 filter with an
+# RFC 3629 decoder, every core allocation failed in turn, and the counters
+# against a model. Only the R-free core is built (ZUFUZZ_CORE_ONLY), so the
+# R entry points are not mutated; the R test suite covers those.
+#
+# Reported, never gated: on demand, `gh workflow run mutation.yaml --ref
+# <branch>`, and read the survivors in the run's summary. CFLAGS is emptied
+# so $MULL_CC's -O0 -g stands; the Makefile compiles each source on its
+# own, as Mull requires. RUNS keeps each mutant's run to about a second:
+# 20,000 inputs per method, and the three-byte UTF-8 inputs only after the
+# lead bytes where RFC 3629's table changes.
+on:
+  workflow_dispatch:
+
+name: mutation
+
+permissions:
+  contents: read
+
+jobs:
+  mutation:
+    uses: pedrobtz/r-actions/.github/workflows/mutation.yml@v1
+    with:
+      build: >-
+        make -C tools/fdp driver CC="$MULL_CC" CFLAGS=
+        CXX=clang++-18 CXXFLAGS="-O1 -g" RUNS=20000
+      tests: tools/fdp/driver
+      include: |
+        .*/src/fdp\.c$
+        .*/src/counters\.c$
+      mutant-timeout: 10000
+      timeout-minutes: 90

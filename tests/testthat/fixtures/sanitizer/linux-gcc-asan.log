@@ -1,0 +1,63 @@
+=================================================================
+==6102==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x723be51f57b0 at pc 0x761be859b51e bp 0x7fff3287c470 sp 0x7fff3287c460
+WRITE of size 64 at 0x723be51f57b0 thread T0
+    #0 0x761be859b51d in memcpy /usr/include/x86_64-linux-gnu/bits/string_fortified.h:29
+    #1 0x761be859b51d in C_consume /tmp/RtmpO3LC05/zufuzz-fixture-16fa42d419d7/zufuzzasan/src/consume.c:21
+    #2 0x761beb90ab3d in R_doDotCall /tmp/R-4.6.2/src/main/dotcode.c:754
+    #3 0x761beb953c33 in bcEval_loop /tmp/R-4.6.2/src/main/eval.c:8686
+    #4 0x761beb95b15a in bcEval /tmp/R-4.6.2/src/main/eval.c:7515
+    #5 0x761beb95b15a in bcEval /tmp/R-4.6.2/src/main/eval.c:7500
+    #6 0x761beb95b55a in Rf_eval /tmp/R-4.6.2/src/main/eval.c:1167
+    #7 0x761beb95d6d6 in R_execClosure /tmp/R-4.6.2/src/main/eval.c:2389
+    #8 0x761beb95e487 in applyClosure_core /tmp/R-4.6.2/src/main/eval.c:2302
+    #9 0x761beb95b691 in Rf_applyClosure /tmp/R-4.6.2/src/main/eval.c:2324
+    #10 0x761beb95b691 in Rf_eval /tmp/R-4.6.2/src/main/eval.c:1280
+    #11 0x761beb960b4a in Rf_evalList /tmp/R-4.6.2/src/main/eval.c:3679
+    #12 0x761beb95ba1e in Rf_eval /tmp/R-4.6.2/src/main/eval.c:1251
+    #13 0x761beb996934 in Rf_ReplIteration /tmp/R-4.6.2/src/main/main.c:264
+    #14 0x761beb996d6f in R_ReplConsole /tmp/R-4.6.2/src/main/main.c:319
+    #15 0x761beb996e0f in run_Rmainloop /tmp/R-4.6.2/src/main/main.c:1237
+    #16 0x617e54a3309e in main /tmp/R-4.6.2/src/main/Rmain.c:29
+    #17 0x761beb42a8c0  (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a8c0) (BuildId: 86304dcc94791043688c314c38955023b3ccc64a)
+    #18 0x761beb42a9d7 in __libc_start_main (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a9d7) (BuildId: 86304dcc94791043688c314c38955023b3ccc64a)
+    #19 0x617e54a330d4 in _start (/opt/R/4.6.2/lib/R/bin/exec/R+0x10d4) (BuildId: 51d60d9e15e57b81e7bb34cb85a90eda195adcab)
+
+0x723be51f57b8 is located 0 bytes after 8-byte region [0x723be51f57b0,0x723be51f57b8)
+allocated by thread T0 here:
+    #0 0x761bebf29ddf in malloc ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:67
+    #1 0x761be859b3ff in C_consume /tmp/RtmpO3LC05/zufuzz-fixture-16fa42d419d7/zufuzzasan/src/consume.c:19
+    #2 0x761beb90ab3d in R_doDotCall /tmp/R-4.6.2/src/main/dotcode.c:754
+
+SUMMARY: AddressSanitizer: heap-buffer-overflow /usr/include/x86_64-linux-gnu/bits/string_fortified.h:29 in memcpy
+Shadow bytes around the buggy address:
+  0x723be51f5500: fa fa fd fa fa fa fd fa fa fa fd fd fa fa fd fa
+  0x723be51f5580: fa fa fd fd fa fa fd fa fa fa fd fd fa fa fd fa
+  0x723be51f5600: fa fa fd fd fa fa fd fa fa fa fd fa fa fa fd fa
+  0x723be51f5680: fa fa fd fd fa fa fd fd fa fa fd fa fa fa fd fd
+  0x723be51f5700: fa fa fd fd fa fa fd fa fa fa fd fd fa fa fd fa
+=>0x723be51f5780: fa fa fd fa fa fa[00]fa fa fa fa fa fa fa fa fa
+  0x723be51f5800: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x723be51f5880: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x723be51f5900: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x723be51f5980: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x723be51f5a00: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+Shadow byte legend (one shadow byte represents 8 application bytes):
+  Addressable:           00
+  Partially addressable: 01 02 03 04 05 06 07 
+  Heap left redzone:       fa
+  Freed heap region:       fd
+  Stack left redzone:      f1
+  Stack mid redzone:       f2
+  Stack right redzone:     f3
+  Stack after return:      f5
+  Stack use after scope:   f8
+  Global redzone:          f9
+  Global init order:       f6
+  Poisoned by user:        f7
+  Container overflow:      fc
+  Array cookie:            ac
+  Intra object redzone:    bb
+  ASan internal:           fe
+  Left alloca redzone:     ca
+  Right alloca redzone:    cb
+==6102==ABORTING

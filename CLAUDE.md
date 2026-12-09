@@ -105,6 +105,9 @@ Rscript docker/verify-sanitizer-path.R
 # probe and provider overhead; Gate B on real packages
 Rscript bench/overhead.R
 Rscript bench/gate-b-packages.R
+# the C provider against LLVM's FuzzedDataProvider.h, under ASan and UBSan
+# (ZUFUZZ_FDP_RUNS sets the inputs per method; 10^6 takes about a minute)
+make -C tools/fdp driver && tools/fdp/driver
 ```
 
 The same harness file runs, unchanged, under every engine and under none.
@@ -298,10 +301,22 @@ until the roadmap stage that exports them.
   string wrappers (`string_fortified.h`, anything under `/usr/include/`) are
   filtered: an overflow through `memcpy` reports the wrapper first, and that
   frame is the same for every such overflow.
-- **Sanitizer fixtures are real clang output.** The fortified-wrapper bug was
-  invisible to every hand-written fixture and only appeared once
-  `docker/verify-sanitizer-path.R` produced a real glibc report. Never replace
-  `tests/testthat/fixtures/sanitizer/` with invented text.
+- **Sanitizer fixtures are real compiler output.** The fortified-wrapper bug
+  was invisible to every hand-written fixture and only appeared once
+  `docker/verify-sanitizer-path.R` produced a real glibc report, and gcc's
+  UBSan report, which has no `SUMMARY`, read as nothing until one was
+  captured (#57). Never replace `tests/testthat/fixtures/sanitizer/` with
+  invented text; refresh the `linux-*.log` four from the artifact of
+  `sanitizer.yaml`'s `captured-logs` job (`docker/capture-sanitizer-logs.R`),
+  all from one run, with its `linux-captured.PROVENANCE`.
+- **`src/fdp.c` and `src/counters.c` keep an R-free core.** Their R entry
+  points sit under `#ifndef ZUFUZZ_CORE_ONLY` and the core is declared in
+  `src/zufuzz_core.h`, so `tools/fdp/` links the provider and counters
+  without R and compares them with LLVM's `FuzzedDataProvider.h` (vendored,
+  `tools/fdp/PROVENANCE`) and a model. A difference from LLVM is a bug
+  until it is one of the deviations D1 to D7 in design §11 and
+  `tools/fdp/check.h`. A failed allocation in the core returns NULL having
+  freed what it took; the R glue raises `zufuzz_alloc_error`.
 - **A forked AFL child never runs R's exit path.** `quit()` in a child
   deletes the fork server's `tempdir()` and runs exit finalizers (#39). The
   child writes a done byte and dies of `SIGKILL` (`afl_child_exit()`); the
@@ -338,6 +353,9 @@ until the roadmap stage that exports them.
   tests skip with a reason.
 - `fixtures/harness-*.R` are the real harnesses the launcher, replay and
   minimizer tests drive, one per `stop_reason` or failure shape.
+- `fixtures/utf8/UTF-8-test.txt` is Markus Kuhn's stress file, vendored
+  unmodified under CC BY 4.0 (`inst/COPYRIGHTS`, its `PROVENANCE`); it is
+  deliberately invalid UTF-8, so never re-encode it.
 
 ## Continuous integration
 
@@ -359,6 +377,20 @@ The shared workflows this package calls:
 - `pkgdown.yaml`: `pkgdown.yml`, which keeps `CLAUDE.md` off the site.
 - `cran-release.yaml`: `cran-release.yml`, pinned to a commit.
 
+- `alloc-failure.yaml`: `alloc-failure.yml` over `tools/alloc-exercise.R`,
+  weekly and on dispatch; an injected failure must end in
+  `zufuzz_alloc_error` or R's own allocation error, and `min-target-hits`
+  keeps it reaching zufuzz's C.
+- `mutation.yaml`: `mutation.yml` over `src/fdp.c` and `src/counters.c`,
+  with `tools/fdp/driver` as the test, on dispatch only. Survivors are
+  read, never gated.
+- `fuzz.yaml`: `fuzz.yml` over `tools/fdp/harness.cpp` (the provider and
+  counters against LLVM and a model, with a reach floor), plus two jobs of
+  its own gated by `changes.yml`: `driver` runs `tools/fdp/driver` at 10^6
+  inputs per method, and `self` runs zufuzz on itself under AFL++ over
+  `tools/fuzz/harness-*.R` (design §14), 60 seconds each on a pull
+  request and 300 in the full profile.
+
 The package's own, both gated by `changes.yml`:
 
 - `fuzz-smoke.yaml`: a real bounded AFL++ campaign
@@ -367,7 +399,9 @@ The package's own, both gated by `changes.yml`:
   (`docker/verify-sanitizer-path.R`, strict), Linux only: macOS's System
   Integrity Protection strips `DYLD_INSERT_LIBRARIES`. r-actions'
   `sanitizers.yml` runs the test suite under ASan; this proves a real
-  sanitized process writes the report `R/sanitizer.R` parses.
+  sanitized process writes the report `R/sanitizer.R` parses. Its
+  `captured-logs` job builds a fixture with gcc and clang under ASan and
+  UBSan, reads each report to its known answer, and uploads the logs.
 
 zufuzz's weekly slot is Saturday 13:00 UTC: R-CMD-check at 13:29,
 coverage at 13:41, native-checks at 13:59, each in the full profile. Run the

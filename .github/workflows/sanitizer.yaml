@@ -99,3 +99,60 @@ jobs:
           name: asan-report-captured
           path: docker/asan-report-captured.log
           if-no-files-found: warn
+
+  # Real reports from gcc and clang, ASan and UBSan, over R (#57): the
+  # fixtures in tests/testthat/fixtures/sanitizer/linux-*.log are this job's
+  # artifact, committed. It fails when zufuzz no longer reads a current
+  # compiler's report to its known kind, category and frame.
+  captured-logs:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.docs-only != 'true' }}
+    runs-on: ubuntu-latest
+    name: sanitizer logs (gcc, clang)
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::pkgload, any::processx
+          needs: check
+
+      # Both compilers' runtimes, and llvm-symbolizer for clang's frames.
+      - name: Install the sanitizer runtimes
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang llvm libubsan1
+          # compiler-rt, where clang keeps its sanitizer runtimes, is a package
+          # of its own since Ubuntu 24.10.
+          v=$(clang --version | sed -n 's/.*clang version \([0-9]*\).*/\1/p' | head -1)
+          # The unversioned libclang-rt-dev can point at another LLVM than the
+          # default clang (21.1.6's did not install clang 21's runtimes), so
+          # ask for the one matching clang.
+          sudo apt-get install -y "libclang-rt-${v}-dev"
+          dpkg -L "libclang-rt-${v}-dev" | grep -E "libclang_rt\.(asan|ubsan_standalone).*\.so$" || true
+          sudo apt-get install -y libasan8 || sudo apt-get install -y libasan6
+          gcc --version | head -1
+          clang --version | head -1
+          echo "clang runtimes: $(clang -print-runtime-dir)"
+          ls "$(clang -print-runtime-dir)" | grep -E "asan|ubsan" || true
+
+      - name: Capture and read the reports
+        run: Rscript docker/capture-sanitizer-logs.R
+
+      - name: Keep the captured reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sanitizer-logs-linux
+          path: |
+            tests/testthat/fixtures/sanitizer/linux-*.log
+            tests/testthat/fixtures/sanitizer/linux-captured.PROVENANCE
+          if-no-files-found: warn

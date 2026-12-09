@@ -1,0 +1,17 @@
+UTF-8-test.txt: Markus Kuhn's "UTF-8 decoder capability and stress test",
+vendored byte for byte, unmodified, for test-fdp.R (#63).
+
+  author    Markus Kuhn <http://www.cl.cam.ac.uk/~mgk25/>
+  version   2015-08-28 (the date in the file's header)
+  licence   CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/),
+            as the file's own third line states
+  url       https://www.cl.cam.ac.uk/~mgk25/ucs/examples/UTF-8-test.txt
+  sha256    b51cfe9a8d2689c90b10a13a3624092d546e0837c6ff835b6e5d713c5749c8c6
+  fetched   2026-12-09
+
+The file is deliberately not valid UTF-8: sections 3 to 5 hold malformed,
+overlong and surrogate sequences. Do not re-encode or normalise it.
+
+Verify:
+
+  shasum -a 256 tests/testthat/fixtures/utf8/UTF-8-test.txt

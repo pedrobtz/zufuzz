@@ -152,3 +152,52 @@ test_that("a sidecar with nothing optional reads back the same", {
     expect_identical(back[[field]], sc[[field]], info = field)
   }
 })
+
+# #59: the name is SHA-1 of the input bytes, a format other tools read
+# (libFuzzer, afl-cmin, anyone who greps a corpus). Checked against FIPS
+# 180-4's own example vectors and against sha1sum over the file written,
+# never against digest, which is the code that wrote it.
+test_that("artifact names are FIPS 180-4 SHA-1 of the bytes (#59)", {
+  vectors <- list(
+    list(bytes = raw(0), sha1 = "da39a3ee5e6b4b0d3255bfef95601890afd80709"),
+    list(
+      bytes = charToRaw("abc"),
+      sha1 = "a9993e364706816aba3e25717850c26c9cd0d89d"
+    ),
+    list(
+      bytes = charToRaw(
+        "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
+      ),
+      sha1 = "84983e441c3bd26ebaae4aa1f95129e5e54670f1"
+    ),
+    list(
+      bytes = charToRaw(strrep("a", 1e6)),
+      sha1 = "34aa973cd4c4daa4f61eeb2bdbad27316534016f"
+    )
+  )
+  for (v in vectors) {
+    expect_identical(artifact_name(v$bytes), paste0("crash-", v$sha1))
+    expect_identical(
+      artifact_name(v$bytes, "timeout"),
+      paste0("timeout-", v$sha1)
+    )
+  }
+})
+
+test_that("a written artifact's name is sha1sum of its contents (#59)", {
+  sha1sum <- Sys.which(c("sha1sum", "shasum"))
+  sha1sum <- sha1sum[nzchar(sha1sum)]
+  skip_if(!length(sha1sum), "neither sha1sum nor shasum is on PATH")
+  # Every byte value, and a NUL and a newline at the end, where text-mode
+  # handling would change what reaches the disk.
+  bytes <- as.raw(c(0:255, 0x00, 0x0a))
+  path <- write_artifact(
+    bytes,
+    new_sidecar(bytes, "crash"),
+    withr::local_tempdir()
+  )
+
+  out <- system2(sha1sum[[1]], shQuote(path), stdout = TRUE)
+  expect_identical(basename(path), paste0("crash-", sub("\\s.*$", "", out)))
+  expect_identical(readBin(path, "raw", 1000L), bytes)
+})

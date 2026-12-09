@@ -1,0 +1,126 @@
+# zufuzz fuzzes its own parsers, with oracles (#54, #55; design 14).
+#
+# provider: r-actions' fuzz.yml over tools/fdp/harness.cpp, the provider
+#   (src/fdp.c) against LLVM's FuzzedDataProvider.h and the counters
+#   (src/counters.c) against a model, built without R (ZUFUZZ_CORE_ONLY).
+#   The oracle is tools/fdp/check.h: every result in range, never NA, and
+#   equal to LLVM's outside the deviations it lists. reach-floor holds the
+#   corpus to the share of those lines it was seen to reach.
+# driver: the same oracle on 10^6 random inputs per method
+#   (tools/fdp/driver.cpp), under ASan and UBSan (#62).
+# self: zufuzz harnesses under AFL++ (tools/fuzz/): parse_sanitizer_log()
+#   re-reading a report built from fuzzed fields, the R provider's
+#   guarantees, and draw() round-tripping through as_seed(). R code, so
+#   fuzz.yml (C only) cannot run it; a bounded, seeded campaign does.
+#
+# Quick on pull requests (120 s, and 60 s per R harness); half an hour and
+# five minutes per R harness on the weekly run in zufuzz's Saturday slot and
+# on dispatch: `gh workflow run fuzz.yaml --ref <branch>`.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  schedule:
+    - cron: "23 14 * * 6"
+  workflow_dispatch:
+
+name: fuzz
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  provider:
+    uses: pedrobtz/r-actions/.github/workflows/fuzz.yml@v1
+    with:
+      harness: tools/fdp/harness.cpp
+      sources: |
+        src/fdp.c
+        src/counters.c
+      cflags: >-
+        -g -O1 -fno-omit-frame-pointer -DZUFUZZ_CORE_ONLY -Isrc -Itools/fdp
+      seed-corpus: tools/fdp/corpus
+      profile: auto
+      quick-max-total-time: 120
+      max-total-time: 1800
+      timeout-minutes: 45
+      # The first run's corpus reached 95.9% of the lines (run 48258082482,
+      # 2026-12-09); what it misses is the allocation-failure exits, which
+      # tools/fdp/driver.cpp covers, and two rounding clamps.
+      reach-floor: 93
+
+  # ci.md: a documentation-only pull request skips the jobs below.
+  changes:
+    # Labels are decided here, without a runner (ci.md, Labels).
+    if: >-
+      github.event_name != 'pull_request'
+      || contains(github.event.pull_request.labels.*.name, 'full-ci')
+      || !(contains(github.event.pull_request.labels.*.name, 'ci:docs')
+        || contains(github.event.pull_request.labels.*.name, 'ci:minimal')
+        || contains(github.event.pull_request.labels.*.name, 'skip-ci:fuzz'))
+    uses: pedrobtz/r-actions/.github/workflows/changes.yml@v1
+    with:
+      name: fuzz
+      profile: auto
+
+  driver:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.docs-only != 'true' }}
+    runs-on: ubuntu-latest
+    name: provider against LLVM (10^6 per method)
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Build the driver under ASan and UBSan
+        run: make -C tools/fdp driver CC=clang CXX=clang++
+
+      - name: Diff every method against LLVM
+        env:
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: tools/fdp/driver
+
+  self:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.docs-only != 'true' }}
+    runs-on: ubuntu-latest
+    name: zufuzz harnesses (afl++)
+    timeout-minutes: 45
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      AFL_SKIP_CPUFREQ: 1
+      ZUFUZZ_SELF_SECONDS: ${{ needs.changes.outputs.profile == 'full' && 300 || 60 }}
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          needs: check
+
+      # The same AFL++ setup as R-CMD-check.yaml's afl-engine job.
+      - name: Install AFL++
+        run: tools/ci/install-afl.sh
+
+      - name: Install zufuzz
+        run: R CMD INSTALL --no-docs .
+
+      - name: Fuzz zufuzz with zufuzz
+        run: Rscript tools/fuzz/run-self.R
+
+      - name: Upload findings
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zufuzz-self-findings
+          path: |
+            .zufuzz/artifacts/
+          if-no-files-found: ignore

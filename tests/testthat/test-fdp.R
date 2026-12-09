@@ -473,3 +473,73 @@ test_that("a provider built from a temporary owns a copy of it", {
   expect_identical(p$consume_bytes(n), as.raw(rep(7, n)))
   rm(refill)
 })
+
+# The UTF-8 filter (#63). Valid text must survive it byte for byte, or a
+# corpus of real strings is silently rewritten; invalid sequences must go,
+# or a harness is handed a string R cannot use.
+test_that("random code points through intToUtf8() are kept exactly (#63)", {
+  withr::local_seed(63)
+  # Every encoded length and each boundary around a length change or the
+  # surrogate gap, then random code points from the whole range.
+  edges <- c(
+    0x01,
+    0x7F,
+    0x80,
+    0x7FF,
+    0x800,
+    0xD7FF,
+    0xE000,
+    0xFFFD,
+    0xFFFF,
+    0x10000,
+    0xFFFFF,
+    0x100000,
+    0x10FFFF
+  )
+  cps <- sample.int(0x10FFFF, 20000L, replace = TRUE)
+  cps <- cps[cps < 0xD800 | cps > 0xDFFF]
+  for (k in seq_len(length(cps) %/% 100L)) {
+    chunk <- c(sample(edges, 3L), cps[((k - 1L) * 100L + 1L):(k * 100L)])
+    text <- intToUtf8(chunk)
+    bytes <- charToRaw(text)
+    expect_identical(utf8_filter(bytes), bytes)
+    expect_identical(decode_string(bytes), enc2utf8(text))
+  }
+})
+
+test_that("Markus Kuhn's stress file loses exactly its invalid sequences (#63)", {
+  path <- test_path("fixtures", "utf8", "UTF-8-test.txt")
+  bytes <- readBin(path, "raw", n = file.info(path)$size)
+  expect_identical(length(bytes), 22781L)
+  expect_false(validUTF8(rawToChar(bytes[bytes != as.raw(0)])))
+
+  kept <- utf8_filter(bytes)
+  expect_identical(kept, utf8_reference_filter(bytes))
+  expect_true(validUTF8(rawToChar(kept)))
+
+  has <- function(haystack, needle) {
+    h <- paste(as.character(haystack), collapse = " ")
+    grepl(paste(as.character(needle), collapse = " "), h, fixed = TRUE)
+  }
+  hex <- function(...) as.raw(c(...))
+  # Section 1 and 2: valid text and the boundary code points stay.
+  expect_true(has(kept, hex(0xCE, 0xBA, 0xE1, 0xBD, 0xB9, 0xCF, 0x83))) # kosme
+  expect_true(has(kept, hex(0xF0, 0x90, 0x80, 0x80))) # U+10000
+  expect_true(has(kept, hex(0xF4, 0x8F, 0xBF, 0xBF))) # U+10FFFF
+  expect_true(has(kept, hex(0xEF, 0xBF, 0xBD))) # U+FFFD
+  # Sections 3 to 5: impossible bytes, overlongs, surrogates and code
+  # points past U+10FFFF go.
+  for (bad in list(
+    hex(0xFE),
+    hex(0xFF),
+    hex(0xC0, 0xAF), # overlong "/"
+    hex(0xE0, 0x80, 0xAF), # overlong "/"
+    hex(0xED, 0xA0, 0x80), # U+D800
+    hex(0xED, 0xBF, 0xBF), # U+DFFF
+    hex(0xF4, 0x90, 0x80, 0x80), # U+110000
+    hex(0xF8, 0x88, 0x80, 0x80, 0x80) # five-byte form
+  )) {
+    expect_true(has(bytes, bad), info = paste(bad, collapse = " "))
+    expect_false(has(kept, bad), info = paste(bad, collapse = " "))
+  }
+})

@@ -23,3 +23,18 @@ SEXP C_consume(SEXP data) {
     free(buf);
     return ScalarInteger(out);
 }
+
+/* The undefined-behaviour twin, for UBSan: a signed addition that overflows,
+   behind its own prefix. `volatile` keeps -O1 from folding it away. */
+SEXP C_overflow(SEXP data) {
+    R_xlen_t n = XLENGTH(data);
+    const unsigned char *p = (const unsigned char *) RAW(data);
+
+    if (n < 5) return ScalarInteger(0);
+    if (!(p[0] == 'Z' && p[1] == 'U' && p[2] == 'U' && p[3] == 'B'))
+        return ScalarInteger(1);
+
+    volatile int big = 2147483647;
+    int out = big + (int) p[4];
+    return ScalarInteger(out);
+}

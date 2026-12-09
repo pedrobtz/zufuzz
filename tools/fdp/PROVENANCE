@@ -1,0 +1,28 @@
+FuzzedDataProvider.h and LICENSE.TXT, vendored byte for byte, unmodified.
+
+  project   LLVM (compiler-rt)
+  tag       llvmorg-18.1.8
+  commit    3b5b5c1ec4a3095ab096dd780e84d7ab81f3d7ff
+  licence   Apache-2.0 WITH LLVM-exception (LICENSE.TXT)
+  fetched   2026-12-09
+
+  file                  url and sha256
+  FuzzedDataProvider.h  https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-18.1.8/compiler-rt/include/fuzzer/FuzzedDataProvider.h
+                        1a31b1131cb7017ebe4e3f5c5b5b906fa1f14660b59b95695fc4f572e0d99e3b
+  LICENSE.TXT           https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-18.1.8/compiler-rt/LICENSE.TXT
+                        1a8f1058753f1ba890de984e48f0242a3a5c29a6a8f2ed9fd813f36985387e8d
+
+Why this release: LLVM 18 is the clang Ubuntu 24.04 ships and the one
+mutation.yml installs Mull for, so the reference zufuzz is compared with is
+the provider a libFuzzer harness on those runners would get. The header has
+not changed in a way that matters to these methods since LLVM 11.
+
+The header is only an oracle. It is compiled by tools/fdp/ (the driver and
+the fuzz.yaml harness), never into the package: tools/ is in .Rbuildignore,
+so nothing here ships. To update, fetch both files at the new tag, check the
+sha256 sums, update this file, and run `make -C tools/fdp driver &&
+tools/fdp/driver`.
+
+Verify:
+
+  cd tools/fdp && shasum -a 256 FuzzedDataProvider.h LICENSE.TXT

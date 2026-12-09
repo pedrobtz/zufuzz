@@ -1,0 +1,16 @@
+Captured by docker/capture-sanitizer-logs.R (#57): docker/fixture/zufuzzasan
+built with each compiler and sanitizer, loaded into a stock R with the
+runtime preloaded, its defect provoked. Real output, unedited.
+
+date      2026-12-09
+R         R version 4.6.2 (2026-10-29)
+os        Ubuntu 26.04.1 LTS
+gcc       gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+clang     Ubuntu clang version 21.1.8 (6ubuntu1)
+run       https://github.com/pedrobtz/zufuzz/actions/runs/48256030955
+
+file                     compiler  sanitizer  runtime preloaded
+linux-gcc-asan.log       gcc       asan       /usr/lib/gcc/x86_64-linux-gnu/15/libasan.so
+linux-gcc-ubsan.log      gcc       ubsan      /usr/lib/gcc/x86_64-linux-gnu/15/libubsan.so
+linux-clang-asan.log     clang     asan       /usr/lib/llvm-21/lib/clang/21/lib/linux/libclang_rt.asan-x86_64.so
+linux-clang-ubsan.log    clang     ubsan      /usr/lib/llvm-21/lib/clang/21/lib/linux/libclang_rt.ubsan_standalone-x86_64.so

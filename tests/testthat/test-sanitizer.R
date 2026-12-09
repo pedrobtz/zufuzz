@@ -1,8 +1,10 @@
 # Stage 10: reading a sanitizer report out of a dead process.
 #
 # Every fixture in tests/testthat/fixtures/sanitizer/ is real output, captured
-# from clang 17 by compiling a deliberate defect and running it -- not written
-# from memory. That matters more here than usual: the whole file is a parser,
+# by compiling a deliberate defect and running it -- not written from memory.
+# The linux-*.log four come from gcc and clang under ASan and UBSan, inside a
+# stock R, captured by docker/capture-sanitizer-logs.R (#57); the toolchain is
+# in linux-captured.PROVENANCE. That matters more here than usual: the whole file is a parser,
 # and a parser tested against invented input only proves it can read what its
 # author imagined. Two of the tests below exist because real output disagreed
 # with what I had assumed.
@@ -11,12 +13,12 @@
 # pure, so it is tested identically on a machine that has no ASan at all.
 
 test_that("an ASan report yields the fields a sidecar promises", {
-  r <- parse_sanitizer_log(log_fixture("asan-linux-over-r.log"))
+  r <- parse_sanitizer_log(log_fixture("linux-clang-asan.log"))
 
   expect_identical(r$kind, "asan")
   expect_identical(r$category, "heap-buffer-overflow")
-  expect_identical(r$function_name, "zujson_decode_utf8")
-  expect_match(r$location, "utf8\\.c:204$")
+  expect_identical(r$function_name, "C_consume")
+  expect_match(r$location, "/zufuzzasan/src/consume\\.c:21:5$")
   expect_match(r$summary, "^SUMMARY: AddressSanitizer")
 })
 
@@ -39,14 +41,15 @@ test_that("a UBSan report parses despite having no `in <function>` part", {
 })
 
 test_that("the frames kept are the ones that name the code under test", {
-  r <- parse_sanitizer_log(log_fixture("asan-linux-over-r.log"))
+  r <- parse_sanitizer_log(log_fixture("linux-clang-asan.log"))
+  expect_match(log_fixture("linux-clang-asan.log")[[4]], "#0 .* __asan_memcpy")
 
   # Frame #0 of a heap overflow is __asan_memcpy: true, and useless. R's
   # evaluator frames are constant across every finding, so they cannot tell
   # two bugs apart.
   expect_false(any(grepl("__asan_memcpy", r$top_frames)))
   expect_false(any(grepl("bcEval|Rf_eval|R_doDotCall", r$top_frames)))
-  expect_match(r$top_frames[[1L]], "zujson_decode_utf8")
+  expect_match(r$top_frames[[1L]], "^C_consume ")
 })
 
 test_that("only the first stack is kept, not the allocation stack after it", {
@@ -75,12 +78,11 @@ test_that("the same defect fingerprints the same from a different build tree", {
   # A container, a reviewer's checkout and CI all build in different
   # directories. If the path went into the fingerprint, every confirmed
   # reproduction would be reported as a different bug.
-  original <- log_fixture("asan-linux-over-r.log")
+  original <- log_fixture("linux-clang-asan.log")
   moved <- gsub(
-    "/src/zujson/src/",
-    "/home/reviewer/pkg/src/",
-    original,
-    fixed = TRUE
+    "/tmp/Rtmp[^/]+/zufuzz-fixture-[^/]+/",
+    "/home/reviewer/",
+    original
   )
   expect_false(identical(original, moved))
 
@@ -92,7 +94,7 @@ test_that("the same defect fingerprints the same from a different build tree", {
 
 test_that("different defects fingerprint differently", {
   overflow <- fingerprint_sanitizer(parse_sanitizer_log(log_fixture(
-    "asan-linux-over-r.log"
+    "linux-clang-asan.log"
   )))
   shift <- fingerprint_sanitizer(parse_sanitizer_log(log_fixture(
     "ubsan-shift.log"
@@ -261,7 +263,7 @@ test_that("replay reports a native death without inventing a fingerprint", {
 
   report <- paste(
     readLines(
-      test_path("fixtures", "sanitizer", "asan-linux-over-r.log"),
+      test_path("fixtures", "sanitizer", "linux-gcc-asan.log"),
       warn = FALSE
     ),
     collapse = "\n"
@@ -297,7 +299,7 @@ test_that("minimize explains why a native finding cannot be shrunk", {
   expect_match(refuse_native_minimize(leak), "detect_leaks=0")
 
   # A described defect can be shrunk, so there is nothing to refuse.
-  asan <- parse_sanitizer_log(log_fixture("asan-linux-over-r.log"))
+  asan <- parse_sanitizer_log(log_fixture("linux-gcc-asan.log"))
   expect_null(refuse_native_minimize(asan))
   expect_null(refuse_native_minimize(NULL))
 })
@@ -505,4 +507,105 @@ test_that("SIGBUS has its own number on Linux and on the BSDs", {
   expect_identical(signal_name(10L, "Darwin"), "SIGBUS")
   expect_identical(signal_name(7L, "Darwin"), NA_character_)
   expect_identical(signal_name(NA_integer_, "Linux"), NA_character_)
+})
+
+# #57: logs captured on Linux by docker/capture-sanitizer-logs.R (in
+# sanitizer.yaml), from gcc and clang, ASan and UBSan, over R; provenance in
+# fixtures/sanitizer/linux-captured.PROVENANCE.
+test_that("gcc's UBSan report, which has no SUMMARY line, is read (#57)", {
+  # gcc's libubsan under halt_on_error=1 prints the runtime error and the
+  # stack, and stops: there is no SUMMARY line to read, and a parser that
+  # needed one returned NULL for every gcc UBSan finding.
+  log <- log_fixture("linux-gcc-ubsan.log")
+  expect_false(any(grepl("^SUMMARY:", log)))
+
+  r <- parse_sanitizer_log(log)
+  expect_identical(r$kind, "ubsan")
+  expect_identical(r$tool, "UndefinedBehaviorSanitizer")
+  expect_identical(r$category, "undefined-behavior")
+  expect_identical(r$location, "consume.c:38:9")
+  expect_true(is.na(r$function_name))
+  expect_identical(
+    r$message,
+    paste(
+      "consume.c:38:9: runtime error: signed integer overflow:",
+      "5 + 2147483647 cannot be represented in type 'int'"
+    )
+  )
+  expect_length(r$top_frames, 1L)
+  expect_match(
+    r$top_frames[[1]],
+    "^C_overflow /.*/zufuzzasan/src/consume\\.c:38$"
+  )
+  expect_null(r$truncated)
+  expect_false(is.null(fingerprint_sanitizer(r)))
+})
+
+test_that("each captured Linux report reads to its known answer (#57)", {
+  # One defect per sanitizer, built by both compilers: the same bug must give
+  # the same kind, category and first frame whichever compiled it, while the
+  # location and function are what each compiler's SUMMARY says.
+  fixture <- "/zufuzzasan/src/consume\\.c"
+  want <- list(
+    "linux-gcc-asan.log" = list(
+      kind = "asan",
+      category = "heap-buffer-overflow",
+      location = "^/usr/include/x86_64-linux-gnu/bits/string_fortified\\.h:29$",
+      function_name = "memcpy",
+      frame = paste0("^C_consume /.*", fixture, ":21$")
+    ),
+    "linux-clang-asan.log" = list(
+      kind = "asan",
+      category = "heap-buffer-overflow",
+      location = paste0(fixture, ":21:5$"),
+      function_name = "C_consume",
+      frame = paste0("^C_consume /.*", fixture, ":21:5$")
+    ),
+    "linux-gcc-ubsan.log" = list(
+      kind = "ubsan",
+      category = "undefined-behavior",
+      location = "^consume\\.c:38:9$",
+      function_name = NA_character_,
+      frame = paste0("^C_overflow /.*", fixture, ":38$")
+    ),
+    "linux-clang-ubsan.log" = list(
+      kind = "ubsan",
+      category = "undefined-behavior",
+      location = "^consume\\.c:38:19$",
+      function_name = NA_character_,
+      frame = paste0("^C_overflow /.*", fixture, ":38:19$")
+    )
+  )
+  digests <- character(0)
+  for (f in names(want)) {
+    w <- want[[f]]
+    r <- parse_sanitizer_log(log_fixture(f))
+    expect_identical(r$kind, w$kind, info = f)
+    expect_identical(
+      r$tool,
+      if (w$kind == "asan") {
+        "AddressSanitizer"
+      } else {
+        "UndefinedBehaviorSanitizer"
+      },
+      info = f
+    )
+    expect_identical(r$category, w$category, info = f)
+    expect_match(r$location, w$location, info = f)
+    expect_identical(r$function_name, w$function_name, info = f)
+    # R's evaluator and the runtime's interceptors are filtered out, so the
+    # defect's own frame is the only one left.
+    expect_length(r$top_frames, 1L)
+    expect_match(r$top_frames[[1L]], w$frame, info = f)
+    digests[[f]] <- fingerprint_sanitizer(r)$digest
+  }
+  # Each compiler's two reports are two bugs.
+  expect_false(identical(
+    digests[["linux-gcc-asan.log"]],
+    digests[["linux-gcc-ubsan.log"]]
+  ))
+  expect_false(identical(
+    digests[["linux-clang-asan.log"]],
+    digests[["linux-clang-ubsan.log"]]
+  ))
 })

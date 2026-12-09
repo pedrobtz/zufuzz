@@ -77,3 +77,18 @@ attribute_visible void R_unload_zufuzz(DllInfo *dll) {
     zufuzz_afl_detach_map();
     zufuzz_counters_unload();
 }
+
+/* A refusal, raised as zufuzz's classed condition through zufuzz_abort()
+ * in R/conditions.R. Error paths only: the hot paths never reach R, and
+ * the caller holds nothing native when it calls this, so the longjmp leaks
+ * nothing. */
+void zufuzz_abort_c(const char *cls, const char *msg) {
+    SEXP name = PROTECT(Rf_mkString("zufuzz"));
+    SEXP ns = PROTECT(R_FindNamespace(name));
+    SEXP msg_ = PROTECT(Rf_mkString(msg));
+    SEXP cls_ = PROTECT(Rf_mkString(cls));
+    SEXP call = PROTECT(Rf_lang3(Rf_install("zufuzz_abort"), msg_, cls_));
+    Rf_eval(call, ns);
+    UNPROTECT(5);
+    Rf_error("%s", msg); /* not reached: zufuzz_abort() always signals */
+}
