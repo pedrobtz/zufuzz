@@ -16,6 +16,10 @@
 # (tools/fdp/driver.cpp counts the blocks live after each one).
 
 suppressPackageStartupMessages(library(zufuzz))
+# instrument() loads digest on first use. Loaded here, as in the workflow's
+# baseline, so the sweep spends its failures on zufuzz's paths rather than
+# on R finding and reading another package.
+loadNamespace("digest")
 
 withCallingHandlers(
   {

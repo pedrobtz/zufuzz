@@ -6,7 +6,11 @@
 # `gh workflow run alloc-failure.yaml --ref <branch>`.
 #
 # expect-pattern: an injected failure must surface as zufuzz's own
-# zufuzz_alloc_error, or as R's allocation error, matched by its wording.
+# zufuzz_alloc_error, or as R's allocation error, matched by its wording
+# (the regex compiler's and the connections' included). The baseline loads
+# digest, which instrument() would otherwise load mid-sweep; R's own
+# crashes under a failed allocation (TRE's regexec(), gzfile()) are listed
+# apart by ignore-crash-pattern, matched on the top R frame.
 # target-pattern counts the failures that reached zufuzz's C; min-target-hits
 # sits a little under the count of the first sweep, so a sweep that stops
 # reaching it goes red. That a failed allocation leaks nothing is checked
@@ -27,10 +31,10 @@ jobs:
     uses: pedrobtz/r-actions/.github/workflows/alloc-failure.yml@v1
     with:
       run: R_ENABLE_JIT=0 Rscript tools/alloc-exercise.R
-      baseline-run: R_ENABLE_JIT=0 Rscript -e 'suppressPackageStartupMessages(library(zufuzz))'
+      baseline-run: R_ENABLE_JIT=0 Rscript -e 'suppressPackageStartupMessages(library(zufuzz)); invisible(loadNamespace("digest"))'
       max-allocations: 12000
-      expect-pattern: "zufuzz_alloc_error/zufuzz_error/error/condition: zufuzz: cannot allocate|cannot allocate (vector|memory block|[0-9]+ bytes)|[Cc]ould not allocate|memory exhausted|out of virtual memory|cannot open file '[^']*\\.rdb': Cannot allocate memory"
+      expect-pattern: "zufuzz_alloc_error/zufuzz_error/error/condition: zufuzz: cannot allocate|cannot allocate (vector|memory block|[0-9]+ bytes)|[Cc]ould not (re-)?allocate|memory exhausted|out of virtual memory|cannot open file '[^']*\\.rdb': Cannot allocate memory|regcomp error: 'Out of memory'|reason 'Out of memory'|allocation of (gz)?file connection failed"
       target-pattern: "alloc-exercise: zufuzz_alloc_error/"
-      min-target-hits: 0
-      ignore-crash-pattern: "^ 1: (grepl?|sub|gsub|regexpr|gregexpr|strsplit|gzfile)\\("
+      min-target-hits: 1000
+      ignore-crash-pattern: "^ 1: (grepl?|sub|gsub|regexpr|gregexpr|regexec|strsplit|gzfile)\\("
       timeout-minutes: 150
