@@ -34,18 +34,14 @@
 #define ZUFUZZ_HAVE_SHM 1
 #endif
 
-/* Where a probe's increment lands.  Fixed once, when an engine attaches;
- * see counters.c.  Kept in step with sink_mode() in R/counters.R. */
-#define ZUFUZZ_SINK_NONE 0
-#define ZUFUZZ_SINK_AFL 1
-#define ZUFUZZ_SINK_LIBFUZZER 2
+/* The R-free core of fdp.c and counters.c: the provider's mapping, the
+ * counter region, the sink modes and the companion's C interface. */
+#include "zufuzz_core.h"
 
-/* Installed by the companion package (Stage 9) to forward comparison
- * operands to libFuzzer's __sanitizer_weak_hook_* functions.  Declaring the
- * type here -- rather than the sanitizer functions themselves -- is what
- * keeps the engine's symbols out of this package. */
-typedef void (*zufuzz_cmp_hook_fn)(uintptr_t pc, const void *a, const void *b,
-                                   size_t n, int result);
+/* init.c: raise zufuzz's classed condition (R/conditions.R) from C, so that
+ * a caller can catch a refusal by class. Error paths only, and only with
+ * nothing held: it does not return. */
+void zufuzz_abort_c(const char *cls, const char *msg);
 
 /* counters.c */
 SEXP zufuzz_probe(SEXP id_);
@@ -60,16 +56,8 @@ SEXP zufuzz_thaw(void);
 SEXP zufuzz_region_via_ccallable(void);
 SEXP zufuzz_sink_prev(void);
 
-/* counters.c, for protocol_afl.c and the unload hook. */
-void zufuzz_sink_forget(const uint8_t *map);
-void zufuzz_sink_child_reset(void);
+/* counters.c, for the unload hook. */
 void zufuzz_counters_unload(void);
-
-/* counters.c, exported to the companion via R_RegisterCCallable(). */
-void zufuzz_counter_region(uint8_t **start, uint8_t **end);
-void zufuzz_set_cmp_hook(zufuzz_cmp_hook_fn fn);
-void zufuzz_trace_cmp(uintptr_t pc, const void *a, const void *b, size_t n,
-                      int result);
 
 /* fdp.c -- the byte-to-value mapping, shared by the provider and draw(). */
 SEXP zufuzz_fdp_create(SEXP data_);

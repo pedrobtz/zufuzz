@@ -7,6 +7,8 @@
 #
 #   zufuzz_bad_argument        an argument the call cannot honour
 #   zufuzz_invalid_provider    a data provider whose native state is gone
+#   zufuzz_alloc_error         native memory for a provider or the counter
+#                              region could not be allocated
 #   zufuzz_input_too_large     an AFL input past afl_input_cap
 #   zufuzz_map_wrap            more sites than the AFL map has slots (warning)
 

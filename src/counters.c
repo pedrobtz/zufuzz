@@ -17,16 +17,23 @@
  * a sanitized R build act as an AFL worker with nothing preloaded.
  *
  * Nothing here may end the process, signal it, or write to the standard
- * streams; a fatal condition is Rf_error().  tests/testthat/test-symbols.R
+ * streams; a fatal condition is an R error.  tests/testthat/test-symbols.R
  * enforces that against the built object.
+ *
+ * Two layers, as in fdp.c. The core (zf_*, declared in zufuzz_core.h) is the
+ * region, the probe and the sinks, and uses no R header: tools/fdp/ builds it
+ * alone with ZUFUZZ_CORE_ONLY and checks it against a model. The R entry
+ * points after it check arguments, hold the R object an AFL map borrows, and
+ * raise the errors.
  */
 
-#include "zufuzz.h"
+#include "zufuzz_core.h"
 
-#include <R_ext/Rdynload.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* -- the core ------------------------------------------------------------ */
 
 /* The region, and whether it may still be resized. */
 static uint8_t *zf_region = NULL;
@@ -41,7 +48,6 @@ static int zf_sink = ZUFUZZ_SINK_NONE;
 static uint8_t *zf_afl_map = NULL;
 static size_t zf_afl_mask = 0;
 static uint32_t zf_afl_prev = 0;
-static SEXP zf_afl_holder = NULL;
 
 /* Comparison forwarding (design section 5).  Stage 9 has the companion
  * install a hook here that forwards operand bytes to libFuzzer's
@@ -50,13 +56,10 @@ static SEXP zf_afl_holder = NULL;
  * rewrite in Stage 9 changes only what the hook does, never where it is. */
 static zufuzz_cmp_hook_fn zf_cmp_hook = NULL;
 
-/* -- the probe ---------------------------------------------------------- */
-
 /* Hot path: one call per instrumented branch, so it stays branch-predictable
- * and allocates nothing. A site id out of range is a zufuzz bug, not user
- * error, so it is checked only in debug builds; in a release build the
- * region bound is still honoured so a stale id cannot corrupt memory. */
-static void zf_probe_hit(uint32_t id) {
+ * and allocates nothing. A stale id cannot corrupt memory: the region bound
+ * is honoured in every build. */
+void zf_probe_hit(uint32_t id) {
     if (zf_sink == ZUFUZZ_SINK_AFL) {
         if (zf_afl_map != NULL) {
             zf_afl_map[(id ^ zf_afl_prev) & zf_afl_mask]++;
@@ -79,139 +82,80 @@ static void zf_probe_hit(uint32_t id) {
     }
 }
 
-SEXP zufuzz_probe(SEXP id_) {
-    int id = Rf_asInteger(id_);
-#ifndef NDEBUG
-    if (id == NA_INTEGER || id < 0) {
-        Rf_error("zufuzz: probe called with an invalid site id");
-    }
-    if (zf_region != NULL && (size_t) id >= zf_region_n) {
-        Rf_error(
-            "zufuzz: probe site id %d is outside the counter region (%d sites)",
-            id, (int) zf_region_n
-        );
-    }
-#endif
-    if (id != NA_INTEGER && id >= 0) {
-        zf_probe_hit((uint32_t) id);
-    }
-    return R_NilValue;
-}
-
-/* -- the region --------------------------------------------------------- */
-
-SEXP zufuzz_region_alloc(SEXP n_) {
-    double n = Rf_asReal(n_);
-
-    if (!R_FINITE(n) || n < 0) {
-        Rf_error("zufuzz: counter region size must be a non-negative number");
-    }
+int zf_counters_alloc(size_t n) {
     if (zf_frozen) {
-        Rf_error(
-            "zufuzz: the counter region is frozen; instrumentation must be "
-            "complete before an engine attaches"
-        );
+        return ZF_COUNTERS_FROZEN;
     }
-
     uint8_t *fresh = NULL;
     if (n > 0) {
-        fresh = (uint8_t *) calloc((size_t) n, sizeof(uint8_t));
+        fresh = (uint8_t *) calloc(n, sizeof(uint8_t));
         if (fresh == NULL) {
-            Rf_error("zufuzz: cannot allocate a counter region of %.0f sites", n);
+            return ZF_COUNTERS_NOMEM;
         }
     }
-
     free(zf_region);
     zf_region = fresh;
-    zf_region_n = (size_t) n;
-    return Rf_ScalarReal((double) zf_region_n);
+    zf_region_n = n;
+    return ZF_COUNTERS_OK;
 }
 
-SEXP zufuzz_region_size(void) {
-    return Rf_ScalarReal((double) zf_region_n);
+const uint8_t *zf_counters_region(size_t *n) {
+    *n = zf_region_n;
+    return zf_region;
 }
 
-/* A copy, so R can never hold a pointer into the live region. */
-SEXP zufuzz_region_read(void) {
-    SEXP out = PROTECT(Rf_allocVector(RAWSXP, (R_xlen_t) zf_region_n));
-    if (zf_region_n > 0) {
-        memcpy(RAW(out), zf_region, zf_region_n);
-    }
-    UNPROTECT(1);
-    return out;
-}
-
-SEXP zufuzz_region_reset(void) {
+void zf_counters_reset(void) {
     if (zf_region != NULL) {
         memset(zf_region, 0, zf_region_n);
     }
     zf_afl_prev = 0;
-    return R_NilValue;
 }
 
-/* -- the sink ----------------------------------------------------------- */
+int zf_map_size_ok(size_t n) {
+    return n >= 2 && (n & (n - 1)) == 0;
+}
 
-SEXP zufuzz_attach_sink(SEXP mode_, SEXP map_, SEXP size_) {
-    int mode = Rf_asInteger(mode_);
-
-    if (mode != ZUFUZZ_SINK_NONE && mode != ZUFUZZ_SINK_AFL &&
-        mode != ZUFUZZ_SINK_LIBFUZZER) {
-        Rf_error("zufuzz: unknown sink mode");
-    }
-
+void zf_sink_attach(int mode, uint8_t *map, size_t n) {
     if (mode == ZUFUZZ_SINK_AFL) {
-        /* Two shapes, because the map has two sources: a raw vector, which is
-         * how a test supplies one, and an external pointer into shared
-         * memory, which is what an attached supervisor gives us. Only the raw
-         * vector can be preserved -- shm is owned by the supervisor and
-         * outlives this process. */
-        uint8_t *map = NULL;
-        R_xlen_t n = 0;
-
-        if (TYPEOF(map_) == RAWSXP) {
-            map = RAW(map_);
-            n = XLENGTH(map_);
-        } else if (TYPEOF(map_) == EXTPTRSXP) {
-            map = (uint8_t *) R_ExternalPtrAddr(map_);
-            n = (R_xlen_t) Rf_asReal(size_);
-            if (map == NULL) {
-                Rf_error("zufuzz: the AFL coverage map pointer is NULL");
-            }
-        } else {
-            Rf_error("zufuzz: the AFL sink needs a raw vector or a map pointer");
-        }
-
-        if (n < 2 || (n & (n - 1)) != 0) {
-            Rf_error(
-                "zufuzz: the AFL coverage map must be a power of two in size, "
-                "not %.0f bytes", (double) n
-            );
-        }
-        if (zf_afl_holder != NULL) {
-            R_ReleaseObject(zf_afl_holder);
-            zf_afl_holder = NULL;
-        }
-        if (TYPEOF(map_) == RAWSXP) {
-            R_PreserveObject(map_);
-            zf_afl_holder = map_;
-        }
         zf_afl_map = map;
-        zf_afl_mask = (size_t) n - 1;
+        zf_afl_mask = n - 1;
     } else {
-        if (zf_afl_holder != NULL) {
-            R_ReleaseObject(zf_afl_holder);
-            zf_afl_holder = NULL;
-        }
         zf_afl_map = NULL;
         zf_afl_mask = 0;
     }
-
     zf_sink = mode;
     zf_afl_prev = 0;
     /* Attaching freezes the plan: a site id handed out before the engine
      * started must still mean the same counter afterwards. */
     zf_frozen = 1;
-    return Rf_ScalarInteger(zf_sink);
+}
+
+int zf_sink_mode(void) {
+    return zf_sink;
+}
+
+int zf_counters_frozen(void) {
+    return zf_frozen;
+}
+
+uint32_t zf_sink_prev(void) {
+    return zf_afl_prev;
+}
+
+void zf_counters_thaw(void) {
+    zf_frozen = 0;
+    zf_sink = ZUFUZZ_SINK_NONE;
+    zf_afl_map = NULL;
+    zf_afl_mask = 0;
+    zf_afl_prev = 0;
+}
+
+void zf_counters_clear(void) {
+    zf_counters_thaw();
+    free(zf_region);
+    zf_region = NULL;
+    zf_region_n = 0;
+    zf_cmp_hook = NULL;
 }
 
 /* The map protocol_afl.c is about to unmap: stop writing into it. */
@@ -227,51 +171,6 @@ void zufuzz_sink_forget(const uint8_t *map) {
 /* In each forked child, before it runs its input. */
 void zufuzz_sink_child_reset(void) {
     zf_afl_prev = 0;
-}
-
-/* Tests only: the AFL sink's previous-location state. */
-SEXP zufuzz_sink_prev(void) {
-    return Rf_ScalarInteger((int) zf_afl_prev);
-}
-
-/* From R_unload_zufuzz(): free the region and release the preserved map. */
-void zufuzz_counters_unload(void) {
-    if (zf_afl_holder != NULL) {
-        R_ReleaseObject(zf_afl_holder);
-        zf_afl_holder = NULL;
-    }
-    free(zf_region);
-    zf_region = NULL;
-    zf_region_n = 0;
-    zf_frozen = 0;
-    zf_sink = ZUFUZZ_SINK_NONE;
-    zf_afl_map = NULL;
-    zf_afl_mask = 0;
-    zf_afl_prev = 0;
-    zf_cmp_hook = NULL;
-}
-
-SEXP zufuzz_sink_mode(void) {
-    return Rf_ScalarInteger(zf_sink);
-}
-
-SEXP zufuzz_is_frozen(void) {
-    return Rf_ScalarLogical(zf_frozen);
-}
-
-/* Test and development only: lets the suite exercise the freeze rule more
- * than once in a session. An engine never thaws a region. */
-SEXP zufuzz_thaw(void) {
-    zf_frozen = 0;
-    zf_sink = ZUFUZZ_SINK_NONE;
-    if (zf_afl_holder != NULL) {
-        R_ReleaseObject(zf_afl_holder);
-        zf_afl_holder = NULL;
-    }
-    zf_afl_map = NULL;
-    zf_afl_mask = 0;
-    zf_afl_prev = 0;
-    return R_NilValue;
 }
 
 /* -- the cross-package C interface -------------------------------------- */
@@ -303,6 +202,182 @@ void zufuzz_trace_cmp(uintptr_t pc, const void *a, const void *b, size_t n,
     }
 }
 
+/* -- the R entry points --------------------------------------------------- */
+
+#ifndef ZUFUZZ_CORE_ONLY
+
+#include "zufuzz.h"
+
+#include <R_ext/Rdynload.h>
+
+/* The raw vector an AFL map borrows in tests, preserved while it is the
+ * sink. Shared memory needs no holder: the supervisor owns it. */
+static SEXP zf_afl_holder = NULL;
+
+static void zf_release_holder(void) {
+    if (zf_afl_holder != NULL) {
+        R_ReleaseObject(zf_afl_holder);
+        zf_afl_holder = NULL;
+    }
+}
+
+/* A site id out of range is a zufuzz bug, not user error, so it is an error
+ * only in debug builds; zf_probe_hit() honours the bound regardless. */
+SEXP zufuzz_probe(SEXP id_) {
+    int id = Rf_asInteger(id_);
+#ifndef NDEBUG
+    size_t n = 0;
+    const uint8_t *region = zf_counters_region(&n);
+    if (id == NA_INTEGER || id < 0) {
+        Rf_error("zufuzz: probe called with an invalid site id");
+    }
+    if (region != NULL && (size_t) id >= n) {
+        Rf_error(
+            "zufuzz: probe site id %d is outside the counter region (%d sites)",
+            id, (int) n
+        );
+    }
+#endif
+    if (id != NA_INTEGER && id >= 0) {
+        zf_probe_hit((uint32_t) id);
+    }
+    return R_NilValue;
+}
+
+SEXP zufuzz_region_alloc(SEXP n_) {
+    double n = Rf_asReal(n_);
+
+    if (!R_FINITE(n) || n < 0) {
+        Rf_error("zufuzz: counter region size must be a non-negative number");
+    }
+    if (zf_counters_frozen()) {
+        Rf_error(
+            "zufuzz: the counter region is frozen; instrumentation must be "
+            "complete before an engine attaches"
+        );
+    }
+    /* 2^64 sites cannot be addressed, and converting a double past
+     * SIZE_MAX to size_t is undefined: no allocation could succeed. */
+    if (n >= 18446744073709551616.0) {
+        zufuzz_abort_c(
+            "zufuzz_alloc_error",
+            "zufuzz: cannot allocate a counter region of that many sites"
+        );
+    }
+    switch (zf_counters_alloc((size_t) n)) {
+    case ZF_COUNTERS_NOMEM:
+        zufuzz_abort_c(
+            "zufuzz_alloc_error",
+            "zufuzz: cannot allocate a counter region of that many sites"
+        );
+        break;
+    default:
+        break;
+    }
+    size_t size = 0;
+    zf_counters_region(&size);
+    return Rf_ScalarReal((double) size);
+}
+
+SEXP zufuzz_region_size(void) {
+    size_t n = 0;
+    zf_counters_region(&n);
+    return Rf_ScalarReal((double) n);
+}
+
+/* A copy, so R can never hold a pointer into the live region. */
+SEXP zufuzz_region_read(void) {
+    size_t n = 0;
+    zf_counters_region(&n);
+    SEXP out = PROTECT(Rf_allocVector(RAWSXP, (R_xlen_t) n));
+    /* Read again after the allocation: nothing can resize the region in
+     * between, but the pointer is not held across an R call. */
+    const uint8_t *region = zf_counters_region(&n);
+    if (n > 0) {
+        memcpy(RAW(out), region, n);
+    }
+    UNPROTECT(1);
+    return out;
+}
+
+SEXP zufuzz_region_reset(void) {
+    zf_counters_reset();
+    return R_NilValue;
+}
+
+SEXP zufuzz_attach_sink(SEXP mode_, SEXP map_, SEXP size_) {
+    int mode = Rf_asInteger(mode_);
+
+    if (mode != ZUFUZZ_SINK_NONE && mode != ZUFUZZ_SINK_AFL &&
+        mode != ZUFUZZ_SINK_LIBFUZZER) {
+        Rf_error("zufuzz: unknown sink mode");
+    }
+
+    uint8_t *map = NULL;
+    R_xlen_t n = 0;
+    if (mode == ZUFUZZ_SINK_AFL) {
+        /* Two shapes, because the map has two sources: a raw vector, which is
+         * how a test supplies one, and an external pointer into shared
+         * memory, which is what an attached supervisor gives us. Only the raw
+         * vector can be preserved -- shm is owned by the supervisor and
+         * outlives this process. */
+        if (TYPEOF(map_) == RAWSXP) {
+            map = RAW(map_);
+            n = XLENGTH(map_);
+        } else if (TYPEOF(map_) == EXTPTRSXP) {
+            map = (uint8_t *) R_ExternalPtrAddr(map_);
+            n = (R_xlen_t) Rf_asReal(size_);
+            if (map == NULL) {
+                Rf_error("zufuzz: the AFL coverage map pointer is NULL");
+            }
+        } else {
+            Rf_error("zufuzz: the AFL sink needs a raw vector or a map pointer");
+        }
+
+        if (n < 2 || !zf_map_size_ok((size_t) n)) {
+            Rf_error(
+                "zufuzz: the AFL coverage map must be a power of two in size, "
+                "not %.0f bytes", (double) n
+            );
+        }
+    }
+
+    zf_release_holder();
+    if (mode == ZUFUZZ_SINK_AFL && TYPEOF(map_) == RAWSXP) {
+        R_PreserveObject(map_);
+        zf_afl_holder = map_;
+    }
+    zf_sink_attach(mode, map, (size_t) n);
+    return Rf_ScalarInteger(zf_sink_mode());
+}
+
+/* Tests only: the AFL sink's previous-location state. */
+SEXP zufuzz_sink_prev(void) {
+    return Rf_ScalarInteger((int) zf_sink_prev());
+}
+
+/* From R_unload_zufuzz(): free the region and release the preserved map. */
+void zufuzz_counters_unload(void) {
+    zf_release_holder();
+    zf_counters_clear();
+}
+
+SEXP zufuzz_sink_mode(void) {
+    return Rf_ScalarInteger(zf_sink_mode());
+}
+
+SEXP zufuzz_is_frozen(void) {
+    return Rf_ScalarLogical(zf_counters_frozen());
+}
+
+/* Test and development only: lets the suite exercise the freeze rule more
+ * than once in a session. An engine never thaws a region. */
+SEXP zufuzz_thaw(void) {
+    zf_release_holder();
+    zf_counters_thaw();
+    return R_NilValue;
+}
+
 /* Proves the registration path the companion will use, without building a
  * second package inside R CMD check: resolve the accessor through
  * R_GetCCallable exactly as the companion does, and report the region it
@@ -321,3 +396,5 @@ SEXP zufuzz_region_via_ccallable(void) {
     }
     return Rf_ScalarReal((double) (end - start));
 }
+
+#endif /* ZUFUZZ_CORE_ONLY */
