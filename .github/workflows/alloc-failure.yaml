@@ -13,7 +13,8 @@
 # crashes under a failed allocation (TRE's regexec(), gzfile()) are listed
 # apart by ignore-crash-pattern, matched on the top R frame.
 # target-pattern counts the failures that reached zufuzz's C; min-target-hits
-# sits a little under the count of the first sweep, so a sweep that stops
+# sits a little under the 16 of the first sweep (run 48258073544,
+# 2026-12-09), so a sweep that stops
 # reaching it goes red. That a failed allocation leaks nothing is checked
 # where the blocks can be counted: tools/fdp/driver.cpp fails each core
 # allocation in turn.
@@ -36,6 +37,6 @@ jobs:
       max-allocations: 12000
       expect-pattern: "zufuzz_alloc_error/zufuzz_error/error/condition: zufuzz: cannot allocate|cannot allocate (vector|memory block|[0-9]+ bytes)|[Cc]ould not (re-)?allocate|memory exhausted|out of virtual memory|cannot open file '[^']*\\.rdb': Cannot allocate memory|regcomp error: 'Out of memory'|reason 'Out of memory'|allocation of (gz)?file connection failed|failed in executing regexp: file 'tre-compile.c'"
       target-pattern: "alloc-exercise: zufuzz_alloc_error/"
-      min-target-hits: 1000
+      min-target-hits: 14
       ignore-crash-pattern: "^ 1: (grepl?|sub|gsub|regexpr|gregexpr|regexec|strsplit|gzfile)\\("
       timeout-minutes: 150

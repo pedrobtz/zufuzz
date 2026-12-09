@@ -47,7 +47,10 @@ jobs:
       quick-max-total-time: 120
       max-total-time: 1800
       timeout-minutes: 45
-      reach-floor: 0
+      # The first run's corpus reached 95.9% of the lines (run 48258082482,
+      # 2026-12-09); what it misses is the allocation-failure exits, which
+      # tools/fdp/driver.cpp covers, and two rounding clamps.
+      reach-floor: 93
 
   # ci.md: a documentation-only pull request skips the jobs below.
   changes:
