@@ -5,13 +5,27 @@
 # package is loaded from source by pkgload and no child can see it, so those
 # tests skip with a reason rather than failing for an unrelated cause.
 
-installed_zufuzz_lib <- function() {
-  for (lib in .libPaths()) {
+installed_zufuzz_lib <- function(libs = .libPaths()) {
+  for (lib in libs) {
     if (dir.exists(file.path(lib, "zufuzz"))) {
-      return(lib)
+      return(if (installed_is_current(lib)) lib else NA_character_)
     }
   }
   NA_character_
+}
+
+# Under devtools::test() the code under test is the source tree, and an
+# installed copy may be an older build (a cached library on CI, say): a child
+# running it would test the old code and fail, or pass, for the wrong
+# reason. An installed copy counts only if it has every object the loaded
+# namespace has. Under R CMD check the two are the same build.
+installed_is_current <- function(lib, ns = asNamespace("zufuzz")) {
+  index <- file.path(lib, "zufuzz", "R", "zufuzz.rdx")
+  if (!file.exists(index)) {
+    return(FALSE)
+  }
+  installed <- names(readRDS(index)$variables)
+  all(ls(ns, all.names = TRUE) %in% c(installed, ".__DEVTOOLS__"))
 }
 
 child_env <- function(...) {
