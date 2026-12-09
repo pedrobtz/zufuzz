@@ -96,9 +96,7 @@ fuzz_file <- function(
 
   # Run-once reads `-runs=N` the way libFuzzer does, so the budget means the
   # same thing under every engine (#81).
-  budget_flag <- if (is.finite(runs)) {
-    paste0("-runs=", format(runs, scientific = FALSE))
-  }
+  budget_flag <- runs_argument(runs)
   argv <- c(
     "--vanilla",
     path,
@@ -160,6 +158,14 @@ fuzz_file <- function(
     quiet = quiet
   )
   result
+}
+
+# libFuzzer's spelling of a run budget, which run-once reads back with
+# runs_flag(). Written without an exponent whatever `scipen` says.
+runs_argument <- function(runs) {
+  if (is.finite(runs)) {
+    paste0("-runs=", format(runs, scientific = FALSE, big.mark = ""))
+  }
 }
 
 # Named arguments become engine flags. Shared by every engine because the

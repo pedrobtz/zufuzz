@@ -358,3 +358,24 @@ test_that("issue #73: an interrupted run leaves no child or grandchild", {
   expect_false(pid_alive(harness_pid))
   expect_false(pid_alive(pid))
 })
+
+test_that("issue #81: a run budget survives the trip through the command line", {
+  withr::local_options(scipen = -5, OutDec = ",")
+  for (n in c(1, 7, 12345678, 1e9)) {
+    flag <- runs_argument(n)
+    expect_identical(flag, paste0("-runs=", sprintf("%.0f", n)))
+    expect_identical(runs_flag(c("corpus", flag)), n)
+  }
+  expect_null(runs_argument(Inf))
+  expect_identical(runs_flag(c("corpus", "-timeout=3")), Inf)
+  # The last one given wins, as on libFuzzer's command line.
+  expect_identical(runs_flag(c("-runs=5", "-runs=2")), 2)
+  expect_identical(runs_flag("-runs=0"), 0)
+  for (bad in c("-runs=", "-runs=abc", "-runs=-1", "-runs=2.5", "-runs=NA")) {
+    expect_error(runs_flag(bad), class = "zufuzz_bad_argument")
+  }
+  expect_identical(
+    afl_flag_arguments(list(timeout = 12345)),
+    c("-t", "12345000")
+  )
+})
