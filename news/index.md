@@ -2,6 +2,20 @@
 
 ## zufuzz 0.0.0.9000
 
+- Native checks (roadmap Stage 15):
+
+  - gcc’s UndefinedBehaviorSanitizer reports, which end without a
+    `SUMMARY` line, are read: they used to parse to nothing, so a gcc
+    UBSan finding had no category, location or fingerprint
+    ([\#57](https://github.com/pedrobtz/zufuzz/issues/57)).
+  - A provider or counter region that cannot be allocated is an error of
+    class `zufuzz_alloc_error`, and a failed provider holds no memory
+    ([\#52](https://github.com/pedrobtz/zufuzz/issues/52)).
+  - The provider is checked against LLVM’s `FuzzedDataProvider.h` on
+    10^6 inputs per method; where it departs from LLVM is listed in the
+    design ([\#62](https://github.com/pedrobtz/zufuzz/issues/62)). No
+    values change.
+
 - R-layer correctness (roadmap Stage 14):
 
   - Breaking:

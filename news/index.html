@@ -41,6 +41,12 @@
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.0.0.9000" id="zufuzz-0009000">zufuzz 0.0.0.9000<a class="anchor" aria-label="anchor" href="#zufuzz-0009000"></a></h2>
 <ul><li>
+<p>Native checks (roadmap Stage 15):</p>
+<ul><li>gcc’s UndefinedBehaviorSanitizer reports, which end without a <code>SUMMARY</code> line, are read: they used to parse to nothing, so a gcc UBSan finding had no category, location or fingerprint (<a href="https://github.com/pedrobtz/zufuzz/issues/57" class="external-link">#57</a>).</li>
+<li>A provider or counter region that cannot be allocated is an error of class <code>zufuzz_alloc_error</code>, and a failed provider holds no memory (<a href="https://github.com/pedrobtz/zufuzz/issues/52" class="external-link">#52</a>).</li>
+<li>The provider is checked against LLVM’s <code>FuzzedDataProvider.h</code> on 10^6 inputs per method; where it departs from LLVM is listed in the design (<a href="https://github.com/pedrobtz/zufuzz/issues/62" class="external-link">#62</a>). No values change.</li>
+</ul></li>
+<li>
 <p>R-layer correctness (roadmap Stage 14):</p>
 <ul><li>Breaking: <code><a href="../reference/fuzz_file.html">fuzz_file()</a></code> loses its <code>coverage</code> argument, which was never read. Coverage over a corpus is <code>fuzz(coverage_out =)</code>, and its report is zufuzz’s own JSON, not <code>covr</code>-compatible; the claim is dropped from the documentation (<a href="https://github.com/pedrobtz/zufuzz/issues/49" class="external-link">#49</a>, <a href="https://github.com/pedrobtz/zufuzz/issues/61" class="external-link">#61</a>).</li>
 <li>Breaking: every <code>timeout</code> is in seconds. <code>fuzz_file(engine = "afl", timeout = 5)</code> used to reach <code>afl-fuzz</code> as <code>-t 5</code>, five milliseconds; it is now converted to <code>-t 5000</code> (<a href="https://github.com/pedrobtz/zufuzz/issues/81" class="external-link">#81</a>). <code>timeout</code>, <code>time_limit</code> and <code>runs</code> are checked, with class <code>zufuzz_bad_argument</code>.</li>
