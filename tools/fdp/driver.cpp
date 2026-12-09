@@ -283,7 +283,10 @@ void counters(unsigned long runs) {
             // Probes dominate, as they do in a campaign; ids straddle the region.
             if (below(2)) op = C_PROBE;
             uint32_t arg = below(4) == 0 ? (uint32_t) next() : below(320);
-            counter_op(model, op, arg, maps, in);
+            // Now and then one site hit past 255, where `none` saturates
+            // and libFuzzer wraps.
+            int reps = (op == C_PROBE && below(16) == 0) ? 300 : 1;
+            for (int r = 0; r < reps; r++) counter_op(model, op, arg, maps, in);
         }
     }
     zf_counters_clear();

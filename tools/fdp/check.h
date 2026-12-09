@@ -375,8 +375,13 @@ inline std::vector<uint8_t> utf8_reference(const uint8_t *s, size_t n) {
 }
 
 inline void utf8(const Input &in, const uint8_t *s, size_t n, Tally &t) {
-    std::vector<uint8_t> got(n + 1);
-    size_t kept = zf_utf8_filter(s, n, got.data());
+    // The input is followed by continuation bytes, so a filter that reads
+    // past its end keeps bytes the reference does not, even in a build
+    // without ASan (mutation testing).
+    std::vector<uint8_t> padded(s, s + n);
+    padded.insert(padded.end(), 4, 0xbf);
+    std::vector<uint8_t> got(n + 5);
+    size_t kept = zf_utf8_filter(padded.data(), n, got.data());
     std::vector<uint8_t> want = utf8_reference(s, n);
     if (kept != want.size() || (kept && std::memcmp(got.data(), want.data(), kept))) {
         fail(in, "the UTF-8 filter kept %zu bytes, the RFC 3629 decoder %zu",
