@@ -1239,6 +1239,37 @@ package. Separate probe overhead, provider overhead, and per-execution bridge
 overhead. Report OS, R/compiler versions, hardware, flags, and seeds. Report
 time-to-finding over all runs, not only successful ones.
 
+### First real target: zutoml
+
+Gate C's "representative package" is [zutoml](https://github.com/pedrobtz/zutoml),
+a TOML parser and emitter with a C core and an R surface
+(`toml_parse()`, `toml_emit()`, `toml_validate()`). Chosen on 2026-12-08 over
+zujson (whose JSON grammar is too small to show guidance) and zuyaml (too large
+a first target), because TOML has a published grammar, a conformance suite
+(toml-test, already vendored in zutoml's tests) and an independent reference
+implementation in every Python install.
+
+A harness that only waits for a crash tests nothing a parser gets wrong, so
+each zutoml harness carries an oracle that knows the answer:
+
+| Oracle | Check | Where |
+| --- | --- | --- |
+| Validate agrees with parse | `toml_validate(x)` is TRUE exactly when `toml_parse(x)` returns without a `zutoml` parse error | in the harness, every input |
+| Round trip | `toml_parse(toml_emit(v))` is identical to `v = toml_parse(x)` | in the harness, every accepted input |
+| Reference implementation | Python's `tomllib` accepts exactly the documents zutoml accepts, and gives the same values in toml-test's tagged JSON | over the campaign's corpus after the run, since a Python process per input would dominate the budget |
+
+The harnesses and their workflow live in `tools/targets/zutoml/` and are not
+part of the package: zutoml is not a dependency of zufuzz, in either
+direction. The reference run uses the TOML version both implementations
+read; a document whose result differs only by a feature of another TOML
+version is a listed deviation, never a finding. Findings are filed in
+zutoml with their minimized artifact.
+
+The campaign runs first under AFL++ (the worker path, with a sanitized R for
+the C core), then under the companion with comparison tracing. The same
+harnesses, corpus and budget under both, plus the unguided baseline, are
+Gate C's real-package evidence.
+
 ## 15. Architecture and implementation map
 
 ### Four layers, one direction of dependency

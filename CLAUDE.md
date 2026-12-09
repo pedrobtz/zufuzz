@@ -58,18 +58,24 @@ deterministically, and reads sanitizer reports. Roadmap Stages 0–8 and 11 are
 done, Stage 10's worker path and Stage 12's overhead benchmarks are done, and
 Gate B's package-safety half passed. About 7,760 tests.
 
-What is left needs the `zufuzz.libfuzzer` companion, whose repository does
-not exist yet: Stage 9 (comparison tracing), Stage 10's preload half, Gate
-B's engine half, Gate A, Gate C and Stage 12's guided-vs-unguided arm, and
-the companion track E0–E3. On 2026-12-08 the companion was kept in 0.1.0
-rather than deferred: comparison tracing and guided exploration are what
-make zufuzz more than a port of python-afl. zutoml is the first real target
-(its round trip and `toml_validate()`/`toml_parse()` agreement are the
-oracles), with an AFL++ baseline before the companion exists. The roadmap
-re-plan records this, with the bracket stages (Assurance, Full CI, v0.1.0
-readiness, Review) before submission.
+The roadmap was re-planned on 2026-12-09 after the assurance audit
+(`.agents/assurance.md`), which found 13 bugs (#39–#51) and 31 test gaps
+(#52–#82). The work that needs no companion comes next, in Stages 13–16:
+native fixes, R-layer fixes, the native checks (alloc-failure, mutation,
+fuzzing zufuzz's own parsers), and zutoml as the first real target under
+AFL++, with the oracles of design §14. Fix #39 first: until it lands, every
+AFL campaign whose target writes a temporary file reports false crashes.
 
-Before starting a stage, read the roadmap's progress tracker: each finished
+What is left after that needs the `zufuzz.libfuzzer` companion, whose
+repository does not exist yet: Stage 9 (comparison tracing), Stage 10's
+preload half, Gate B's engine half, Gate A, Stage 12's guided-vs-unguided
+arm, Stage 17 (zutoml under the companion), Gate C, and the companion track
+E0–E3. The companion stays in 0.1.0 (decided 2026-12-08): comparison tracing
+and guided exploration are what make zufuzz more than a port of python-afl.
+Stages 18–21 (Assurance, Full CI, v0.1.0 readiness, Review) close the
+release; #92 tracks the submission.
+
+Before starting a stage, read the roadmap's stage sections: each finished
 stage records what was settled and what was found the hard way, and several
 criteria were amended with reasons rather than met. Do not re-litigate them
 without reading them.
