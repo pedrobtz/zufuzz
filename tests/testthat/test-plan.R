@@ -5,30 +5,6 @@
 # map rather than a count is the point -- a rule that moves a probe one node
 # is a different instrumentation, and the manifest digest will say so.
 
-# paste0() recycles a zero-length argument to "", so an empty plan would
-# render as "@" rather than as nothing. Guard it, or "no sites" and "one
-# nameless site" become indistinguishable in every expectation below.
-label <- function(kind, path) {
-  if (!length(kind)) {
-    return(character(0))
-  }
-  paste0(kind, "@", path)
-}
-
-sites_of <- function(fn) {
-  p <- plan_function(fn)
-  label(p$sites$kind, p$sites$path)
-}
-
-cmps_of <- function(fn) {
-  p <- plan_function(fn)
-  label(p$comparisons$fun, p$comparisons$path)
-}
-
-skips_of <- function(fn) {
-  plan_function(fn)$skips$reason
-}
-
 test_that("a function is probed on entry even with an empty body", {
   expect_identical(sites_of(function() {}), "entry@")
   expect_identical(sites_of(function() NULL), "entry@")

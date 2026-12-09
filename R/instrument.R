@@ -110,45 +110,89 @@ apply_instrumentation <- function(selections) {
     )
   }
 
+  # Everything is built in locals and committed only once every binding is
+  # in place. A failure anywhere -- planning, transforming, replacing --
+  # leaves the bindings, the counter region and `state` exactly as they were
+  # before the call (#45). Committing as it went used to clear the undo record
+  # first, so a transform that failed at function k left k+1..n instrumented
+  # and unrecorded, and kept the failing target for every later call.
+  #
   # New targets are remembered with the closure as it was *before* any
   # rewriting. Re-resolving later would find the instrumented copy and
   # instrument it again.
+  targets <- state$targets
+  skipped <- state$skipped
   for (s in selections) {
     if (!identical(s$status, "ok")) {
-      state$skipped[[s$name]] <- s
+      skipped[[s$name]] <- s
       next
     }
-    if (is.null(state$targets[[s$name]])) {
-      state$targets[[s$name]] <- s
+    if (is.null(targets[[s$name]])) {
+      targets[[s$name]] <- s
     }
   }
 
   # Everything is re-planned and re-transformed from the originals on every
   # call, so ids stay dense and stable no matter how many times instrument()
   # is called before the campaign starts.
-  plan <- plan_selections(state$targets)
+  plan <- plan_selections(targets)
+  built <- lapply(plan$functions, function(fn_plan) {
+    target <- targets[[fn_plan$name]]
+    first_id <- if (nrow(fn_plan$sites)) fn_plan$sites$id[[1L]] else 0L
+    list(
+      fn_plan = fn_plan,
+      target = target,
+      instrumented = transform_function(target$fn, fn_plan, first_id)
+    )
+  })
+
+  previous_sites <- counter_size()
+  swapped <- list()
+  committed <- FALSE
+  on.exit(
+    if (!committed) {
+      for (w in rev(swapped)) {
+        tryCatch(
+          if (w$had) {
+            replace_binding(w$env, w$binding, w$before)
+          } else {
+            rm(list = w$binding, envir = w$env)
+          },
+          error = function(e) NULL
+        )
+      }
+      counter_alloc(previous_sites)
+    },
+    add = TRUE
+  )
   counter_alloc(plan$n_sites)
 
-  # The undo record is written as each binding is replaced, not assembled and
-  # stored at the end. If transformation fails partway through a package, the
-  # bindings already swapped must still be restorable -- otherwise a single
-  # bad function leaves the session permanently half-instrumented, with no way
-  # back.
-  state$plan <- plan
-  state$replaced <- list()
-  for (fn_plan in plan$functions) {
-    target <- state$targets[[fn_plan$name]]
-    first_id <- if (nrow(fn_plan$sites)) fn_plan$sites$id[[1L]] else 0L
-    instrumented <- transform_function(target$fn, fn_plan, first_id)
-    replace_binding(target$env, target$binding, instrumented)
-    state$replaced[[fn_plan$name]] <- list(
-      name = fn_plan$name,
+  replaced <- list()
+  for (b in built) {
+    target <- b$target
+    had <- exists(target$binding, envir = target$env, inherits = FALSE)
+    before <- if (had) get(target$binding, envir = target$env, inherits = FALSE)
+    replace_binding(target$env, target$binding, b$instrumented)
+    swapped[[length(swapped) + 1L]] <- list(
+      env = target$env,
+      binding = target$binding,
+      had = had,
+      before = before
+    )
+    replaced[[b$fn_plan$name]] <- list(
+      name = b$fn_plan$name,
       binding = target$binding,
       env = target$env,
       original = target$fn,
-      sites = nrow(fn_plan$sites)
+      sites = nrow(b$fn_plan$sites)
     )
   }
+
+  state$targets <- targets
+  state$skipped <- skipped
+  state$plan <- plan
+  state$replaced <- replaced
+  committed <- TRUE
 
   # Recorded rather than changed: R recompiles a closure whose body was
   # reassigned on its own, and the level explains a performance difference

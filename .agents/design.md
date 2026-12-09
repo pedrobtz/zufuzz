@@ -90,7 +90,7 @@ quoting externally.
 | `-jobs`, `-fork`, `-merge`, `-minimize_crash` | not documented | not documented | libFuzzer via re-exec wrapper in the companion (**unproven — companion Stage E1 gate**); AFL++ `-M`/`-S`, `afl-cmin`, `afl-tmin` | |
 | Instrument everything already loaded | `instrument_all()` | — | `instrument_all()`, zufuzz self-excluded | |
 | Instrument a module and its dependencies | `instrument_imports()` (import hook) | — | `instrument_package(recursive = TRUE)` over `Imports`/`Depends` | |
-| Coverage report from a campaign | `-atheris_runs` + `coverage.py` | — | `fuzz(coverage_out =)`, `covr`-compatible | |
+| Coverage report from a campaign | `-atheris_runs` + `coverage.py` | — | `fuzz(coverage_out =)`, zufuzz's own site report (§6) | |
 | Uncaught exception → crash artifact | yes | yes | yes, plus JSON sidecar | |
 | Structured replay and finding metadata | — | — | yes | |
 | One-liner over a package function (`fuzz_function()`) | — | — | yes | |
@@ -204,8 +204,8 @@ the three places where it touches a recorded position.
 - `instrument()` / `instrument_package(recursive =)` / `instrument_all()`:
   R coverage feedback via AST rewriting into a counter region whose sink is
   chosen by the engine, plus comparison tracing (libFuzzer engine; see §5).
-- `coverage_out`: a `covr`-compatible report of what a set of inputs reached,
-  produced by run-once mode.
+- `coverage_out`: a JSON report of the sites a set of inputs reached,
+  produced by run-once mode. Not `covr`-compatible (§6, decided 2026-12-09).
 - `fuzzed_data_provider()`: deterministic structured consumption of raw bytes.
 - `r_object()` / `$consume_object()` / `draw()` / `as_seed()` / `object_from()`:
   byte-driven R object generation at `strict` and `nasty` levels, usable in a
@@ -332,7 +332,7 @@ engine_available(engine)               # logical; what tests and fuzz_file() con
 
 fuzz_file(path, corpus = NULL, args = character(), ..., engine = "auto",
           time_limit = Inf, runs = Inf, artifact_dir = NULL, env = character(),
-          coverage = FALSE, quiet = FALSE)
+          quiet = FALSE)
 fuzz_function(fn, corpus = NULL, ..., input = c("raw", "string"),
               expect = character(), instrument = NULL, harness_out = NULL)
 replay(path, input, ..., instrument = FALSE)
@@ -359,6 +359,16 @@ input files, as in libFuzzer; defaults are `-artifact_prefix=.zufuzz/artifacts/`
 line and sets `AFL_SKIP_BIN_CHECK=1` (the target is not an afl-cc binary; this
 is what python-afl's launcher does); named `...` map to the corresponding
 `afl-fuzz` options where one exists and error otherwise.
+
+**Units.** Every `timeout` and `time_limit` in zufuzz is in seconds:
+`replay(timeout =)`, `minimize(timeout =)`, `fuzz_file(time_limit =)` and the
+`timeout` engine flag, which `fuzz_file()` converts to `afl-fuzz`'s `-t` in
+milliseconds. Each is one positive number, refused otherwise with
+`zufuzz_bad_argument`. (Decided 2026-12-09, #81: AFL's `-t` was passed
+through, so `timeout = 5` meant five milliseconds under AFL and five seconds
+everywhere else.) `runs` is a positive whole number or `Inf` on every engine:
+`-E` under AFL, and under run-once the harness reads libFuzzer's `-runs=N`
+from its arguments and runs at most N inputs.
 
 **When `fuzz()` returns.** Only in run-once mode (`engine = "none"`, or
 positional file arguments and no supervisor): it runs each listed input once,
@@ -676,10 +686,14 @@ run is unguided.
   coverage_out = )` over a corpus directory reports the hit set of those
   inputs against the site map, answering "what does this corpus reach". It is
   deterministic, engine-free, runs on Windows and inside `R CMD check`, and
-  is how a campaign's coverage is reported after the fact (`fuzz_file()`
-  offers `coverage = TRUE` to run it over the final corpus). Atheris does the
-  same through `-atheris_runs` plus `coverage.py`; the output is shaped for
-  `covr`, so existing reporting tools apply. The companion additionally dumps
+  is how a campaign's coverage is reported after the fact: run the harness
+  over the final corpus with `coverage_out`. Atheris does the same through
+  `-atheris_runs` plus `coverage.py`. The report is zufuzz's own JSON (sites
+  by function, kind, AST path and hit count), **not `covr`-compatible**:
+  decided 2026-12-09 (#61, #49), because a site carries no file or line for a
+  covr consumer to read, and making it carry them is source-reference work
+  for a report, not a fix. `fuzz_file(coverage =)`, which was never read, was
+  removed with the claim. The companion additionally dumps
   from an `atexit` handler, since its `fuzz()` never returns. It is a report,
   not feedback, and not a statement about correctness.
 
@@ -727,7 +741,10 @@ Sidecar contents: schema version, artifact SHA-1 and length, outcome kind,
 condition classes, message, normalized originating call, traceback (bounded,
 truncation marked), fingerprint, harness path and digest, instrumentation
 manifest digest and JIT level, `rng_seed`, R version, platform, loaded package
-versions and library paths, locale, and the libFuzzer flags. Not the whole
+versions and library paths, locale, and the libFuzzer flags. Schema 2
+(2026-12-09, #60) adds the signalling call (`condition.site`, §9) and writes
+an absent value as `null`, never as an `NA` or an empty array, so every
+field reads back with `jsonlite` as the finding wrote it. Not the whole
 process environment (credentials). Native findings have no R-side sidecar at
 crash time; `fuzz_file()` and `replay()` derive one from the sanitizer report
 in the log.
@@ -753,8 +770,18 @@ environment-mismatch notes read from the sidecar. libFuzzer's "run these files
 once" mode makes this trivial. `instrument = TRUE` re-runs instrumented to
 separate history dependence from instrumentation dependence.
 
-Fingerprint for R errors: outcome kind + specific condition classes + exact
-message + normalized originating call with zufuzz and engine frames stripped.
+Fingerprint for R errors: outcome kind + specific condition classes +
+normalized originating call + the signalling call, with zufuzz and engine
+frames stripped. The signalling call is the call the innermost frame of the
+code under test made into the code that raised (`stop(...)`,
+`rlang::abort(...)`, a base function), deparsed as written, with any
+constant that cannot be source (a vector, a long string, an object spliced
+in by `do.call()`) replaced by its shape; an error from a builtin is sited at
+its call. The message is recorded for the reader and **excluded from the
+digest**: decided 2026-12-09 (#50), because a message that quotes the input,
+or is translated, made one defect a new finding per input and per locale,
+and `minimize()` then lost it. The signalling call is what keeps two
+`stop()`s in one function apart.
 For sanitizer reports: sanitizer category + the `SUMMARY:` line's function. A
 bare signal or exit code is too weak to fingerprint.
 
@@ -926,7 +953,16 @@ bridge-written sidecar; `fuzz_file()` and `replay()` build one from the log:
 - `top_frames`: first frames of the sanitizer stack that are not in R itself;
 - exit code, signal, options in effect.
 
-Fingerprint = kind + summary category + top in-package frame. A bare signal
+Fingerprint = kind + summary category + top in-package frame. A frame is
+judged in-package by **where it is**, never by its symbol: a frame in R's
+sources (`src/main`, `src/unix`), `libR`, the R executable, the sanitizer
+runtime, a system header or the C library is dropped, and any other frame is
+kept, whatever it is called. Decided 2026-12-09 (#43): filtering R's `do_*`
+and `R_*` and libc's `str*` and `mem*` by prefix dropped package functions
+with those names, and two defects reached from one entry point shared a
+fingerprint. Only a frame with no location falls back to its symbol, and then
+only to exact libc names. Signal numbers are the platform's (SIGBUS is 7 on
+Linux, 10 on macOS; #58). A bare signal
 with no report is recorded but not fingerprinted, and `minimize()` refuses it.
 `minimize()` for sanitizer findings uses `-minimize_crash=1`; libFuzzer treats
 any death as "still crashes", so the launcher re-checks the summary line of
@@ -1050,7 +1086,11 @@ test_one_input <- function(data) {
 ```
 
 `r_object()` is a declarative spec, not a generator closure, so it can be
-printed, compared, and recorded in finding metadata. The consumption algorithm
+printed, compared, and recorded in finding metadata. `max_len` is a whole
+number up to `.Machine$integer.max` and `max_depth` one up to 100, refused
+otherwise with `zufuzz_bad_argument` (decided 2026-12-09, #41, #76): lists
+nest by recursion, and a depth the bytes could reach overflowed the C stack.
+`draw()` expands a seed to at most 65,536 bytes, computed in doubles. The consumption algorithm
 is versioned alongside the provider's, because it determines whether an old
 corpus still means anything.
 
@@ -1125,7 +1165,10 @@ what it reached.
 `afl-fuzz … -- Rscript --vanilla <harness>` for AFL++ — runs it under
 `processx` with `R_NO_SEGV_HANDLER=1`, streams stderr to a log, applies
 `time_limit`/`runs` (`-max_total_time`/`-runs` for the companion; `-V`/`-E`
-for `afl-fuzz`), and classifies the outcome. **The artifact directory is the evidence;
+for `afl-fuzz`; `-runs=N` for run-once, which reads it), and classifies the
+outcome. Every child is started with processx's `cleanup_tree`, so a target's
+own children, even in a process group of their own, die with it when the run
+ends, times out or is interrupted (#73). **The artifact directory is the evidence;
 the exit code only corroborates**, because engines disagree about exit codes
 and none of them is the ground truth:
 
@@ -1588,9 +1631,8 @@ The §9 reducer is parametrised by an oracle. The fresh-process oracle
 for artifacts, since a crash must be reproduced in a process that can die.
 The in-process oracle re-draws a candidate's bytes through the generator,
 runs `property` under `tryCatch`, and accepts the candidate only when the
-failure's fingerprint matches the original's: condition classes plus the
-normalised originating call, as §9 defines it, with the **message excluded
-by default** because property messages embed the values being shrunk
+failure's fingerprint matches the original's: §9's fingerprint, with the
+**message excluded by default** (as §9's has been since 2026-12-09) because property messages embed the values being shrunk
 (`expected 3, got 4`); `shrink = "message"` includes it. Passes: the existing
 delta debugging over bytes, then zero-a-block and delete-a-block passes that
 target the provider's layout (integers at the back, strings at the front).

@@ -19,7 +19,8 @@ behaviour apart from history-dependent behaviour.}
 the artifact's sidecar; give it explicitly to check against something
 else.}
 
-\item{timeout}{Seconds before the child is killed.}
+\item{timeout}{Seconds before the child is killed. Every \code{timeout} in
+zufuzz is in seconds.}
 }
 \value{
 A \code{zufuzz_replay}.

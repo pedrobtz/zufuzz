@@ -101,3 +101,54 @@ test_that("the environment capture survives an empty package list", {
   expect_silent(capture_environment())
   expect_true(is.list(capture_environment()$packages))
 })
+
+test_that("every sidecar field reads back as the finding wrote it", {
+  withr::defer(clean_slate())
+  f <- function(data) if (length(data) > 2L) stop("long input") else NULL
+  instrument("f")
+  outcome <- invoke_target(f, as.raw(1:4))
+  bytes <- as.raw(1:4)
+  harness <- withr::local_tempfile(fileext = ".R", lines = "# a harness")
+  sc <- new_sidecar(
+    bytes,
+    "crash",
+    fingerprint = outcome$fingerprint,
+    traceback = outcome$traceback,
+    harness = harness,
+    rng_seed = 7L,
+    engine = "none"
+  )
+  path <- write_artifact(bytes, sc, withr::local_tempdir())
+  back <- jsonlite::read_json(paste0(path, ".json"), simplifyVector = TRUE)
+
+  expect_setequal(names(back), names(sc))
+  for (field in names(sc)) {
+    expect_identical(back[[field]], sc[[field]], info = field)
+  }
+  # And what was written is the finding, not a re-encoding of it.
+  expect_identical(back$kind, "crash")
+  expect_identical(back$sha1, digest::digest(bytes, "sha1", serialize = FALSE))
+  expect_identical(back$length, 4L)
+  expect_identical(back$engine, "none")
+  expect_identical(back$fingerprint, outcome$fingerprint$digest)
+  expect_identical(back$condition$classes, class(outcome$condition))
+  expect_identical(back$condition$message, "long input")
+  expect_identical(back$condition$call, outcome$fingerprint$call)
+  expect_identical(back$condition$site, "stop(\"long input\")")
+  expect_identical(back$traceback, outcome$traceback)
+  expect_identical(back$harness$path, harness)
+  expect_identical(back$rng_seed, 7L)
+  expect_identical(back$instrumentation$functions, 1L)
+  expect_identical(back$instrumentation$sites, instrumentation_report()$n_sites)
+  expect_identical(back$environment$r_version, capture_environment()$r_version)
+})
+
+test_that("a sidecar with nothing optional reads back the same", {
+  bytes <- raw(0)
+  sc <- new_sidecar(bytes, "timeout")
+  path <- write_artifact(bytes, sc, withr::local_tempdir())
+  back <- read_sidecar(path)
+  for (field in names(sc)) {
+    expect_identical(back[[field]], sc[[field]], info = field)
+  }
+})

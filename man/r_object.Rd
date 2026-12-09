@@ -15,9 +15,10 @@ r_object(
 \arguments{
 \item{types}{Which types may be generated.}
 
-\item{max_len}{Longest vector or list to build.}
+\item{max_len}{Longest vector or list to build, up to
+\code{.Machine$integer.max}.}
 
-\item{max_depth}{How deep lists may nest.}
+\item{max_depth}{How deep lists may nest, from 0 to 100.}
 
 \item{validity}{\code{"strict"} builds only what base constructors produce.
 \code{"nasty"} adds the values that are representable and legal but that most

@@ -25,7 +25,8 @@ Its return value is ignored; an escaped error is a finding.}
 files are each run once. Defaults to the command line, so a harness run
 as \verb{Rscript harness.R corpus/} does the obvious thing.}
 
-\item{...}{Engine flags. Accepted and validated by the engine.}
+\item{...}{Engine flags. Accepted and validated by the engine. Run-once
+reads one flag from \code{args}, libFuzzer's \code{-runs=N}: run at most N inputs.}
 
 \item{engine}{Which execution model to use. \code{"auto"} picks the best
 available, which with no engine installed is \code{"none"}.}

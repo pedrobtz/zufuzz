@@ -4,13 +4,6 @@
 # bytes, corpus is positional, and a campaign ends the caller's process. This
 # generates the harness that intent implies and runs that.
 
-skip_without_install <- function() {
-  skip_if(
-    is.na(installed_zufuzz_lib()),
-    "zufuzz is not installed; fuzz_function() runs its harness in a child"
-  )
-}
-
 test_that("a generic condition class in expect is rejected up front", {
   # Catching `error` would catch the defects the campaign exists to find, so
   # this is refused before anything runs rather than silently hiding results.
@@ -162,4 +155,59 @@ test_that("the harness path is reported so it can be promoted", {
   expect_identical(result$harness, out)
   expect_true(file.exists(out))
   expect_silent(parse(out))
+})
+
+test_that("issue #44: the target's own sites count after one input", {
+  skip_without_install()
+  spec <- describe_target(digest::digest, quote(digest::digest))
+  src <- harness_source(
+    spec,
+    input = "raw",
+    expect = character(),
+    instrument = NULL
+  )
+  # A fresh process, as the harness always runs in: there digest is not
+  # loaded until the harness loads it. Everything but starting the campaign.
+  path <- withr::local_tempfile(fileext = ".R")
+  writeLines(utils::head(src, -1L), path)
+  code <- sprintf(
+    paste(
+      ".libPaths(c(Sys.getenv('ZUFUZZ_TEST_LIB'), .libPaths()))",
+      "cat('loaded before:', 'digest' %%in%% loadedNamespaces(), '\\n')",
+      "source(%s)",
+      "zufuzz:::counter_reset()",
+      "test_one_input(as.raw(1:8))",
+      "s <- zufuzz:::coverage_sites()",
+      "own <- s[s[['function']] == 'digest:::digest', , drop = FALSE]",
+      "cat('own sites:', nrow(own), '\\n')",
+      "cat('own hits:', sum(own$hits), '\\n')",
+      sep = "; "
+    ),
+    encodeString(path, quote = "'")
+  )
+  res <- processx::run(
+    rscript_bin(),
+    c("--vanilla", "-e", code),
+    env = child_env(),
+    error_on_status = FALSE,
+    timeout = 120
+  )
+  expect_identical(res$status, 0L, info = res$stderr)
+  out <- strsplit(res$stdout, "\n")[[1L]]
+  value <- function(label) {
+    line <- grep(paste0("^", label, ":"), out, value = TRUE)
+    trimws(sub(paste0("^", label, ":"), "", line))
+  }
+  expect_identical(value("loaded before"), "FALSE")
+  expect_gt(as.numeric(value("own sites")), 0)
+  expect_gt(as.numeric(value("own hits")), 0)
+})
+
+test_that("issue #44: the generated harness follows the engine it is run under", {
+  spec <- list(kind = "name", pkg = "digest", name = "getVDigest")
+  src <- harness_source(spec, "raw", character(), NULL)
+  expect_identical(
+    utils::tail(src, 1L),
+    "fuzz(test_one_input, engine = \"auto\", quiet = TRUE)"
+  )
 })

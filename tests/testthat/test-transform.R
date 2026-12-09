@@ -5,27 +5,6 @@
 # behaviour reports bugs that do not exist, which is worse than reporting
 # none, so this file is the stage's real deliverable.
 
-instrumented_copy <- function(fn, sites = 512L) {
-  counter_thaw()
-  counter_alloc(sites)
-  counter_reset()
-  transform_function(fn, plan_function(fn, "f"), 0L)
-}
-
-# Value *and* visibility: R programs observe both, and `{ }` wrapping is
-# exactly where visibility is easy to lose.
-expect_same <- function(original, instrumented, ...) {
-  a <- withVisible(original(...))
-  b <- withVisible(instrumented(...))
-  expect_identical(b$value, a$value)
-  expect_identical(b$visible, a$visible)
-}
-
-teardown_counters <- function() {
-  counter_thaw()
-  counter_alloc(0)
-}
-
 test_that("values and visibility survive, including invisible results", {
   on.exit(teardown_counters(), add = TRUE)
 

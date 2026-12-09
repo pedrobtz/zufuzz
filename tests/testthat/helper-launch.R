@@ -1,0 +1,72 @@
+# Helpers for the tests that drive harness fixtures in child processes:
+# launcher, replay, minimize and fuzz_function(). Kept out of the test files
+# so that devtools::test(shuffle = TRUE), which reorders a file's top-level
+# expressions, still finds them.
+
+skip_without_install <- function() {
+  skip_if(
+    is.na(installed_zufuzz_lib()),
+    "zufuzz is not installed; this test runs a harness in a child process"
+  )
+}
+
+harness <- function(name) test_path("fixtures", name)
+
+# Produce a real finding the way a campaign would.
+make_finding <- function(harness_name, bytes) {
+  artifacts <- tempfile("zufuzz-found-")
+  input <- write_input(bytes, tempfile("zufuzz-in-"), "seed")
+  run_harness(harness(harness_name), input, artifacts)
+  found <- list.files(
+    artifacts,
+    pattern = "^crash-[0-9a-f]+$",
+    full.names = TRUE
+  )
+  if (!length(found)) NA_character_ else found[[1L]]
+}
+
+# Produce a real finding the way a campaign would, and hand back the artifact.
+make_finding_run <- function(harness_name, bytes) {
+  artifacts <- tempfile("zufuzz-found-")
+  input <- write_input(bytes, tempfile("zufuzz-in-"), "seed")
+  run <- run_harness(harness(harness_name), input, artifacts)
+  found <- list.files(
+    artifacts,
+    pattern = "^crash-[0-9a-f]+$",
+    full.names = TRUE
+  )
+  list(run = run, artifact = if (length(found)) found[[1L]] else NA_character_)
+}
+
+corpus_of <- function(...) {
+  dir <- tempfile("zufuzz-corpus-")
+  dir.create(dir, recursive = TRUE)
+  inputs <- list(...)
+  for (i in seq_along(inputs)) {
+    writeBin(inputs[[i]], file.path(dir, sprintf("input-%02d", i)))
+  }
+  dir
+}
+
+# Whether a process is still running, asked of ps(1) rather than of
+# anything the launcher itself keeps. A zombie is dead: an orphan is reaped by
+# PID 1, and in a container PID 1 often never reaps, so a killed grandchild
+# stays listed with state Z.
+pid_alive <- function(pid) {
+  out <- suppressWarnings(system2(
+    "ps",
+    c("-p", pid, "-o", "pid=", "-o", "stat="),
+    stdout = TRUE,
+    stderr = FALSE
+  ))
+  fields <- strsplit(trimws(out), "[[:space:]]+")
+  any(vapply(
+    fields,
+    function(f) {
+      length(f) >= 2L &&
+        identical(f[[1L]], as.character(pid)) &&
+        !startsWith(f[[2L]], "Z")
+    },
+    logical(1)
+  ))
+}

@@ -31,7 +31,8 @@ rscript_path <- function() {
 #' @param expect Fingerprint this replay should confirm. Usually taken from
 #'   the artifact's sidecar; give it explicitly to check against something
 #'   else.
-#' @param timeout Seconds before the child is killed.
+#' @param timeout Seconds before the child is killed. Every `timeout` in
+#'   zufuzz is in seconds.
 #' @return A `zufuzz_replay`.
 #' @export
 replay <- function(
@@ -47,6 +48,7 @@ replay <- function(
   if (!file.exists(input)) {
     stop("zufuzz: no such artifact: ", input, call. = FALSE)
   }
+  check_seconds(timeout, "timeout")
 
   recorded <- read_sidecar(input)
   if (is.null(expect) && !is.null(recorded)) {
@@ -77,7 +79,10 @@ replay <- function(
     env = child_env,
     error_on_status = FALSE,
     timeout = timeout,
-    stderr_to_stdout = FALSE
+    stderr_to_stdout = FALSE,
+    # Whatever the harness started goes with it, even in its own process
+    # group (#73).
+    cleanup_tree = TRUE
   )
 
   outcome <- classify_replay(run, out_dir)

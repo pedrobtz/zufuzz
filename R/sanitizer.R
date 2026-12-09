@@ -11,7 +11,7 @@
 # is what lets the whole thing be tested on a machine with no sanitizer at
 # all.
 
-sanitizer_report_version <- "1"
+sanitizer_report_version <- "2"
 
 # The tools that announce themselves in a SUMMARY line, mapped to the `kind`
 # recorded in a sidecar. LeakSanitizer is here to be *recognised*: zufuzz
@@ -36,10 +36,24 @@ sanitizer_tools <- c(
 # them, so they are constant across findings and cannot distinguish two bugs.
 # Dropping both is what leaves the first frame that belongs to the code under
 # test.
-sanitizer_runtime_frame <- paste0(
-  "(^|[^[:alnum:]_])(__asan|__hwasan|__tsan|__msan|__ubsan|__sanitizer)",
-  "|libclang_rt|libasan|libubsan|libtsan|libmsan",
-  "|_?_interceptor_|^wrap_|GET_CALLER_PC"
+#
+# A frame is classified by *where it is*: the source file or the module the
+# report names. Its symbol says nothing reliable: R's own sources name their
+# functions `do_*` and `R_*`, glibc's `str*` and `mem*`, and so may any
+# package. Filtering on those prefixes dropped package frames, and two
+# different defects reached from one entry point then shared a fingerprint
+# (#43). Only a frame with no location at all falls back to its symbol, and
+# then only to names that cannot be a package's.
+
+# The sanitizer runtime: its modules and sources, and the reserved names of
+# its interceptors.
+sanitizer_runtime_location <- paste0(
+  "libclang_rt|libasan|libubsan|libtsan|libmsan|libhwasan",
+  "|/libsanitizer/|/compiler-rt/"
+)
+sanitizer_runtime_symbol <- paste0(
+  "^(__asan|__hwasan|__tsan|__msan|__ubsan|__sanitizer|_?_interceptor_",
+  "|wrap_|GET_CALLER_PC)"
 )
 
 # glibc's fortified string functions are inline wrappers in system headers, so
@@ -48,18 +62,90 @@ sanitizer_runtime_frame <- paste0(
 # for every memcpy overflow in every package, so a fingerprint built on it
 # would merge unrelated defects into one bug. Found by the end-to-end check in
 # docker/verify-sanitizer-path.R -- the only place a real glibc report appears,
-# and not something any hand-written fixture would have shown.
-libc_wrapper_frame <- paste0(
-  "/usr/include/|/bits/|_fortified\\.h|/sysdeps/",
-  # Bare interceptor names that arrive with no file of their own.
-  "|^(mem|str|wmem|wcs)[a-z]+[[:space:]]"
+# and not something any hand-written fixture would have shown. The C library
+# and the program loader below main() are the same kind of frame.
+system_location <- paste0(
+  "^/usr/include/|/bits/|_fortified\\.h|/sysdeps/|/csu/",
+  "|libc\\.so|libc-[0-9]|libc\\.musl|ld-linux|libsystem_|libdyld|^dyld"
+)
+# The libc functions an interceptor reports by bare name, with no file.
+system_symbol <- paste0(
+  "^(mem(cpy|move|set|cmp|chr)|str(n?cpy|n?cat|n?cmp|chr|rchr|str|n?len|n?dup)",
+  "|wcs(n?cpy|n?cat|n?cmp|n?len)|wmem(cpy|move|set)",
+  "|_start|__libc_start_main|__libc_start_call_main)$"
 )
 
-r_runtime_frame <- paste0(
-  "(^|[^[:alnum:]_])(Rf_|R_|do_|bcEval|Rprintf|Rvprintf)",
-  "|libR\\.|libR-|R\\.framework|/src/main/|\\bRmain\\b|\\bmain\\b.*Rmain",
-  "|^start\\+|\\(dyld:"
+# R itself: its sources (`src/main`, `src/unix`), the shared library, the
+# framework on macOS and the executable.
+r_runtime_location <- paste0(
+  "/src/(main|unix|gnuwin32)/|libR\\.(so|dylib)|libR-|R\\.framework",
+  "|/bin/exec/R(\\+|$)|/lib/R/lib/"
 )
+
+# Split a frame into its symbol and its location: a source path, or the module
+# in parentheses an unsymbolized frame carries.
+#
+#   `zujson_decode_utf8 /src/zujson/src/utf8.c:204`
+#   `bcEval (/usr/lib/R/lib/libR.so+0x1c2d3)`
+#   `start+0xbef (dyld:x86_64+0xfffffffffffde52f)`
+split_frame <- function(frame) {
+  f <- trimws(sub("\\s*\\(BuildId:[^)]*\\)\\s*$", "", frame))
+  module <- regmatches(f, regexec("^(.*?)\\s*\\(([^()]*)\\)$", f))[[1L]]
+  if (
+    length(module) == 3L &&
+      grepl("\\+0x[0-9a-fA-F]+$|/|\\.(so|dylib|dll)", module[[3L]])
+  ) {
+    symbol <- module[[2L]]
+    location <- module[[3L]]
+  } else {
+    tokens <- strsplit(f, "[[:space:]]+")[[1L]]
+    last <- utils::tail(tokens, 1L)
+    if (
+      length(tokens) >= 2L &&
+        grepl("/|\\.[A-Za-z0-9]+:[0-9]+(:[0-9]+)?$", last)
+    ) {
+      symbol <- paste(utils::head(tokens, -1L), collapse = " ")
+      location <- last
+    } else {
+      symbol <- f
+      location <- ""
+    }
+  }
+  list(
+    symbol = trimws(sub("\\+0x[0-9a-fA-F]+$", "", symbol)),
+    location = location
+  )
+}
+
+# "sanitizer", "system", "r" or "package". Only "package" frames can be the
+# defect.
+frame_class <- function(frames) {
+  vapply(
+    frames,
+    function(frame) {
+      parts <- split_frame(frame)
+      if (grepl(sanitizer_runtime_symbol, parts$symbol)) {
+        return("sanitizer")
+      }
+      loc <- parts$location
+      if (!nzchar(loc)) {
+        return(if (grepl(system_symbol, parts$symbol)) "system" else "package")
+      }
+      if (grepl(sanitizer_runtime_location, loc)) {
+        return("sanitizer")
+      }
+      if (grepl(system_location, loc)) {
+        return("system")
+      }
+      if (grepl(r_runtime_location, loc)) {
+        return("r")
+      }
+      "package"
+    },
+    character(1),
+    USE.NAMES = FALSE
+  )
+}
 
 # `    #1 0x00010f1f8877 in main san.c:10`
 # `    #0 0x00010f70d542 in __asan_memcpy+0xeb2 (libclang_rt...:x86_64h+0x9c542)`
@@ -93,11 +179,7 @@ informative_frames <- function(frames, limit = 5L) {
   if (!length(frames)) {
     return(character(0))
   }
-  kept <- frames[
-    !grepl(sanitizer_runtime_frame, frames) &
-      !grepl(libc_wrapper_frame, frames) &
-      !grepl(r_runtime_frame, frames)
-  ]
+  kept <- frames[frame_class(frames) == "package"]
   if (!length(kept)) {
     kept <- frames
   }
@@ -324,16 +406,39 @@ death_by_signal <- function(status) {
   NA_integer_
 }
 
-signal_names <- c(
-  "2" = "SIGINT",
-  "4" = "SIGILL",
-  "6" = "SIGABRT",
-  "8" = "SIGFPE",
-  "9" = "SIGKILL",
-  "10" = "SIGBUS",
-  "11" = "SIGSEGV",
-  "15" = "SIGTERM"
-)
+# Signal numbers are the platform's: SIGBUS is 7 on Linux and 10 on macOS
+# and the BSDs, where 10 on Linux is SIGUSR1 (#58). The common ones are
+# POSIX's and the same everywhere.
+signal_table <- function(sysname = Sys.info()[["sysname"]]) {
+  common <- c(
+    SIGHUP = 1L,
+    SIGINT = 2L,
+    SIGQUIT = 3L,
+    SIGILL = 4L,
+    SIGTRAP = 5L,
+    SIGABRT = 6L,
+    SIGFPE = 8L,
+    SIGKILL = 9L,
+    SIGSEGV = 11L,
+    SIGPIPE = 13L,
+    SIGALRM = 14L,
+    SIGTERM = 15L
+  )
+  if (identical(sysname, "Linux")) {
+    c(common, SIGBUS = 7L, SIGUSR1 = 10L, SIGUSR2 = 12L, SIGSYS = 31L)
+  } else {
+    c(common, SIGBUS = 10L, SIGSYS = 12L, SIGUSR1 = 30L, SIGUSR2 = 31L)
+  }
+}
+
+signal_name <- function(signal, sysname = Sys.info()[["sysname"]]) {
+  if (length(signal) != 1L || is.na(signal)) {
+    return(NA_character_)
+  }
+  table <- signal_table(sysname)
+  hit <- names(table)[table == signal]
+  if (length(hit)) hit[[1L]] else NA_character_
+}
 
 #' Describe how a child died, sanitizer report or not
 #'
@@ -347,8 +452,7 @@ native_finding <- function(log, status = NA_integer_) {
   signal <- death_by_signal(status)
   if (!is.null(report)) {
     report$signal <- signal
-    report$signal_name <- unname(signal_names[as.character(signal)]) %||%
-      NA_character_
+    report$signal_name <- signal_name(signal)
     report$status <- if (is.na(status)) NA_integer_ else as.integer(status)
     return(report)
   }
@@ -367,11 +471,15 @@ native_finding <- function(log, status = NA_integer_) {
     # useful than a confident-looking record with empty fields.
     message = sprintf(
       "died on %s with no sanitizer report",
-      unname(signal_names[as.character(signal)]) %||% paste("signal", signal)
+      if (is.na(signal_name(signal))) {
+        paste("signal", signal)
+      } else {
+        signal_name(signal)
+      }
     ),
     top_frames = character(0),
     signal = signal,
-    signal_name = unname(signal_names[as.character(signal)]) %||% NA_character_,
+    signal_name = signal_name(signal),
     status = if (is.na(status)) NA_integer_ else as.integer(status)
   )
 }

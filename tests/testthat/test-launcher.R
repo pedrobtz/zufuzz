@@ -5,15 +5,6 @@
 # because run-once is itself a real engine the launcher can drive, and real
 # harnesses produce every outcome.
 
-harness <- function(name) test_path("fixtures", name)
-
-skip_without_install <- function() {
-  skip_if(
-    is.na(installed_zufuzz_lib()),
-    "zufuzz is not installed; the launcher needs a child that can library() it"
-  )
-}
-
 test_that("a clean run over a corpus is budget", {
   skip_without_install()
   result <- fuzz_file(
@@ -197,4 +188,219 @@ test_that("an installed zufuzz older than the code under test is not used", {
   saveRDS(list(variables = variables), index)
   expect_true(installed_is_current(lib))
   expect_identical(installed_zufuzz_lib(lib), lib)
+})
+
+# -- budgets and units (#81) -----------------------------------------------
+
+test_that("issue #81: runs = n under engine none runs at most n inputs", {
+  skip_without_install()
+  corpus <- corpus_with(charToRaw("zf1"), charToRaw("zf2"), charToRaw("zf3"))
+  for (n in c(1, 2, 3, Inf)) {
+    result <- fuzz_file(
+      harness("harness-error.R"),
+      corpus = corpus,
+      engine = "none",
+      runs = n,
+      quiet = TRUE
+    )
+    expect_length(result$findings, min(n, 3))
+  }
+})
+
+test_that("issue #81: runs and time_limit are refused unless they are budgets", {
+  h <- harness("harness-ok.R")
+  for (bad in list(NA, -1, 0, "10", c(1, 2), 2.5)) {
+    expect_error(fuzz_file(h, runs = bad), class = "zufuzz_bad_argument")
+  }
+  for (bad in list(NA, -1, 0, "10", c(1, 2))) {
+    expect_error(fuzz_file(h, time_limit = bad), class = "zufuzz_bad_argument")
+  }
+})
+
+test_that("issue #81: time_limit straddles a target's running time", {
+  skip_without_install()
+  withr::local_envvar(ZUFUZZ_TEST_SLEEP = "2")
+  corpus <- corpus_with(charToRaw("ok"))
+
+  # Two seconds of target inside a fifteen-second budget: the run ends by
+  # itself.
+  under <- fuzz_file(
+    harness("harness-sleep.R"),
+    corpus = corpus,
+    time_limit = 15,
+    quiet = TRUE
+  )
+  expect_identical(under$stop_reason, "budget")
+  expect_false(under$timed_out)
+  expect_identical(under$status, 0L)
+
+  # The same target past a one-second budget is stopped.
+  over <- fuzz_file(
+    harness("harness-sleep.R"),
+    corpus = corpus,
+    time_limit = 1,
+    quiet = TRUE
+  )
+  expect_identical(over$stop_reason, "budget")
+  expect_true(over$timed_out)
+  expect_lt(over$elapsed, 15)
+})
+
+test_that("issue #81: replay's timeout is in seconds", {
+  skip_without_install()
+  withr::local_envvar(ZUFUZZ_TEST_SLEEP = "2")
+  input <- write_input(charToRaw("zf"), tempfile("zufuzz-in-"))
+
+  under <- replay(harness("harness-sleep.R"), input, timeout = 15)
+  expect_identical(under$outcome, "error")
+  over <- replay(harness("harness-sleep.R"), input, timeout = 1)
+  expect_identical(over$outcome, "timeout")
+})
+
+test_that("issue #81: minimize's timeout is in seconds, per candidate", {
+  skip_without_install()
+  withr::local_envvar(ZUFUZZ_TEST_SLEEP = "0")
+  artifact <- make_finding("harness-sleep.R", charToRaw("zf"))
+  expect_false(is.na(artifact))
+
+  withr::local_envvar(ZUFUZZ_TEST_SLEEP = "2")
+  under <- minimize(
+    harness("harness-sleep.R"),
+    artifact,
+    runs = 3,
+    timeout = 15
+  )
+  expect_true(is.na(under$refused))
+  over <- minimize(harness("harness-sleep.R"), artifact, runs = 3, timeout = 1)
+  expect_match(over$refused, "does not reproduce")
+})
+
+test_that("issue #81: an AFL timeout is given in seconds and passed in milliseconds", {
+  expect_identical(afl_flag_arguments(list(timeout = 2)), c("-t", "2000"))
+  expect_identical(afl_flag_arguments(list(timeout = 0.25)), c("-t", "250"))
+  for (bad in list(NA, -1, 0, "fast", c(1, 2))) {
+    expect_error(
+      afl_flag_arguments(list(timeout = bad)),
+      class = "zufuzz_bad_argument"
+    )
+  }
+})
+
+# -- children (#73) ------------------------------------------------------
+
+test_that("pid_alive() sees a running process, and not a reaped or zombie one", {
+  skip_on_os("windows")
+  running <- processx::process$new("sleep", "30")
+  withr::defer(running$kill())
+  expect_true(pid_alive(running$get_pid()))
+  running$kill()
+  running$wait(5000)
+  expect_false(pid_alive(running$get_pid()))
+  # `sleep 0` exits as a child of the `sleep 5` its shell becomes, which
+  # never waits for it: a zombie that ps(1) still lists.
+  parent <- processx::process$new(
+    "sh",
+    c("-c", "sleep 0 & echo $!; exec sleep 5"),
+    stdout = "|"
+  )
+  withr::defer(parent$kill())
+  parent$poll_io(5000)
+  zombie <- as.integer(parent$read_output_lines())
+  expect_length(zombie, 1L)
+  Sys.sleep(0.5)
+  listed <- system2("ps", c("-p", zombie, "-o", "stat="), stdout = TRUE)
+  expect_match(trimws(listed), "^Z")
+  expect_false(pid_alive(zombie))
+})
+
+test_that("issue #73: a stopped run leaves no grandchild behind", {
+  skip_without_install()
+  skip_on_os("windows")
+  pidfile <- withr::local_tempfile()
+  result <- fuzz_file(
+    harness("harness-grandchild.R"),
+    corpus = corpus_with(charToRaw("x")),
+    time_limit = 3,
+    env = c(ZUFUZZ_TEST_PIDFILE = pidfile),
+    quiet = TRUE
+  )
+  expect_identical(result$stop_reason, "budget")
+  expect_true(file.exists(pidfile))
+  pid <- as.integer(readLines(pidfile))
+  withr::defer(tools::pskill(pid, tools::SIGKILL))
+  deadline <- Sys.time() + 5
+  while (pid_alive(pid) && Sys.time() < deadline) {
+    Sys.sleep(0.1)
+  }
+  expect_false(pid_alive(pid))
+})
+
+test_that("issue #73: an interrupted run leaves no child or grandchild", {
+  skip_without_install()
+  skip_on_os("windows")
+  dir <- withr::local_tempdir()
+  pidfile <- file.path(dir, "grandchild.pid")
+  out <- file.path(dir, "result.txt")
+  code <- sprintf(
+    paste(
+      "lib <- Sys.getenv('ZUFUZZ_TEST_LIB')",
+      "if (nzchar(lib)) .libPaths(c(lib, .libPaths()))",
+      "res <- zufuzz::fuzz_file(%s, corpus = %s,",
+      "  env = c(ZUFUZZ_TEST_PIDFILE = %s), quiet = TRUE)",
+      "writeLines(res$stop_reason, %s)",
+      sep = "\n"
+    ),
+    deparse(normalizePath(harness("harness-grandchild.R"))),
+    deparse(corpus_with(charToRaw("x"))),
+    deparse(pidfile),
+    deparse(out)
+  )
+  launcher <- processx::process$new(
+    rscript_bin(),
+    c("--vanilla", "-e", code),
+    env = child_env()
+  )
+  withr::defer(launcher$kill())
+  deadline <- Sys.time() + 60
+  while (!file.exists(pidfile) && Sys.time() < deadline) {
+    Sys.sleep(0.1)
+  }
+  expect_true(file.exists(pidfile))
+  Sys.sleep(0.5)
+  pid <- as.integer(readLines(pidfile))
+  harness_pid <- as.integer(readLines(paste0(pidfile, ".harness")))
+  withr::defer(tools::pskill(c(pid, harness_pid), tools::SIGKILL))
+
+  # Ctrl-C, as a user at the terminal would send it to the launcher.
+  launcher$signal(tools::SIGINT)
+  launcher$wait(30000)
+  expect_false(launcher$is_alive())
+  expect_identical(readLines(out), "interrupted")
+  deadline <- Sys.time() + 5
+  while ((pid_alive(pid) || pid_alive(harness_pid)) && Sys.time() < deadline) {
+    Sys.sleep(0.1)
+  }
+  expect_false(pid_alive(harness_pid))
+  expect_false(pid_alive(pid))
+})
+
+test_that("issue #81: a run budget survives the trip through the command line", {
+  withr::local_options(scipen = -5, OutDec = ",")
+  for (n in c(1, 7, 12345678, 1e9)) {
+    flag <- runs_argument(n)
+    expect_identical(flag, paste0("-runs=", sprintf("%.0f", n)))
+    expect_identical(runs_flag(c("corpus", flag)), n)
+  }
+  expect_null(runs_argument(Inf))
+  expect_identical(runs_flag(c("corpus", "-timeout=3")), Inf)
+  # The last one given wins, as on libFuzzer's command line.
+  expect_identical(runs_flag(c("-runs=5", "-runs=2")), 2)
+  expect_identical(runs_flag("-runs=0"), 0)
+  for (bad in c("-runs=", "-runs=abc", "-runs=-1", "-runs=2.5", "-runs=NA")) {
+    expect_error(runs_flag(bad), class = "zufuzz_bad_argument")
+  }
+  expect_identical(
+    afl_flag_arguments(list(timeout = 12345)),
+    c("-t", "12345000")
+  )
 })

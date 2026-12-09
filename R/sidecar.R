@@ -8,7 +8,7 @@
 # corpus gets committed, attached to issues and shared, and process
 # environments hold credentials.
 
-sidecar_schema_version <- "1"
+sidecar_schema_version <- "2"
 
 #' SHA-1 of raw bytes, matching libFuzzer's artifact naming
 #'
@@ -69,6 +69,11 @@ new_sidecar <- function(
   extra = list()
 ) {
   report <- instrumentation_report()
+  # JSON has no typed NA and no empty-vector type, so a field holding either
+  # came back as something else: NA_integer_ as the string "NA", NA as null,
+  # character(0) as an empty list (#60). An absent value is written as null
+  # and read back as NULL, so every field reads back as it was written.
+  absent_na <- function(x) if (length(x) == 1L && is.na(x)) NULL else x
   list(
     schema = sidecar_schema_version,
     kind = kind,
@@ -84,24 +89,25 @@ new_sidecar <- function(
       list(
         classes = fingerprint$classes,
         message = fingerprint$message,
-        call = fingerprint$call
+        call = fingerprint$call,
+        site = fingerprint$site
       )
     },
-    traceback = traceback,
+    traceback = if (length(traceback)) as.character(traceback),
     harness = list(
-      path = harness,
+      path = absent_na(harness),
       digest = if (is.na(harness) || !file.exists(harness)) {
-        NA_character_
+        NULL
       } else {
         digest::digest(file = harness, algo = "sha1")
       }
     ),
     instrumentation = list(
       version = report$version,
-      digest = report$digest,
+      digest = absent_na(report$digest),
       sites = report$n_sites,
       functions = report$n_functions,
-      jit = report$jit
+      jit = absent_na(report$jit)
     ),
     rng_seed = rng_seed,
     environment = capture_environment(),

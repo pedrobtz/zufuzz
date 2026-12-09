@@ -5,10 +5,6 @@
 # nothing ever matches anything, minimization can never confirm progress, and
 # replay can never say "confirmed".
 
-condition_from <- function(expr) {
-  tryCatch(expr, error = function(e) e)
-}
-
 test_that("a call is normalised to its function and arity", {
   expect_identical(normalize_call(quote(parse(text = x))), "parse/1")
   expect_identical(normalize_call(quote(f(a, b, c))), "f/3")
@@ -28,8 +24,13 @@ test_that("the fingerprint does not depend on the input", {
 })
 
 test_that("different defects fingerprint differently", {
-  a <- fingerprint_condition(condition_from(stop("first")))
-  b <- fingerprint_condition(condition_from(stop("second")))
+  # Two stop() calls in one function: the call that signalled tells them
+  # apart, not the message.
+  target <- function(data) {
+    if (data[[1L]] == as.raw(1)) stop("first") else stop("second")
+  }
+  a <- invoke_target(target, as.raw(1))$fingerprint
+  b <- invoke_target(target, as.raw(2))$fingerprint
   expect_false(identical(a$digest, b$digest))
 
   typed <- condition_from(stop(structure(
@@ -141,4 +142,105 @@ test_that("a traceback starts at the target, not at whatever called zufuzz", {
   expect_true(length(tb) < 10L)
   expect_false(any(grepl("test_that|withCallingHandlers|tryCatch", tb)))
   expect_true(any(grepl("innermost", tb)))
+})
+
+# -- the message is not the defect (#50) ----------------------------------
+
+test_that("issue #50: an input in the message does not split one defect", {
+  target <- function(data) stop("bad value: ", rawToChar(data))
+  a <- invoke_target(target, charToRaw("first input"))
+  b <- invoke_target(target, charToRaw("another, longer input 12345"))
+  expect_false(identical(
+    conditionMessage(a$condition),
+    conditionMessage(b$condition)
+  ))
+  expect_identical(a$fingerprint$digest, b$fingerprint$digest)
+  # The message is still recorded, for the reader.
+  expect_match(a$fingerprint$message, "first input", fixed = TRUE)
+})
+
+test_that("issue #50: one defect has one fingerprint in English and in French", {
+  # A message R translates, with the input in it.
+  lookup <- function(data) get(rawToChar(data), envir = emptyenv())
+  # A message the target writes, with the input in it.
+  refuse <- function(data) stop("bad value: ", rawToChar(data))
+
+  for (target in list(lookup, refuse)) {
+    runs <- list()
+    for (lang in c("en", "fr")) {
+      for (input in c("abc", "a much longer input")) {
+        runs[[length(runs) + 1L]] <- withr::with_language(
+          lang,
+          invoke_target(target, charToRaw(input))
+        )
+      }
+    }
+    messages <- vapply(runs, function(r) conditionMessage(r$condition), "")
+    digests <- vapply(runs, function(r) r$fingerprint$digest, "")
+    expect_gte(length(unique(messages)), 2L)
+    expect_length(unique(digests), 1L)
+  }
+})
+
+test_that("issue #50: R's French messages are really in use for that test", {
+  lookup <- function(data) get(rawToChar(data), envir = emptyenv())
+  en <- withr::with_language("en", invoke_target(lookup, charToRaw("abc")))
+  fr <- withr::with_language("fr", invoke_target(lookup, charToRaw("abc")))
+  skip_if(
+    identical(conditionMessage(en$condition), conditionMessage(fr$condition)),
+    "this R has no French translations"
+  )
+  expect_false(identical(
+    conditionMessage(en$condition),
+    conditionMessage(fr$condition)
+  ))
+})
+
+test_that("the signalling call is the site, whoever signals", {
+  inner <- function(x) stop("from inner")
+  outer <- function(data) inner(data)
+  internal <- function(data) log(rawToChar(data))
+  expect_identical(
+    invoke_target(outer, as.raw(1))$fingerprint$site,
+    "stop(\"from inner\")"
+  )
+  # An error raised inside base R is sited at the call the target made.
+  expect_identical(
+    invoke_target(internal, charToRaw("x"))$fingerprint$site,
+    "log(rawToChar(data))"
+  )
+  # A call that carries a value rather than code keeps only its shape.
+  spliced <- function(data) eval(bquote(stop(.(rawToChar(data)))))
+  a <- invoke_target(spliced, charToRaw("one"))$fingerprint
+  b <- invoke_target(spliced, charToRaw("two"))$fingerprint
+  expect_identical(a$digest, b$digest)
+})
+
+# -- the traceback cap (#82) -----------------------------------------------
+
+test_that("the traceback keeps 20 frames and marks the 21st", {
+  calls <- function(n) {
+    lapply(seq_len(n), function(i) as.call(list(as.name(paste0("frame_", i)))))
+  }
+  expect_identical(bounded_traceback(calls(19)), sprintf("frame_%d()", 1:19))
+  expect_identical(bounded_traceback(calls(20)), sprintf("frame_%d()", 1:20))
+  tb <- bounded_traceback(calls(21))
+  expect_length(tb, 21L)
+  expect_identical(tb[1:20], sprintf("frame_%d()", 1:20))
+  expect_match(tb[[21L]], "^\\.\\.\\. 1 more frame\\(s\\) not recorded$")
+})
+
+test_that("a real traceback of 19, 20 and 21 frames straddles the cap", {
+  recurse <- function(n) if (n == 0) stop("bottom") else recurse(n - 1)
+  # test_one_input, recurse(k) .. recurse(0) and stop(): k + 3 frames.
+  for (frames in 19:21) {
+    k <- frames - 3L
+    tb <- invoke_target(function(data) recurse(k), raw(1))$traceback
+    expect_length(tb, min(frames, 20L) + (frames > 20L))
+    expect_identical(any(grepl("more frame", tb, fixed = TRUE)), frames > 20L)
+    expect_identical(
+      tb[[min(frames, 20L)]] == "stop(\"bottom\")",
+      frames <= 20L
+    )
+  }
 })

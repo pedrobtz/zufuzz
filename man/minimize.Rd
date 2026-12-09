@@ -21,13 +21,15 @@ minimize(
 \item{out}{Where to write the minimized artifact. Defaults to a file beside
 \code{finding} with a \code{.min} suffix.}
 
-\item{runs}{Maximum number of candidates to try. Each one is a fresh
-process, so this is the real cost control.}
+\item{runs}{Maximum number of runs, at least 3, or \code{Inf} for no limit.
+Each run is a fresh process, so this is the real cost control. One run
+confirms the finding and one is kept back to reconfirm the result, so a
+budget the reducer exhausts still ends with a confirmed answer.}
 
 \item{accelerate}{Use \code{afl-tmin} first when it is available, then finish
 with the gated reducer. The accelerator is never trusted on its own.}
 
-\item{timeout}{Seconds allowed for each candidate.}
+\item{timeout}{Seconds allowed for each run, as in \code{\link[=replay]{replay()}}.}
 }
 \value{
 A \code{zufuzz_minimize}.
