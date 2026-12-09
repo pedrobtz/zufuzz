@@ -6,8 +6,6 @@
 # shrinking objects, artifacts stop replaying, and draw() stops matching what
 # the campaign saw. Most of this file is that rule, from different angles.
 
-random_bytes <- function(n) as.raw(sample.int(256, n, replace = TRUE) - 1L)
-
 test_that("a spec validates its types", {
   expect_error(r_object(types = "frobnicator"), "unknown type")
   expect_error(r_object(types = character()), "at least one type")
@@ -290,4 +288,140 @@ test_that("the same bytes give an identical object in a fresh session", {
   # A corpus has to mean the same thing in the session that recorded it and
   # the one that replays it.
   expect_identical(from_child, here)
+})
+
+# -- limits (Stage 14) ----------------------------------------------------
+
+test_that("issue #41: the draw size straddles its 65536-byte cap", {
+  # The cap itself, at limit - 1, limit and limit + 1.
+  expect_identical(cap_draw_bytes(65535), 65535L)
+  expect_identical(cap_draw_bytes(65536), 65536L)
+  expect_identical(cap_draw_bytes(65537), 65536L)
+
+  # Through a spec: 64 + max_len * (max_depth + 1) * 32 moves in steps of 32,
+  # so the nearest specs below, at and above the cap are these.
+  at <- function(max_len) {
+    bytes_needed(r_object(max_len = max_len, max_depth = 0L))
+  }
+  expect_identical(at(2045L), 65504L)
+  expect_identical(at(2046L), 65536L)
+  expect_identical(at(2047L), 65536L)
+
+  # Past 2^31 / 128 the product used to overflow 32-bit integers to NA.
+  expect_identical(bytes_needed(r_object(max_len = 2^24)), 65536L)
+  expect_identical(
+    bytes_needed(r_object(max_len = .Machine$integer.max, max_depth = 100L)),
+    65536L
+  )
+})
+
+test_that("issue #41: a max_len of 2^24 draws", {
+  spec <- r_object(types = "integer", max_len = 2^24, max_depth = 0L)
+  drawn <- draw(spec, n = 1L, seed = 1L)
+  expect_length(drawn, 1L)
+  expect_true(is.integer(drawn[[1L]]))
+  expect_lte(length(drawn[[1L]]), 2^24)
+  expect_identical(length(attr(drawn[[1L]], "zufuzz_bytes")), 65536L)
+})
+
+test_that("max_len and max_depth are reached exactly and never exceeded", {
+  nesting <- function(x) {
+    if (!is.list(x) || !length(x)) {
+      return(if (is.list(x)) 1L else 0L)
+    }
+    1L + max(vapply(x, nesting, integer(1)))
+  }
+  longest <- function(x) {
+    if (!is.list(x)) {
+      return(length(x))
+    }
+    max(length(x), vapply(x, longest, integer(1)), 0L)
+  }
+  withr::local_seed(14)
+  for (max_depth in 0:3) {
+    spec <- r_object(
+      types = c("list", "integer"),
+      max_len = 3L,
+      max_depth = max_depth,
+      names = FALSE
+    )
+    drawn <- draw(spec, n = 300L, seed = 7L)
+    consumed <- lapply(seq_len(300L), function(i) {
+      fuzzed_data_provider(random_bytes(256L))$consume_object(spec)
+    })
+    for (objs in list(drawn, consumed)) {
+      depths <- vapply(objs, nesting, integer(1))
+      lengths <- vapply(objs, longest, integer(1))
+      expect_identical(max(depths), max_depth, info = paste("depth", max_depth))
+      expect_identical(max(lengths), 3L, info = paste("depth", max_depth))
+    }
+  }
+})
+
+test_that("max_depth and max_len are bounded, and refused past the bound", {
+  expect_identical(r_object(max_depth = 99L)$max_depth, 99L)
+  expect_identical(r_object(max_depth = 100L)$max_depth, 100L)
+  expect_error(r_object(max_depth = 101L), class = "zufuzz_bad_argument")
+  expect_error(r_object(max_depth = 1e4), class = "zufuzz_bad_argument")
+  expect_identical(
+    r_object(max_len = .Machine$integer.max)$max_len,
+    .Machine$integer.max
+  )
+  expect_error(
+    r_object(max_len = .Machine$integer.max + 1),
+    class = "zufuzz_bad_argument"
+  )
+  for (bad in list(NA, -1, Inf, c(1, 2), "3")) {
+    expect_error(r_object(max_len = bad), class = "zufuzz_bad_argument")
+    expect_error(r_object(max_depth = bad), class = "zufuzz_bad_argument")
+  }
+})
+
+test_that("the deepest spec nests all the way down without exhausting the stack", {
+  # Bytes that choose a one-element list at every level reach max_depth, the
+  # worst case for recursion; it must succeed rather than overflow.
+  spec <- r_object(
+    types = "list",
+    max_len = 1L,
+    max_depth = 100L,
+    names = FALSE
+  )
+  x <- draw(spec, bytes = as.raw(rep(255L, 4096L)))[[1L]]
+  depth <- 0L
+  while (is.list(x) && length(x)) {
+    x <- x[[1L]]
+    depth <- depth + 1L
+  }
+  expect_identical(depth, 100L)
+})
+
+test_that("strings reach 16 bytes and names 8, and never more", {
+  withr::local_seed(76)
+  # Letters only, so no byte is dropped as invalid UTF-8 and each length the
+  # generator picks arrives whole; random bytes, through draw(), bound it.
+  letters_bytes <- function(n) as.raw(sample(0x41:0x5a, n, replace = TRUE))
+  for (validity in c("nasty", "strict")) {
+    spec <- r_object(
+      types = "character",
+      max_len = 4L,
+      max_depth = 0L,
+      validity = validity
+    )
+    exact <- lapply(seq_len(400L), function(i) {
+      fuzzed_data_provider(letters_bytes(300L))$consume_object(spec)
+    })
+    any_bytes <- c(
+      draw(spec, n = 400L, seed = 76L),
+      lapply(seq_len(400L), function(i) {
+        fuzzed_data_provider(random_bytes(300L))$consume_object(spec)
+      })
+    )
+    lens <- function(xs, f) {
+      nchar(unlist(lapply(xs, f)), type = "bytes", allowNA = TRUE)
+    }
+    expect_identical(max(lens(exact, identity), na.rm = TRUE), 16L)
+    expect_identical(max(lens(exact, names)), 8L)
+    expect_lte(max(lens(any_bytes, identity), na.rm = TRUE), 16L)
+    expect_lte(max(lens(any_bytes, names)), 8L)
+  }
 })

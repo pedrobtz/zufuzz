@@ -25,8 +25,9 @@ object_types <- c("logical", "integer", "double", "character", "list", "NULL")
 #' crash report say what kind of object caused it.
 #'
 #' @param types Which types may be generated.
-#' @param max_len Longest vector or list to build.
-#' @param max_depth How deep lists may nest.
+#' @param max_len Longest vector or list to build, up to
+#'   `.Machine$integer.max`.
+#' @param max_depth How deep lists may nest, from 0 to 100.
 #' @param validity `"strict"` builds only what base constructors produce.
 #'   `"nasty"` adds the values that are representable and legal but that most
 #'   code forgets: `NA` of every type, `NaN`, `±Inf`, `-0`, zero-length
@@ -57,17 +58,48 @@ r_object <- function(
   if (!length(types)) {
     stop("zufuzz: a spec needs at least one type", call. = FALSE)
   }
+  max_len <- spec_count(max_len, "max_len", .Machine$integer.max)
+  max_depth <- spec_count(max_depth, "max_depth", max_spec_depth)
   structure(
     list(
       version = generator_version,
       types = types,
-      max_len = max(0L, as.integer(max_len)),
-      max_depth = max(0L, as.integer(max_depth)),
+      max_len = max_len,
+      max_depth = max_depth,
       validity = validity,
       names = isTRUE(names)
     ),
     class = "r_object_spec"
   )
+}
+
+# Lists nest by recursion, one R call per level, so an unbounded max_depth is
+# a C stack overflow waiting for the bytes that reach it (#76). A hundred
+# levels is far deeper than any argument shape worth searching, and well
+# inside the stack on every platform.
+max_spec_depth <- 100L
+
+# A count in a spec: one whole number from 0 to `max`. Anything else used to
+# become NA or a silent coercion (#41).
+spec_count <- function(x, name, max) {
+  if (
+    !is.numeric(x) ||
+      length(x) != 1L ||
+      is.na(x) ||
+      x < 0 ||
+      x > max ||
+      x != floor(x)
+  ) {
+    zufuzz_abort(
+      sprintf(
+        "zufuzz: `%s` must be one whole number from 0 to %s",
+        name,
+        format(max, scientific = FALSE)
+      ),
+      "zufuzz_bad_argument"
+    )
+  }
+  as.integer(x)
 }
 
 #' @export
@@ -274,8 +306,19 @@ draw <- function(spec, n = 1L, seed = NULL, bytes = NULL) {
 
 # Enough bytes that a spec is rarely truncated mid-object. Truncation is not
 # an error -- exhaustion is a value -- but it biases draws toward short ones.
+#
+# Computed in doubles: in 32-bit integers the product overflowed to NA from
+# max_len = 2^24 at the default depth, and raw(NA) failed (#41).
 bytes_needed <- function(spec) {
-  as.integer(min(65536, 64 + spec$max_len * (spec$max_depth + 1L) * 32L))
+  cap_draw_bytes(
+    64 + as.double(spec$max_len) * (as.double(spec$max_depth) + 1) * 32
+  )
+}
+
+draw_byte_cap <- 65536
+
+cap_draw_bytes <- function(n) {
+  as.integer(min(draw_byte_cap, n))
 }
 
 # A small LCG, written out rather than borrowed, because the point is that it
