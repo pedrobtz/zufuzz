@@ -208,6 +208,13 @@ provenance <- c(
   "file                     compiler  sanitizer  runtime preloaded"
 )
 
+problems <- character(0)
+problem <- function(...) {
+  msg <- paste0(...)
+  cat("PROBLEM: ", msg, "\n", sep = "")
+  problems <<- c(problems, msg)
+}
+
 for (cc in c("gcc", "clang")) {
   for (san in c("asan", "ubsan")) {
     want <- expected[[san]]
@@ -232,33 +239,38 @@ for (cc in c("gcc", "clang")) {
     name <- sprintf("linux-%s-%s.log", cc, san)
     writeLines(log, file.path(out_dir, name))
 
+    provenance <- c(
+      provenance,
+      sprintf("%-24s %-9s %-10s %s", name, cc, san, rt)
+    )
+
     report <- parse_sanitizer_log(log)
     if (is.null(report)) {
       cat(utils::tail(log, 30), sep = "\n")
-      fail(cc, " ", san, ": zufuzz found no report")
+      problem(cc, " ", san, ": zufuzz found no report")
+      next
     }
     say("  kind ", report$kind, ", category ", report$category)
     say("  location ", report$location, ", function ", report$function_name)
     say("  frame 1 ", report$top_frames[1])
     if (!identical(report$kind, want$kind)) {
-      fail(cc, " ", san, ": kind ", report$kind)
+      problem(cc, " ", san, ": kind ", report$kind)
     }
     if (!identical(report$category, want$category)) {
-      fail(cc, " ", san, ": category ", report$category)
+      problem(cc, " ", san, ": category ", report$category)
     }
     if (!length(report$top_frames) || !grepl(want$frame, report$top_frames[[1]])) {
-      fail(cc, " ", san, ": frame 1 is ", report$top_frames[1])
+      problem(cc, " ", san, ": frame 1 is ", report$top_frames[1])
     }
     if (is.null(fingerprint_sanitizer(report))) {
-      fail(cc, " ", san, ": no fingerprint")
+      problem(cc, " ", san, ": no fingerprint")
     }
-    provenance <- c(
-      provenance,
-      sprintf("%-24s %-9s %-10s %s", name, cc, san, rt)
-    )
   }
 }
 
 writeLines(provenance, file.path(out_dir, "linux-captured.PROVENANCE"))
+if (length(problems)) {
+  fail(length(problems), " problem(s); the logs were kept")
+}
 say("")
 say("PASS: four real reports, each read to its known answer.")
