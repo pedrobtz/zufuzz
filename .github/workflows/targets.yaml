@@ -121,12 +121,18 @@ jobs:
           --seed="$ZUTOML_SEED" --execs="$ZUTOML_EXECS"
           --same-as=targets-out/clean-1/summary.json
 
+      # AFL++ names its files id:000000,...; an artifact cannot hold a
+      # colon in a path, so the tree travels as one archive.
+      - name: Pack the campaign
+        if: always()
+        run: tar -czf zutoml-campaign.tar.gz targets-out/ || true
+
       - name: Upload the campaign
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: zutoml-campaign
-          path: targets-out/
+          path: zutoml-campaign.tar.gz
           if-no-files-found: warn
 
   planted:
@@ -173,6 +179,14 @@ jobs:
       - name: Install zufuzz
         run: R CMD INSTALL --no-docs .
 
+      # TEMPORARY: the speed of an unsanitized build, for comparison.
+      - name: Unsanitized baseline (diagnosis)
+        run: |
+          mkdir -p "$RUNNER_TEMP/lib-plain"
+          R CMD INSTALL --no-docs --library="$RUNNER_TEMP/lib-plain" zutoml-src
+          R_LIBS=$RUNNER_TEMP/lib-plain Rscript tools/targets/zutoml/run.R \
+            --out=targets-out/plain --seed=1 --execs=3000 || true
+
       - name: Each planted defect, caught by its oracle
         run: |
           status=0
@@ -189,10 +203,16 @@ jobs:
           done
           exit $status
 
+      # AFL++ names its files id:000000,...; an artifact cannot hold a
+      # colon in a path, so the tree travels as one archive.
+      - name: Pack the planted runs
+        if: always()
+        run: tar -czf zutoml-planted.tar.gz targets-out/ || true
+
       - name: Upload the planted runs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: zutoml-planted
-          path: targets-out/
+          path: zutoml-planted.tar.gz
           if-no-files-found: warn
