@@ -35,7 +35,8 @@ fuzz(
 
 - ...:
 
-  Engine flags. Accepted and validated by the engine.
+  Engine flags. Accepted and validated by the engine. Run-once reads one
+  flag from `args`, libFuzzer's `-runs=N`: run at most N inputs.
 
 - engine:
 

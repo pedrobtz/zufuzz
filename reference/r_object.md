@@ -24,11 +24,11 @@ r_object(
 
 - max_len:
 
-  Longest vector or list to build.
+  Longest vector or list to build, up to `.Machine$integer.max`.
 
 - max_depth:
 
-  How deep lists may nest.
+  How deep lists may nest, from 0 to 100.
 
 - validity:
 

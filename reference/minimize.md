@@ -36,8 +36,10 @@ minimize(
 
 - runs:
 
-  Maximum number of candidates to try. Each one is a fresh process, so
-  this is the real cost control.
+  Maximum number of runs, at least 3, or `Inf` for no limit. Each run is
+  a fresh process, so this is the real cost control. One run confirms
+  the finding and one is kept back to reconfirm the result, so a budget
+  the reducer exhausts still ends with a confirmed answer.
 
 - accelerate:
 
@@ -46,7 +48,8 @@ minimize(
 
 - timeout:
 
-  Seconds allowed for each candidate.
+  Seconds allowed for each run, as in
+  [`replay()`](https://pedrobtz.github.io/zufuzz/reference/replay.md).
 
 ## Value
 

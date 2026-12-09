@@ -61,7 +61,6 @@ rather than the end of yours.</p>
 <span>  runs <span class="op">=</span> <span class="cn">Inf</span>,</span>
 <span>  artifact_dir <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  env <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/character.html" class="external-link">character</a></span><span class="op">(</span><span class="op">)</span>,</span>
-<span>  coverage <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  quiet <span class="op">=</span> <span class="cn">FALSE</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
@@ -83,7 +82,8 @@ rather than the end of yours.</p>
 
 
 <dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>
-<dd><p>Engine flags, as named arguments.</p></dd>
+<dd><p>Engine flags, as named arguments. <code>timeout</code> is in seconds on
+every engine; under <code>"afl"</code> it becomes afl-fuzz's <code>-t</code> in milliseconds.</p></dd>
 
 
 <dt id="arg-engine">engine<a class="anchor" aria-label="anchor" href="#arg-engine"></a></dt>
@@ -91,11 +91,12 @@ rather than the end of yours.</p>
 
 
 <dt id="arg-time-limit">time_limit<a class="anchor" aria-label="anchor" href="#arg-time-limit"></a></dt>
-<dd><p>Seconds before the campaign is stopped.</p></dd>
+<dd><p>Seconds before the campaign is stopped, or <code>Inf</code>.</p></dd>
 
 
 <dt id="arg-runs">runs<a class="anchor" aria-label="anchor" href="#arg-runs"></a></dt>
-<dd><p>Maximum inputs to try.</p></dd>
+<dd><p>Maximum inputs to try, or <code>Inf</code>. Under <code>"none"</code> the harness
+runs at most this many of its inputs; under <code>"afl"</code> it is <code>-E</code>.</p></dd>
 
 
 <dt id="arg-artifact-dir">artifact_dir<a class="anchor" aria-label="anchor" href="#arg-artifact-dir"></a></dt>
@@ -105,10 +106,6 @@ default, so a run cannot quietly litter the working directory.</p></dd>
 
 <dt id="arg-env">env<a class="anchor" aria-label="anchor" href="#arg-env"></a></dt>
 <dd><p>Named character vector of extra environment variables.</p></dd>
-
-
-<dt id="arg-coverage">coverage<a class="anchor" aria-label="anchor" href="#arg-coverage"></a></dt>
-<dd><p>Report coverage over the corpus after the run.</p></dd>
 
 
 <dt id="arg-quiet">quiet<a class="anchor" aria-label="anchor" href="#arg-quiet"></a></dt>

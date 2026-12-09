@@ -35,7 +35,8 @@ replay(harness, input, instrument = FALSE, expect = NULL, timeout = 60)
 
 - timeout:
 
-  Seconds before the child is killed.
+  Seconds before the child is killed. Every `timeout` in zufuzz is in
+  seconds.
 
 ## Value
 

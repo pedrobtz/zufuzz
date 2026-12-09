@@ -79,8 +79,10 @@ differently is rejected, however much smaller it is.</p>
 
 
 <dt id="arg-runs">runs<a class="anchor" aria-label="anchor" href="#arg-runs"></a></dt>
-<dd><p>Maximum number of candidates to try. Each one is a fresh
-process, so this is the real cost control.</p></dd>
+<dd><p>Maximum number of runs, at least 3, or <code>Inf</code> for no limit.
+Each run is a fresh process, so this is the real cost control. One run
+confirms the finding and one is kept back to reconfirm the result, so a
+budget the reducer exhausts still ends with a confirmed answer.</p></dd>
 
 
 <dt id="arg-accelerate">accelerate<a class="anchor" aria-label="anchor" href="#arg-accelerate"></a></dt>
@@ -89,7 +91,7 @@ with the gated reducer. The accelerator is never trusted on its own.</p></dd>
 
 
 <dt id="arg-timeout">timeout<a class="anchor" aria-label="anchor" href="#arg-timeout"></a></dt>
-<dd><p>Seconds allowed for each candidate.</p></dd>
+<dd><p>Seconds allowed for each run, as in <code><a href="replay.html">replay()</a></code>.</p></dd>
 
 </dl></div>
     <div class="section level2">

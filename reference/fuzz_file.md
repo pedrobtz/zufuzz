@@ -17,7 +17,6 @@ fuzz_file(
   runs = Inf,
   artifact_dir = NULL,
   env = character(),
-  coverage = FALSE,
   quiet = FALSE
 )
 ```
@@ -38,7 +37,8 @@ fuzz_file(
 
 - ...:
 
-  Engine flags, as named arguments.
+  Engine flags, as named arguments. `timeout` is in seconds on every
+  engine; under `"afl"` it becomes afl-fuzz's `-t` in milliseconds.
 
 - engine:
 
@@ -46,11 +46,12 @@ fuzz_file(
 
 - time_limit:
 
-  Seconds before the campaign is stopped.
+  Seconds before the campaign is stopped, or `Inf`.
 
 - runs:
 
-  Maximum inputs to try.
+  Maximum inputs to try, or `Inf`. Under `"none"` the harness runs at
+  most this many of its inputs; under `"afl"` it is `-E`.
 
 - artifact_dir:
 
@@ -60,10 +61,6 @@ fuzz_file(
 - env:
 
   Named character vector of extra environment variables.
-
-- coverage:
-
-  Report coverage over the corpus after the run.
 
 - quiet:
 
