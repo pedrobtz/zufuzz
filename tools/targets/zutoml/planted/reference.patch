@@ -1,0 +1,19 @@
+Planted defect for the reference oracle (roadmap Stage 16): an octal integer
+(0o17) is read in base 10, giving 17 where TOML and tomllib give 15. The
+value survives emit and parse unchanged and validates, so only the
+comparison with tomllib can see it. Applies to pedrobtz/zutoml at 22aad8d
+with git apply.
+
+diff --git a/src/ztm_value.c b/src/ztm_value.c
+index 3da2cbd..716a1f5 100644
+--- a/src/ztm_value.c
++++ b/src/ztm_value.c
+@@ -74,7 +74,7 @@ static ztm_status parse_integer(const unsigned char *s, size_t n, const ztm_toke
+     int base = 10;
+     if (n >= 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'o' || s[1] == 'b')) {
+         int (*digit)(unsigned char) = s[1] == 'x' ? is_hex : s[1] == 'o' ? is_oct : is_bin;
+-        base = s[1] == 'x' ? 16 : s[1] == 'o' ? 8 : 2;
++        base = s[1] == 'x' ? 16 : s[1] == 'o' ? 10 : 2;
+         k = digits_us(s + 2, n - 2, digit, buf);
+         /* Defence in depth: an empty digit string is refused by zufast too. */
+         if (!k)

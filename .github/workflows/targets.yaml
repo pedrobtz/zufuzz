@@ -1,0 +1,198 @@
+# zufuzz on a real package: zutoml under AFL++ (roadmap Stage 16, design 14
+# "First real target: zutoml"). zutoml is not a dependency of zufuzz in
+# either direction; everything here is tools/targets/zutoml/.
+#
+# campaign: zutoml from GitHub at ZUTOML_REF, built with ASan and UBSan and
+#   run with the runtime preloaded (sanitizer.yaml's sanitized worker path),
+#   under a seeded AFL++ campaign with a fixed execution budget (-s, -E).
+#   The harness carries two oracles (validate agrees with parse; the round
+#   trip), and reference.py replays the corpus through Python's tomllib
+#   afterwards. Run twice with the same -s and -E: the second must find the
+#   same fingerprints as the first.
+# planted: the same over three zutoml builds with one planted defect each
+#   (tools/targets/zutoml/planted/), and each must be caught by its oracle:
+#   what shows the oracles are not vacuous.
+#
+# On dispatch and in the full profile only (a pull request labelled
+# full-ci): `gh workflow run targets.yaml --ref <branch>`.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  workflow_dispatch:
+    inputs:
+      execs:
+        description: "AFL++ executions (-E) of the clean campaign"
+        required: false
+        default: "20000"
+
+name: targets
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # pedrobtz/zutoml main on 2026-12-09; the planted patches apply to it.
+  ZUTOML_REF: 22aad8da348d1aad577837e6d42ca39aefb3a71e
+  ZUTOML_SEED: 1
+
+jobs:
+  # ci.md: a documentation-only pull request skips the jobs below.
+  changes:
+    # Labels are decided here, without a runner (ci.md, Labels).
+    if: >-
+      github.event_name != 'pull_request'
+      || contains(github.event.pull_request.labels.*.name, 'full-ci')
+      || !(contains(github.event.pull_request.labels.*.name, 'ci:docs')
+        || contains(github.event.pull_request.labels.*.name, 'ci:minimal')
+        || contains(github.event.pull_request.labels.*.name, 'skip-ci:targets'))
+    uses: pedrobtz/r-actions/.github/workflows/changes.yml@v1
+    with:
+      name: targets
+      profile: auto
+
+  campaign:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.profile == 'full' }}
+    runs-on: ubuntu-latest
+    name: zutoml (afl++, asan+ubsan)
+    timeout-minutes: 120
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      AFL_SKIP_CPUFREQ: 1
+      ZUTOML_EXECS: ${{ inputs.execs || '20000' }}
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/checkout@v6
+        with:
+          repository: pedrobtz/zutoml
+          ref: ${{ env.ZUTOML_REF }}
+          path: zutoml-src
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::zufast
+          needs: check
+
+      - name: Install AFL++ and the ASan runtime
+        run: |
+          tools/ci/install-afl.sh
+          sudo apt-get install -y libasan8 || sudo apt-get install -y libasan6
+
+      - name: Install zufuzz
+        run: R CMD INSTALL --no-docs .
+
+      - name: Install zutoml with ASan and UBSan
+        run: |
+          runtime=$(tools/targets/zutoml/install-zutoml.sh zutoml-src "$RUNNER_TEMP/lib-clean" | tail -1)
+          echo "ZUTOML_ASAN_RUNTIME=$runtime" >> "$GITHUB_ENV"
+
+      # The oracle's oracle: tomllib, as reference.py reads it, against
+      # toml-test's expected values for every valid TOML 1.0.0 case.
+      - name: Check reference.py against toml-test
+        run: python3 -I tools/targets/zutoml/reference.py --self-test zutoml-src/tests/testthat/toml-test
+
+      - name: Campaign
+        env:
+          R_LIBS: ${{ runner.temp }}/lib-clean
+        run: >-
+          Rscript tools/targets/zutoml/run.R --out=targets-out/clean-1
+          --seed="$ZUTOML_SEED" --execs="$ZUTOML_EXECS"
+
+      - name: The same campaign again, for determinism
+        env:
+          R_LIBS: ${{ runner.temp }}/lib-clean
+        run: >-
+          Rscript tools/targets/zutoml/run.R --out=targets-out/clean-2
+          --seed="$ZUTOML_SEED" --execs="$ZUTOML_EXECS"
+          --same-as=targets-out/clean-1/summary.json
+
+      - name: Upload the campaign
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zutoml-campaign
+          path: targets-out/
+          if-no-files-found: warn
+
+  planted:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.profile == 'full' }}
+    runs-on: ubuntu-latest
+    name: planted defects caught
+    timeout-minutes: 90
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      AFL_SKIP_CPUFREQ: 1
+      # The seeds reach each planted defect, so a short campaign is enough
+      # to show the oracle firing under AFL++ as well as in run-once.
+      ZUTOML_PLANTED_EXECS: 2000
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/checkout@v6
+        with:
+          repository: pedrobtz/zutoml
+          ref: ${{ env.ZUTOML_REF }}
+          path: zutoml-src
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::zufast
+          needs: check
+
+      - name: Install AFL++ and the ASan runtime
+        run: |
+          tools/ci/install-afl.sh
+          sudo apt-get install -y libasan8 || sudo apt-get install -y libasan6
+
+      - name: Install zufuzz
+        run: R CMD INSTALL --no-docs .
+
+      - name: Each planted defect, caught by its oracle
+        run: |
+          status=0
+          for oracle in validate roundtrip reference; do
+            echo "::group::planted: $oracle"
+            lib="$RUNNER_TEMP/lib-$oracle"
+            runtime=$(tools/targets/zutoml/install-zutoml.sh zutoml-src "$lib" \
+              "$PWD/tools/targets/zutoml/planted/$oracle.patch" | tail -1)
+            ZUTOML_ASAN_RUNTIME=$runtime R_LIBS=$lib \
+              Rscript tools/targets/zutoml/run.R --out="targets-out/planted-$oracle" \
+              --seed="$ZUTOML_SEED" --execs="$ZUTOML_PLANTED_EXECS" \
+              --expect="$oracle" || status=1
+            echo "::endgroup::"
+          done
+          exit $status
+
+      - name: Upload the planted runs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zutoml-planted
+          path: targets-out/
+          if-no-files-found: warn
