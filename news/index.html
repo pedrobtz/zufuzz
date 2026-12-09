@@ -40,7 +40,8 @@
 
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.0.0.9000" id="zufuzz-0009000">zufuzz 0.0.0.9000<a class="anchor" aria-label="anchor" href="#zufuzz-0009000"></a></h2>
-<ul><li>
+<ul><li><p><code>fuzz(engine = "libfuzzer")</code> hands the campaign to the zufuzz.libfuzzer companion when it is installed: zufuzz builds the libFuzzer arguments and supplies the per-input call that reports an escaped error and writes its sidecar; the companion runs libFuzzer in the process. Without the companion it is an error of class <code>zufuzz_engine_unavailable</code>.</p></li>
+<li>
 <p>Native checks (roadmap Stage 15):</p>
 <ul><li>gcc’s UndefinedBehaviorSanitizer reports, which end without a <code>SUMMARY</code> line, are read: they used to parse to nothing, so a gcc UBSan finding had no category, location or fingerprint (<a href="https://github.com/pedrobtz/zufuzz/issues/57" class="external-link">#57</a>).</li>
 <li>A provider or counter region that cannot be allocated is an error of class <code>zufuzz_alloc_error</code>, and a failed provider holds no memory (<a href="https://github.com/pedrobtz/zufuzz/issues/52" class="external-link">#52</a>).</li>

@@ -2,6 +2,13 @@
 
 ## zufuzz 0.0.0.9000
 
+- `fuzz(engine = "libfuzzer")` hands the campaign to the
+  zufuzz.libfuzzer companion when it is installed: zufuzz builds the
+  libFuzzer arguments and supplies the per-input call that reports an
+  escaped error and writes its sidecar; the companion runs libFuzzer in
+  the process. Without the companion it is an error of class
+  `zufuzz_engine_unavailable`.
+
 - Native checks (roadmap Stage 15):
 
   - gcc’s UndefinedBehaviorSanitizer reports, which end without a

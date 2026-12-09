@@ -85,9 +85,10 @@ Other engines do not return.
   runs an artifact and how coverage over a corpus is reported.
 
 - `"afl"`, `"libfuzzer"` — a campaign. These require an engine that is
-  not part of this package; see the package documentation for how to
-  install one. A campaign never returns, so `fuzz()` refuses to start
-  one from an interactive session.
+  not part of this package: an AFL++ supervisor, or the zufuzz.libfuzzer
+  companion package, which runs libFuzzer in this process. A campaign
+  never returns, so `fuzz()` refuses to start one from an interactive
+  session.
 
 ## Examples
 

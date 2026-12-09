@@ -125,9 +125,9 @@ invisibly. Other engines do not return.</p>
 everywhere, and never terminates the process. This is how <code><a href="replay.html">replay()</a></code> runs
 an artifact and how coverage over a corpus is reported.</p></li>
 <li><p><code>"afl"</code>, <code>"libfuzzer"</code> — a campaign. These require an engine that is not
-part of this package; see the package documentation for how to install
-one. A campaign never returns, so <code>fuzz()</code> refuses to start one from an
-interactive session.</p></li>
+part of this package: an AFL++ supervisor, or the zufuzz.libfuzzer
+companion package, which runs libFuzzer in this process. A campaign never
+returns, so <code>fuzz()</code> refuses to start one from an interactive session.</p></li>
 </ul></div>
 
     <div class="section level2">
