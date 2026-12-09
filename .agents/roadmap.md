@@ -1,10 +1,17 @@
 # zufuzz 0.1.0 implementation roadmap
 
-**Status:** planned, third revision (CRAN package + companion engine package)
+**Status:** planned, fourth revision, 2026-12-09 (CRAN package + companion
+engine package). Re-planned after the standards retrofit (#37, #38) and the
+assurance audit (#83): the audit's 13 bugs and 31 test gaps become Stages
+13–15, zutoml becomes the first real target (Stages 16–17), and the release
+ends with the portfolio's closing stages (Assurance, Full CI, v0.1.0
+readiness, Review). Stages 0–12 keep their numbers.
 **Design:** [design.md](design.md) (packaging is §13, layering §15,
 execution models §4, sanitizers §10)
 **Release target:** `zufuzz 0.1.0` on **CRAN**; `zufuzz.libfuzzer 0.1.0` on
 r-universe
+**Tracking:** [v0.1.0 (#16)][i16], with one sub-issue per stage;
+[CRAN-submission (#92)][i92].
 
 Each stage leaves the package installable and tested, and does not pull work
 forward from later stages. A stage may be one commit or one pull request; it is
@@ -14,23 +21,20 @@ Two packages, two tracks. The CRAN core does not wait for the companion;
 Gate A now gates the companion only.
 
 ```text
-zufuzz (CRAN)                                   zufuzz.libfuzzer (r-universe)
-  0  foundation, CRAN-shaped                       E0  vendored libFuzzer, GCC + Apple clang
-  1  counter region + sink modes        ---------> E1  bridge: driver, unwind, signals, abort
-  2  instrumentation planning                      E2  in-process sidecars, gate, controls
-  3  transformation, coverage_out                       Gate A — bridge viable in R
-  4  fuzz() run-once, sidecars, replay()           E3  preload object, Configuration B
-  5  launcher, engines(), fuzz_function()          Track N — native coverage (Docker)
-  6  AFL++ worker protocol
-  7  minimize()
-  8  provider + object generation   (parallel, after 0)
-       Gate B — trustworthy R feedback  (needs an engine: AFL++ on CI, companion on CI)
-  9  comparison tracing (companion engine)
+zufuzz (CRAN)                         zufuzz.libfuzzer (r-universe)
+  0-8  done                             E0  vendored libFuzzer
+ 13  native correctness  (now)          E1  bridge: driver, unwind, signals
+ 14  R-layer correctness (now)          E2  sidecars, gate, controls
+ 15  native checks       (now)              Gate A — bridge viable in R
+ 16  zutoml, AFL++       (now)          E3  preload, Configuration B
+       Gate B — trustworthy R feedback (needs the companion)
+  9  comparison tracing (companion)
  10  sanitizer configurations, Docker image
  11  docs, CRAN preparation, CI smoke
  12  benchmarks
+ 17  zutoml under the companion
        Gate C — useful exploration
- 13  v0.1.0 readiness: release candidate + companion tag
+ 18  assurance  19  full CI  20  v0.1.0 readiness  21  review
 ```
 
 ## Working rules
@@ -62,7 +66,10 @@ zufuzz (CRAN)                                   zufuzz.libfuzzer (r-universe)
 
 ## Reading a red CI run
 
-Two things make a red build mean less than it looks, both observed:
+Two things make a red build mean less than it looks, both observed. The
+first describes the workflows before CI moved to r-actions on 2026-12-08
+(#38); r-actions now owns the repository setup, so it is history, kept for
+its lesson about assertions.
 
 - **`error-on: "warning"` promotes transient network failures.**
   `R CMD check` consults every configured repository when it checks for
@@ -133,33 +140,43 @@ S4/R6/RC instrumentation, and any campaign engine on Windows.
 
 0.2.0's scope is design §17 (property testing on the same bytes: `forall()`,
 the example database, in-process shrinking, coverage-steered generation). It
-has no stages here: a new roadmap plans it after Stage 13, from §17's
+has no stages here: a new roadmap plans it after Stage 21, from §17's
 proposed stage table and Gate P.
 
-## Progress tracker
+## Stages
 
-- [x] Stage 0 — Package foundation, CRAN-shaped
-- [x] Stage 1 — Counter region and sink modes
-- [x] Stage 2 — Instrumentation planning
-- [x] Stage 3 — Transformation, binding replacement, `coverage_out`
-- [x] Stage 4 — `fuzz()` run-once mode, sidecars, fingerprints, `replay()`
-- [x] Stage 5 — Launcher, `engines()`, `zufuzz_result`, `fuzz_function()`
-- [x] Stage 6 — AFL++ worker protocol
-- [x] Stage 7 — `minimize()`
-- [x] Stage 8 — FuzzedDataProvider and R object generation (parallel, after Stage 0)
-- [~] Gate B — Trustworthy R feedback (package-safety half passed)
-- [ ] Stage 9 — Comparison tracing (companion engine)
-- [~] Stage 10 — Sanitizer configurations and Docker image (worker path done)
-- [~] Stage 11 — Documentation, CRAN preparation, CI smoke workflow (CRAN checklist pending)
-- [~] Stage 12 — Benchmarks (overhead published; guided-vs-unguided pending)
-- [ ] Gate C — Useful exploration
-- [ ] Stage 13 — v0.1.0 readiness
-- [ ] Companion E0 — Foundation with vendored libFuzzer
-- [ ] Companion E1 — Bridge: driver, artifacts, signals, unwind
-- [ ] Companion E2 — In-process sidecars, fingerprint gate, per-input controls
-- [ ] Gate A — Bridge viable in R
-- [ ] Companion E3 — Preload object and Configuration B
-- [ ] Track N — Native coverage feasibility (parallel, after E1)
+Stages 13–16 need no companion and are the work to do now; 9, 10, 12 and
+17 wait for it. Gates are recorded in their sections, not as stages.
+
+<!-- markdownlint-disable MD013 MD060 -->
+| Stage | Title | CI | Issue | Pull request | Done |
+| --- | --- | --- | --- | --- | --- |
+| 0 | [Package foundation, CRAN-shaped](#stage-0--package-foundation-cran-shaped) | quick | [#17][i17] | | done |
+| 1 | [Counter region and sink modes](#stage-1--counter-region-and-sink-modes) | quick | [#18][i18] | | done |
+| 2 | [Instrumentation planning](#stage-2--instrumentation-planning) | quick | [#19][i19] | | done |
+| 3 | [Transformation, binding replacement, `coverage_out`](#stage-3--transformation-binding-replacement-coverage_out) | quick | [#20][i20] | | done |
+| 4 | [`fuzz()` run-once mode, sidecars, fingerprints, `replay()`](#stage-4--fuzz-run-once-mode-sidecars-fingerprints-replay) | quick | [#21][i21] | | done |
+| 5 | [Launcher, `engines()`, `zufuzz_result`, `fuzz_function()`](#stage-5--launcher-engines-zufuzz_result-fuzz_function) | quick | [#22][i22] | | done |
+| 6 | [AFL++ worker protocol](#stage-6--afl-worker-protocol) | quick | [#23][i23] | | done |
+| 7 | [`minimize()`](#stage-7--minimize) | quick | [#24][i24] | | done |
+| 8 | [FuzzedDataProvider and R object generation](#stage-8--fuzzeddataprovider-and-r-object-generation) | quick | [#25][i25] | | done |
+| 9 | [Comparison tracing (companion engine)](#stage-9--comparison-tracing-companion-engine) | full | [#26][i26] | |  |
+| 10 | [Sanitizer configurations and Docker image](#stage-10--sanitizer-configurations-and-docker-image) | full | [#27][i27] | | partly |
+| 11 | [Documentation, CRAN preparation, CI smoke workflow](#stage-11--documentation-cran-preparation-ci-smoke-workflow) | quick | [#28][i28] | | partly |
+| 12 | [Benchmarks](#stage-12--benchmarks) | quick | [#29][i29] | | partly |
+| 13 | [Native correctness: fork server, map and provider](#stage-13--native-correctness-fork-server-map-and-provider) | full | [#84][i84] | |  |
+| 14 | [R-layer correctness: fingerprints, minimize and instrumentation](#stage-14--r-layer-correctness-fingerprints-minimize-and-instrumentation) | quick | [#85][i85] | |  |
+| 15 | [Native checks: alloc-failure, mutation and fuzzing zufuzz](#stage-15--native-checks-alloc-failure-mutation-and-fuzzing-zufuzz) | quick | [#86][i86] | |  |
+| 16 | [First real target: zutoml under AFL++](#stage-16--first-real-target-zutoml-under-afl) | quick | [#87][i87] | |  |
+| 17 | [zutoml under the companion](#stage-17--zutoml-under-the-companion) | quick | [#88][i88] | |  |
+| 18 | [Assurance](#stage-18--assurance) | quick | [#89][i89] | |  |
+| 19 | [Full CI](#stage-19--full-ci) | full | [#90][i90] | |  |
+| 20 | [v0.1.0 readiness](#stage-20--v010-readiness) | full | [#30][i30] | |  |
+| 21 | [Review](#stage-21--review) | full | [#91][i91] | |  |
+<!-- markdownlint-enable MD013 MD060 -->
+
+Gate B (partly passed), Gate C and the companion track (E0–E3, Gate A,
+Track N) are below.
 
 ## Stage 0 — Package foundation, CRAN-shaped
 
@@ -645,6 +662,25 @@ before continuing.
 
 ## Stage 9 — Comparison tracing (companion engine)
 
+**Issue.** [#26][i26], sub-issue of [v0.1.0][i16].
+
+**CI.** `full — rewrites base comparisons in every instrumented function;
+Gate B's differential and the sanitizers must see it.`
+
+**Tests.**
+
+- Wrapper semantics: original and wrapped calls agree on value, visibility,
+  conditions and S4 `==` dispatch, the original closure being the reference;
+  `test-transform.R`.
+- Guidance: the magic-string, `%in%`, `switch` and fixed-`grepl` fixtures
+  solved under the companion with fixed `-seed`/`-runs`, and not by the
+  baseline; the companion's tests.
+- Fingerprints of instrumented and uninstrumented runs match;
+  `test-fingerprint.R`.
+- The registered region ([#74][i74]): `uninstrument()` while the
+  companion holds the region is refused, and ASan reports nothing; companion
+  C test and `test-counters.R`.
+
 **Depends on:** Gate B; companion E2
 **Status:** [ ] not started
 
@@ -667,6 +703,19 @@ match; and the same wrappers under `afl` are measured as pure overhead with no
 semantic change.
 
 ## Stage 10 — Sanitizer configurations and Docker image
+
+**Issue.** [#27][i27], sub-issue of [v0.1.0][i16].
+
+**CI.** `full — sanitizer configurations are what the stage tests.`
+
+**Tests.**
+
+- In the Docker image, a heap-overflow fixture's replay reproduces the same
+  `SUMMARY:` line under the worker path and both companion configurations;
+  `docker/verify-sanitizer-path.R`.
+- Stock R is reported unsanitized, never a silent pass; `test-sanitizer.R`.
+- A bare signal is recorded but not fingerprinted, and `minimize()` refuses
+  it; `test-minimize.R`.
 
 **Depends on:** Stage 6; companion E3 for the preload part
 **Status:** [~] the worker path, report parsing and detection are done; the
@@ -754,6 +803,17 @@ not fingerprinted, and `minimize()` refuses it.
 
 ## Stage 11 — Documentation, CRAN preparation, CI smoke workflow
 
+**Issue.** [#28][i28], sub-issue of [v0.1.0][i16].
+
+**CI.** `quick`.
+
+**Tests.**
+
+- README and vignettes build from a clean install with no engine; the
+  pkgdown workflow.
+- The smoke campaign fails when the campaign never started, rather than
+  passing; `fuzz-smoke.yaml`.
+
 **Depends on:** Stages 7–10
 **Status:** [~] docs, vignettes, pkgdown, the smoke workflow and every
 mechanical checklist item are done; what remains needs a real `Authors@R`
@@ -817,6 +877,15 @@ exactly like a clean run.
 
 ## Stage 12 — Benchmarks
 
+**Issue.** [#29][i29], sub-issue of [v0.1.0][i16].
+
+**CI.** `quick`: benchmarks run from `bench/`, not in CI.
+
+**Tests.**
+
+- Results reproduce from repository scripts: a second run of each script
+  gives the published numbers within the stated spread.
+
 **Depends on:** Stage 11
 **Status:** [~] overhead measured; guided-vs-unguided waits on the companion
 
@@ -865,34 +934,439 @@ RSS; publish configuration, raw results, and the analysis script.
 
 Complete when results reproduce from repository scripts.
 
+## Stage 13 — Native correctness: fork server, map and provider
+
+**Issue.** [#84][i84], sub-issue of [v0.1.0][i16].
+
+**Depends on:** Stage 8 · **Parallel:** needs no companion; start here.
+
+**CI.** `full — changes how the forked AFL child exits and the provider's C
+range arithmetic; ASan, valgrind and the afl-engine leg must see it.`
+
+**Goal.** The C layer keeps every promise the assurance audit found it
+breaking: a forked child leaves its parent's process state alone, the
+provider's results are always in range, and the AFL map is the size of the
+segment it writes.
+
+**Work.**
+
+- Fix [#39][i39] (a forked child's `quit()` deletes the parent's
+  `tempdir()`), [#40][i40] (provider range results and
+  `consume_bytes(NA)`), [#47][i47] (wrapping counters reported as
+  unreached), [#48][i48] (map size trusted from `AFL_MAP_SIZE`) and
+  [#51][i51] (no unload hook).
+- A mock AFL supervisor for the tests: a subprocess that speaks the fork
+  server's words over a pipe pair and can send short or partial words and
+  close early. It observes every word the worker writes and its exit.
+- The tests of the assurance gaps these fixes touch, listed below; each
+  closes its issue.
+
+**Tests.**
+
+- Child state after fork ([#39][i39], [#69][i69]): an AFL
+  campaign whose target writes a `tempfile()` and registers an exit
+  finalizer on every input ends in `budget`, and the parent's `tempdir()`
+  exists afterwards; in `test-afl.R` (afl-engine leg).
+- Provider ranges ([#40][i40]): results at and either side of the
+  int32 bounds and at `±DBL_MAX` lie in `[min, max]` and are never NA;
+  bounds an integer cannot hold, and an NA count, are classed errors;
+  known answers in `test-fdp.R`.
+- Provider counts ([#75][i75]): `clamp_count()` at 1e6 - 1, 1e6,
+  1e6 + 1; `consume_bytes()` at `remaining - 1`, `remaining`,
+  `remaining + 1`; `consume_int(bits)` at 0, 1, 31, 32, 33; known answers
+  in `test-fdp.R`.
+- Provider pointer ([#70][i70]): `readRDS()` of a serialised provider
+  gives the classed "no longer valid" error; a provider built from a
+  temporary survives `gc()` under ASan; `test-fdp.R`.
+- Map size ([#48][i48], [#77][i77]): sizes 1, 2, 63, 64, 65 and
+  65536 through the argument and `AFL_MAP_SIZE`; a variable larger than a
+  segment the test creates is refused; `test-counters.R`, `test-afl.R`.
+- Sites and region bounds ([#78][i78]): plans of 65535, 65536 and
+  65537 sites against a 64 KiB map; probes at ids n - 1, n, n + 1;
+  `test-counters.R`.
+- Counter region, AFL sink and shared-memory sequences ([#67][i67],
+  [#68][i68]): alloc, freeze, attach, thaw, uninstrument and probe in
+  out-of-order sequences, asserting the region after each step; `prev == 0`
+  in each forked child; one mapping after a double attach
+  (`/proc/self/maps`); `test-counters.R`, run under ASan by the sanitizer
+  job.
+- Reached at 256 hits ([#47][i47]): a branch executed 255, 256 and
+  257 times is reported reached by `coverage_out`; `test-coverage.R`.
+- Fork-server words ([#79][i79]): the mock supervisor sends 3, 4 and
+  5 bytes and closes early; the worker's exit and message are the
+  documented ones; `test-afl.R`, in a subprocess.
+- AFL input cap ([#80][i80]): inputs of 1e7 - 1, 1e7 and 1e7 + 1
+  bytes through stdin and through a file reach the target as the same bytes,
+  or the same classed refusal; `test-afl.R`.
+- Unload ([#51][i51]): `pkgload::unload()` in a subprocess restores
+  every instrumented binding and frees the region; `test-instrument.R`.
+
+**Exit criteria.**
+
+- Every `**Tests.**` line exists, compares against the named answer, and was
+  seen to fail against the unfixed code.
+- The bug issues and gap issues above are closed by the pull request, and
+  their rows in `.agents/assurance.md` name the tests instead of a gap.
+- The full profile and the afl-engine leg are green on the pull request.
+
+**Design.** [§4](design.md#4-execution-models) (worker protocol),
+[§6](design.md#6-coverage-representation),
+[§11](design.md#11-structured-inputs-bytes-to-r-values) (provider).
+
+## Stage 14 — R-layer correctness: fingerprints, minimize and instrumentation
+
+**Issue.** [#85][i85], sub-issue of [v0.1.0][i16].
+
+**Depends on:** Stage 8 · **Parallel:** needs no companion.
+
+**CI.** `quick`.
+
+**Goal.** The R layer gives the right answer at its edges: one defect has one
+fingerprint and two defects have two, `minimize()` keeps its budget promise,
+`instrument()` never loses its undo record, and the run-time state a campaign
+changes comes back.
+
+**Work.**
+
+- Fix [#41][i41] (`draw()` overflow), [#42][i42] (`minimize()`
+  budget), [#43][i43] (frame filter merges defects),
+  [#44][i44] (`fuzz_function()` harness), [#45][i45]
+  (`instrument()` undo record), [#46][i46] (gctorture step),
+  [#49][i49] (unused `coverage` argument) and [#50][i50]
+  (message in the R-error fingerprint).
+- Decide the covr claim ([#61][i61]): make `coverage_out` readable by
+  covr, or drop "covr-compatible" from design §3 and §6. Record the decision
+  in the design.
+- The tests of the assurance gaps these fixes touch.
+
+**Tests.**
+
+- Generator limits ([#41][i41], [#76][i76]): `bytes_needed` at
+  65535, 65536 and 65537; `max_len = 2^24` draws; `max_len` and `max_depth`
+  reached exactly and never exceeded through `draw()` and
+  `consume_object()`; `max_depth = 1e4` errors cleanly or succeeds;
+  `test-objects.R`.
+- `minimize()` budget ([#42][i42]): `runs = 3`, `runs = Inf`, and a
+  budget the reducer exhausts all end with a reconfirmed result;
+  `test-minimize.R`.
+- Distinct defects, distinct fingerprints ([#43][i43]): pairs of
+  captured reports for different defects (including `do_*`, `R_*`, `str*`
+  package frames) fingerprint apart; reruns of one defect fingerprint the
+  same; `test-sanitizer.R`.
+- Frame caps ([#82][i82]): tracebacks of 19, 20 and 21 frames and
+  sanitizer reports with 4, 5 and 6 informative frames; `test-fingerprint.R`,
+  `test-sanitizer.R`.
+- R-error fingerprint ([#50][i50]): two inputs reaching one `stop()`
+  with input in its message share a fingerprint, under `LANGUAGE=en` and
+  `LANGUAGE=fr`; `test-fingerprint.R`.
+- `fuzz_function()` ([#44][i44]): after one input the counters for the
+  target's own sites have moved; `fuzz_function(engine = "afl")` ends in
+  `budget`; `test-fuzz-function.R`, `test-afl.R`.
+- Instrumentation sequences ([#45][i45], [#71][i71]): a
+  model-based test over instrument, uninstrument, a transform mocked to fail
+  partway, and calls, against a model of which bindings are instrumented and
+  locked; `test-instrument.R`.
+- Campaign state ([#46][i46], [#72][i72]): a `before_each` that
+  errors leaves `in_fuzz` FALSE, the caller's gctorture step and the caller's
+  `.Random.seed` (absent if it was absent); `test-fuzz.R`.
+- Sidecar ([#60][i60]): every field read back with `jsonlite` equals
+  the finding; `test-sidecar.R`.
+- Signals ([#58][i58]): children killed by SIGSEGV, SIGABRT, SIGBUS
+  and SIGKILL decode to the signal sent; `test-sanitizer.R`.
+- Launcher children ([#73][i73]): an interrupted run and a target with
+  a sleeping grandchild leave no process; `test-launcher.R`.
+- Budgets and units ([#81][i81]): targets sleeping just under and just
+  over each `timeout` and `time_limit`; `runs = n` under `engine = "none"`;
+  one unit for `timeout`, decided and tested; `test-launcher.R`.
+- `coverage` argument and covr ([#49][i49], [#61][i61]): per the
+  decision, a report whose reached lines match `covr::package_coverage()` on
+  a fixture package, or the argument and the claim removed;
+  `test-coverage.R`.
+
+**Exit criteria.**
+
+- Every `**Tests.**` line exists, compares against the named answer, and was
+  seen to fail against the unfixed code.
+- The listed issues are closed by the pull request, and their rows in
+  `.agents/assurance.md` name the tests.
+- The quick profile is green.
+
+**Design.** [§3](design.md#3-harness-and-public-api),
+[§8](design.md#8-corpus-artifacts-metadata),
+[§9](design.md#9-reproduction-findings-minimization),
+[§10](design.md#10-native-code-sanitizers-native-coverage) (reports),
+[§12](design.md#12-launcher-results-ci).
+
+## Stage 15 — Native checks: alloc-failure, mutation and fuzzing zufuzz
+
+**Issue.** [#86][i86], sub-issue of [v0.1.0][i16].
+
+**Depends on:** Stage 13 · **Parallel:** needs no companion.
+
+**CI.** `quick`: the new workflows run on dispatch; their first dispatched
+runs green are exit criteria.
+
+**Goal.** The required checks the assurance file lists as gaps run, and
+zufuzz fuzzes its own parsers with oracles.
+
+**Work.**
+
+- `alloc-failure.yaml` calling r-actions `alloc-failure.yml`, with
+  `tools/alloc-exercise.R` ([#52][i52]).
+- `tools/fdp/`: a C++ driver that compiles LLVM's header-only
+  `FuzzedDataProvider.h` next to `src/fdp.c` and diffs them on random
+  inputs, method by method, with intended deviations listed and reasoned
+  ([#62][i62]). It builds without R, so `mutation.yaml` calls
+  r-actions `mutation.yml` over `src/fdp.c` and `src/counters.c` with it
+  ([#53][i53]).
+- `fuzz.yaml` calling r-actions `fuzz.yml`, with zufuzz harnesses for
+  `parse_sanitizer_log()`, the provider and `draw()`, and a reach floor
+  ([#54][i54], [#55][i55]).
+- Re-captured sanitizer logs from gcc and clang, ASan and UBSan, on Linux,
+  with provenance; the hand-written `asan-linux-over-r.log` replaced
+  ([#57][i57]).
+
+**Tests.**
+
+- Provider against LLVM ([#62][i62]): `tools/fdp/` diff, zero
+  unlisted differences over 10^6 random inputs per method.
+- Allocation failure ([#52][i52]): every allocation in
+  `tools/alloc-exercise.R` failed in turn, each ending in a classed R error
+  and no leak; seen failing by removing a `free()` before `Rf_error()`.
+- Mutation ([#53][i53]): survivors read and triaged in the pull
+  request; reported, never gated.
+- Fuzz harnesses ([#54][i54]): the sanitizer parser re-parses its own
+  formatted report to the same fields; provider results in range and equal
+  to LLVM's; `draw()` round-trips through `as_seed()`; seen failing by
+  re-introducing [#40][i40]'s NA.
+- Artifact names ([#59][i59]): FIPS 180-4 SHA-1 vectors and
+  `sha1sum` of a written artifact; `test-sidecar.R`.
+- UTF-8 filter ([#63][i63]): random code points through
+  `intToUtf8()` are kept exactly; the Markus Kuhn stress file's invalid
+  sequences are removed; `test-fdp.R`.
+- Sanitizer logs ([#57][i57]): the captured gcc and clang logs parse
+  to their known kind, category, location and frames; `test-sanitizer.R`.
+
+**Exit criteria.**
+
+- The quick profile is green, and dispatched runs of `alloc-failure.yaml`,
+  `mutation.yaml` and `fuzz.yaml` are green on the pull request's last
+  commit.
+- `.agents/assurance.md` marks `alloc-failure`, `mutation`, `fuzz` and
+  `fuzz-reach` done, and the listed gap issues are closed.
+
+**Design.** [§11](design.md#11-structured-inputs-bytes-to-r-values),
+[§10](design.md#10-native-code-sanitizers-native-coverage),
+[§14](design.md#14-validation-and-gates).
+
+## Stage 16 — First real target: zutoml under AFL++
+
+**Issue.** [#87][i87], sub-issue of [v0.1.0][i16].
+
+**Depends on:** Stages 13, 14 · **Parallel:** needs no companion.
+
+**CI.** `quick`: the campaign is the package's own `targets.yaml`, on
+dispatch and in the full profile only.
+
+**Goal.** zufuzz finds what a real package's own tests missed, or shows
+with numbers that it looked: a seeded AFL++ campaign over zutoml with
+oracles that know the answer.
+
+**Work.**
+
+- `tools/targets/zutoml/`: harnesses for `toml_parse()` with the
+  validate-agrees-with-parse and round-trip oracles of design §14, a seed
+  corpus from toml-test's valid and invalid documents, and a dictionary of
+  TOML punctuation and keywords.
+- `tools/targets/zutoml/reference.py`: replays a corpus through Python's
+  `tomllib` and compares acceptance and toml-test tagged JSON values with
+  zutoml's, with a deviations list for TOML-version features.
+- `targets.yaml` (own): installs zutoml from GitHub, runs the campaign under
+  the sanitized worker path with fixed `-s` and `-E`, then the reference
+  replay over the corpus, and uploads the artifacts and the
+  `coverage_out` report.
+- Findings filed in `pedrobtz/zutoml` with their minimized artifacts; the
+  campaign's numbers (executions, corpus size, sites reached of zutoml's R
+  code, findings) recorded in this stage.
+
+**Tests.**
+
+- The oracles are not vacuous: a zutoml build with one planted defect per
+  oracle (validate accepting what parse refuses; an emitter dropping a
+  trailing newline in a multiline string; a value parsed differently from
+  `tomllib`) is caught within the PR budget; the planted builds live in
+  `tools/targets/zutoml/planted/`.
+- The reference replay agrees with `tomllib` on toml-test's own corpus,
+  except the listed deviations.
+- The campaign is deterministic in its findings: two runs with the same
+  `-s` and `-E` find the same fingerprints.
+
+**Exit criteria.**
+
+- A dispatched `targets.yaml` run is green and its artifacts are attached to
+  the pull request.
+- Every finding is an issue in zutoml, or the stage records that the budget
+  found none, with the coverage reached.
+
+**Design.** [§14, First real target: zutoml](design.md#first-real-target-zutoml).
+
+## Stage 17 — zutoml under the companion
+
+**Issue.** [#88][i88], sub-issue of [v0.1.0][i16].
+
+**Depends on:** Stage 16; Stage 9; companion E3
+
+**CI.** `quick`: as Stage 16, in `targets.yaml`.
+
+**Goal.** The same zutoml harnesses under the companion with comparison
+tracing, and the guided-vs-unguided comparison on a real package that
+Gate C asks for.
+
+**Work.**
+
+- Run Stage 16's harnesses and corpus under the companion, and under the
+  unguided baseline, at equal executions and equal wall time, over at least
+  30 predeclared seeds.
+- Publish the comparison script, raw results and configuration under
+  `bench/zutoml/`.
+
+**Tests.**
+
+- The oracles and planted defects of Stage 16 under the companion.
+- Coverage beyond wrapper entry: the sites reached in zutoml's R code under
+  each arm, from `coverage_out`, compared at equal budget.
+
+**Exit criteria.**
+
+- The comparison reproduces from repository scripts and is recorded here.
+- Findings filed in zutoml as in Stage 16.
+
+**Design.** [§14](design.md#14-validation-and-gates).
+
 ## Gate C — Useful exploration
 
-**Depends on:** Stage 12
+**Depends on:** Stages 12, 17
 **Status:** [ ] not passed
 
 Pass when guided search shows a wall-time advantage on branch-heavy R code
 under at least one engine and discovers meaningful coverage beyond wrapper
-entry in the real package harness. If it fails, profile probe and protocol
-cost before touching mutation or scheduling — those belong to the engines.
+entry in the real package harness (zutoml, Stage 17). If it fails, profile
+probe and protocol cost before touching mutation or scheduling — those
+belong to the engines.
 
-## Stage 13 — v0.1.0 readiness
+## Stage 18 — Assurance
 
-**Depends on:** Gate C; Stages 0–12; companion E3
-**Status:** [ ] not started
+**Issue.** [#89][i89], sub-issue of [v0.1.0][i16].
+
+**Depends on:** Stages 13–17; companion E2
+
+**CI.** `quick`.
+
+**Goal.** `.agents/assurance.md` has no open gap that 0.1.0 needs: every row
+names a test that knows the answer, or is moved under "After 0.1.0" with a
+reason.
+
+**Work.**
+
+- Close the AFL gaps that need a real afl-fuzz: the edge map and
+  shared-memory attach against `afl-showmap` ([#56][i56]), `-x`, `-m`
+  and `-p` read back from `fuzzer_stats` ([#65][i65]), and
+  `minimize(accelerate = TRUE)` under afl-tmin ([#66][i66]), all in
+  the afl-engine leg.
+- Run Gate B's differential (`bench/gate-b-packages.R`) in the full profile
+  ([#64][i64]).
+- Read the mutation survivors, the fuzz reach report and the native
+  coverage gap list; file each one that is a missing oracle.
+
+**Tests.**
+
+- Edge map ([#56][i56]): `afl-showmap` tuples equal the sites the
+  counters report for a fixture harness, under SysV and POSIX shared
+  memory; `test-afl.R`.
+- afl-fuzz flags ([#65][i65]): `fuzzer_stats` records the dictionary,
+  memory limit and power schedule passed; `test-afl.R`.
+- afl-tmin ([#66][i66]): the accelerated result has the planted
+  crash's fingerprint and is no larger than the pure-R minimiser's;
+  `test-minimize.R`.
+- Rewrite semantics on real code ([#64][i64]): Gate B's packages show
+  zero differences instrumented and not; `gate-b.yaml` (own), full profile.
+
+**Exit criteria.**
+
+- `assurance.yml` green, and every remaining `gap #<issue>` closed or moved
+  under "After 0.1.0" with a reason.
+
+**Design.** [§14](design.md#14-validation-and-gates).
+
+## Stage 19 — Full CI
+
+**Issue.** [#90][i90], sub-issue of [v0.1.0][i16].
+
+**Depends on:** Stage 18
+
+**CI.** `full` (always).
+
+**Goal.** The full r-actions profile is green on the default branch's code.
+
+**Work.** Run the full profile (`full-ci`) and fix everything it finds:
+valgrind, ASan, every platform leg, `nosuggests`, `nold`, cran-special.
+Dispatch gctorture at step 20 and fix what it finds, with any open
+`gctorture` issue.
+
+**Tests.** No new behaviour; each fix carries the test that failed.
+
+**Exit criteria.** A full-profile run green on the pull request, a
+dispatched one green on the merge commit, and a dispatched step-20
+gctorture run green on the pull request's last commit.
+
+## Stage 20 — v0.1.0 readiness
+
+**Issue.** [#30][i30], sub-issue of [v0.1.0][i16].
+
+**Depends on:** Gates A, B, C; Stages 0–19; companion E3
+
+**CI.** `full` (always).
 
 Work: review every export, condition class, result field, sidecar schema, and
 documented limitation against the implementation; freeze instrumentation,
-provider, and protocol versions; run the full CI matrix, the Docker image
-tests, and the benchmarks; confirm generated data is build-ignored; set
-`Version: 0.1.0`, finalize `NEWS.md`; tag
-`zufuzz.libfuzzer 0.1.0` and confirm it builds on r-universe for Linux and
-macOS.
+provider, and protocol versions; run the Docker image tests and the
+benchmarks; confirm generated data is build-ignored; set `Version: 0.1.0`
+and the matching `NEWS.md` heading; `cran-comments.md` listing the r-actions
+CI legs as test environments; `urlchecker::url_check()` and
+`spelling::spell_check_package()` clean; tag `zufuzz.libfuzzer 0.1.0` and
+confirm it builds on r-universe for Linux and macOS.
 
-The submission (`pkg-submit`) follows this stage and is not part of it.
+**Tests.** No new behaviour.
 
 Complete when Gates A, B, C are recorded as passed, `R CMD check --as-cran`
-reports no NOTE but the new-submission one, the companion installs from
-`Additional_repositories` on a clean machine, and the package claims nothing deferred.
+reports no NOTE but the new-submission one and the documented
+`unlockBinding` one, the companion installs from `Additional_repositories`
+on a clean machine, the package claims nothing deferred, and a full-profile
+run is green on the merge commit.
+
+## Stage 21 — Review
+
+**Issue.** [#91][i91], sub-issue of [v0.1.0][i16].
+
+**Depends on:** Stage 20
+
+**CI.** `full` (always).
+
+**Goal.** The release candidate is reviewed twice, in this order:
+
+1. **Critical review**: `pkg-critical-review` (code, tests and style). Its
+   blocking and required findings become sub-issues of the Review issue and
+   are fixed together in one pull request that closes each of them.
+2. **CRAN review**: `pkg-cran-review`, run after those fixes, every FAIL and
+   WARN resolved.
+
+**Tests.** Each fix carries its test.
+
+**Exit criteria.** Every blocking and required review issue closed, the
+`pkg-cran-review` table clean, `NEWS.md` reflecting any user-visible fix,
+and a full-profile run green on the default branch, whose head becomes the
+release commit. No pull request closes the Review issue; the review skills
+do. The submission follows and is tracked in its own issue.
 
 ---
 
@@ -1048,3 +1522,74 @@ A developer can:
 
 Each is covered by deterministic automated tests, and items 1, 2, 4, 5, 9, and
 10 run inside `R CMD check` with no engine installed.
+
+<!-- Issue links, defined once. -->
+
+[i16]: https://github.com/pedrobtz/zufuzz/issues/16
+[i17]: https://github.com/pedrobtz/zufuzz/issues/17
+[i18]: https://github.com/pedrobtz/zufuzz/issues/18
+[i19]: https://github.com/pedrobtz/zufuzz/issues/19
+[i20]: https://github.com/pedrobtz/zufuzz/issues/20
+[i21]: https://github.com/pedrobtz/zufuzz/issues/21
+[i22]: https://github.com/pedrobtz/zufuzz/issues/22
+[i23]: https://github.com/pedrobtz/zufuzz/issues/23
+[i24]: https://github.com/pedrobtz/zufuzz/issues/24
+[i25]: https://github.com/pedrobtz/zufuzz/issues/25
+[i26]: https://github.com/pedrobtz/zufuzz/issues/26
+[i27]: https://github.com/pedrobtz/zufuzz/issues/27
+[i28]: https://github.com/pedrobtz/zufuzz/issues/28
+[i29]: https://github.com/pedrobtz/zufuzz/issues/29
+[i30]: https://github.com/pedrobtz/zufuzz/issues/30
+[i39]: https://github.com/pedrobtz/zufuzz/issues/39
+[i40]: https://github.com/pedrobtz/zufuzz/issues/40
+[i41]: https://github.com/pedrobtz/zufuzz/issues/41
+[i42]: https://github.com/pedrobtz/zufuzz/issues/42
+[i43]: https://github.com/pedrobtz/zufuzz/issues/43
+[i44]: https://github.com/pedrobtz/zufuzz/issues/44
+[i45]: https://github.com/pedrobtz/zufuzz/issues/45
+[i46]: https://github.com/pedrobtz/zufuzz/issues/46
+[i47]: https://github.com/pedrobtz/zufuzz/issues/47
+[i48]: https://github.com/pedrobtz/zufuzz/issues/48
+[i49]: https://github.com/pedrobtz/zufuzz/issues/49
+[i50]: https://github.com/pedrobtz/zufuzz/issues/50
+[i51]: https://github.com/pedrobtz/zufuzz/issues/51
+[i52]: https://github.com/pedrobtz/zufuzz/issues/52
+[i53]: https://github.com/pedrobtz/zufuzz/issues/53
+[i54]: https://github.com/pedrobtz/zufuzz/issues/54
+[i55]: https://github.com/pedrobtz/zufuzz/issues/55
+[i56]: https://github.com/pedrobtz/zufuzz/issues/56
+[i57]: https://github.com/pedrobtz/zufuzz/issues/57
+[i58]: https://github.com/pedrobtz/zufuzz/issues/58
+[i59]: https://github.com/pedrobtz/zufuzz/issues/59
+[i60]: https://github.com/pedrobtz/zufuzz/issues/60
+[i61]: https://github.com/pedrobtz/zufuzz/issues/61
+[i62]: https://github.com/pedrobtz/zufuzz/issues/62
+[i63]: https://github.com/pedrobtz/zufuzz/issues/63
+[i64]: https://github.com/pedrobtz/zufuzz/issues/64
+[i65]: https://github.com/pedrobtz/zufuzz/issues/65
+[i66]: https://github.com/pedrobtz/zufuzz/issues/66
+[i67]: https://github.com/pedrobtz/zufuzz/issues/67
+[i68]: https://github.com/pedrobtz/zufuzz/issues/68
+[i69]: https://github.com/pedrobtz/zufuzz/issues/69
+[i70]: https://github.com/pedrobtz/zufuzz/issues/70
+[i71]: https://github.com/pedrobtz/zufuzz/issues/71
+[i72]: https://github.com/pedrobtz/zufuzz/issues/72
+[i73]: https://github.com/pedrobtz/zufuzz/issues/73
+[i74]: https://github.com/pedrobtz/zufuzz/issues/74
+[i75]: https://github.com/pedrobtz/zufuzz/issues/75
+[i76]: https://github.com/pedrobtz/zufuzz/issues/76
+[i77]: https://github.com/pedrobtz/zufuzz/issues/77
+[i78]: https://github.com/pedrobtz/zufuzz/issues/78
+[i79]: https://github.com/pedrobtz/zufuzz/issues/79
+[i80]: https://github.com/pedrobtz/zufuzz/issues/80
+[i81]: https://github.com/pedrobtz/zufuzz/issues/81
+[i82]: https://github.com/pedrobtz/zufuzz/issues/82
+[i84]: https://github.com/pedrobtz/zufuzz/issues/84
+[i85]: https://github.com/pedrobtz/zufuzz/issues/85
+[i86]: https://github.com/pedrobtz/zufuzz/issues/86
+[i87]: https://github.com/pedrobtz/zufuzz/issues/87
+[i88]: https://github.com/pedrobtz/zufuzz/issues/88
+[i89]: https://github.com/pedrobtz/zufuzz/issues/89
+[i90]: https://github.com/pedrobtz/zufuzz/issues/90
+[i91]: https://github.com/pedrobtz/zufuzz/issues/91
+[i92]: https://github.com/pedrobtz/zufuzz/issues/92
