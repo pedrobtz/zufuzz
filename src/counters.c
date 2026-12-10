@@ -217,9 +217,13 @@ void zufuzz_trace_cmp(int kind, uint32_t site, const void *a, size_t an,
  * sink. Shared memory needs no holder: the supervisor owns it. */
 static SEXP zf_afl_holder = NULL;
 
-/* The call to R's cmp_hint(), built once and preserved, and the hints the
- * test hook has recorded (a pairlist with a dummy head), or NULL. */
+/* The call to R's cmp_hint(), built once and preserved, the namespace it is
+ * evaluated in (reachable through R's namespace registry, so not
+ * preserved), and the hints the test hook has recorded (a pairlist with a
+ * dummy head), or NULL. The call names cmp_hint by symbol, so the binding
+ * is read on each hint: a test's mock of it is the function that runs. */
 static SEXP zf_hint_call = NULL;
+static SEXP zf_hint_env = NULL;
 static SEXP zf_recorded = NULL;
 
 static void zf_release_holder(void) {
@@ -371,6 +375,7 @@ void zufuzz_counters_unload(void) {
         R_ReleaseObject(zf_hint_call);
         zf_hint_call = NULL;
     }
+    zf_hint_env = NULL;
     if (zf_recorded != NULL) {
         R_ReleaseObject(zf_recorded);
         zf_recorded = NULL;
@@ -405,10 +410,10 @@ SEXP zufuzz_thaw(void) {
  * returned, are its operands read for a hint, by cmp_hint() in R, which
  * evaluates nothing and signals nothing. */
 
-/* In base, so `quote` below is base's whatever the global environment
- * holds. */
+/* In zufuzz's namespace, whose parents reach base's before the global
+ * environment, so `quote` below is base's whatever the user defines. */
 static SEXP zf_hint_body(void *data) {
-    return Rf_eval((SEXP) data, R_BaseEnv);
+    return Rf_eval((SEXP) data, zf_hint_env);
 }
 
 static SEXP zf_hint_error(SEXP cond, void *data) {
@@ -425,13 +430,12 @@ SEXP zufuzz_cmp(SEXP site, SEXP info, SEXP call, SEXP rho) {
     if (zf_cmp_hook != NULL) {
         if (zf_hint_call == NULL) {
             SEXP name = PROTECT(Rf_mkString("zufuzz"));
-            SEXP ns = PROTECT(R_FindNamespace(name));
-            SEXP fn = PROTECT(Rf_eval(Rf_install("cmp_hint"), ns));
+            zf_hint_env = R_FindNamespace(name);
             SEXP hc = PROTECT(Rf_allocVector(LANGSXP, 6));
-            SETCAR(hc, fn);
+            SETCAR(hc, Rf_install("cmp_hint"));
             R_PreserveObject(hc);
             zf_hint_call = hc;
-            UNPROTECT(4);
+            UNPROTECT(2);
         }
         /* The call and the value are quoted: an argument of the call is
          * evaluated, and either can be language. */
