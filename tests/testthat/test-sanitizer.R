@@ -609,3 +609,81 @@ test_that("each captured Linux report reads to its known answer (#57)", {
     digests[["linux-clang-ubsan.log"]]
   ))
 })
+
+test_that("LD_PRELOAD is passed on as DYLD_INSERT_LIBRARIES on macOS only", {
+  base <- c(PATH = "/bin")
+  env <- c(LD_PRELOAD = "/lib/preload.so")
+  mac <- preload_for_child(c(base, env), env, sysname = "Darwin")
+  expect_identical(mac[["DYLD_INSERT_LIBRARIES"]], "/lib/preload.so")
+  expect_identical(mac[["LD_PRELOAD"]], "/lib/preload.so")
+  linux <- preload_for_child(c(base, env), env, sysname = "Linux")
+  expect_false("DYLD_INSERT_LIBRARIES" %in% names(linux))
+  expect_identical(linux, c(base, env))
+
+  # A DYLD_INSERT_LIBRARIES the caller gave is theirs, and an empty or
+  # missing LD_PRELOAD asks for nothing.
+  own <- c(env, DYLD_INSERT_LIBRARIES = "/lib/other.dylib")
+  expect_identical(
+    preload_for_child(c(base, own), own, sysname = "Darwin")[[
+      "DYLD_INSERT_LIBRARIES"
+    ]],
+    "/lib/other.dylib"
+  )
+  expect_identical(
+    preload_for_child(base, c(LD_PRELOAD = ""), sysname = "Darwin"),
+    base
+  )
+  expect_identical(preload_for_child(base, character(), "Darwin"), base)
+})
+
+test_that("a preload is found under each name that preloads", {
+  expect_identical(child_preload(c(LD_PRELOAD = "/a.so")), "/a.so")
+  expect_identical(child_preload(c(AFL_PRELOAD = "/b.so")), "/b.so")
+  expect_identical(child_preload(c(DYLD_INSERT_LIBRARIES = "/c.so")), "/c.so")
+  expect_identical(child_preload(c(LD_PRELOAD = "", X = "1")), character(0))
+  expect_identical(child_preload(c(ASAN_OPTIONS = "x")), character(0))
+  expect_identical(child_preload(character()), character(0))
+})
+
+test_that("a runtime preloaded into the child is judged in the child (#101)", {
+  rt <- asan_runtime_for_tests()
+  skip_if(is.null(rt), "no ASan runtime to preload (Linux with gcc only)")
+  opts <- sanitizer_options()
+
+  # This R has no runtime, but the child will: nothing to warn about, under
+  # either name. It warned before #101, judging this R.
+  expect_silent(warn_if_unsanitized(c(opts, LD_PRELOAD = rt)))
+  expect_silent(warn_if_unsanitized(c(opts, AFL_PRELOAD = rt)))
+  # A preload the dynamic linker cannot load leaves the child unsanitized,
+  # and that is said, about the child.
+  expect_warning(
+    warn_if_unsanitized(c(opts, LD_PRELOAD = "/nowhere/libasan.so.8")),
+    "loaded in the child"
+  )
+  # Without a preload it is still this R that is asked.
+  expect_warning(warn_if_unsanitized(opts), "loaded in this R")
+})
+
+test_that("fuzz_file() gives the child the runtime env preloads", {
+  skip_without_install()
+  rt <- asan_runtime_for_tests()
+  skip_if(is.null(rt), "no ASan runtime to preload (Linux with gcc only)")
+  out <- tempfile("zufuzz-maps-")
+  result <- expect_silent(fuzz_file(
+    harness("harness-maps.R"),
+    corpus = corpus_with(as.raw(1)),
+    env = c(sanitizer_options(), LD_PRELOAD = rt, ZUFUZZ_TEST_MAPS_OUT = out),
+    quiet = TRUE
+  ))
+  expect_identical(result$stop_reason, "budget")
+  expect_identical(readLines(out), "asan")
+
+  # The control: the same run without the preload has no runtime.
+  fuzz_file(
+    harness("harness-maps.R"),
+    corpus = corpus_with(as.raw(1)),
+    env = c(ZUFUZZ_TEST_MAPS_OUT = out),
+    quiet = TRUE
+  )
+  expect_identical(readLines(out), "none")
+})

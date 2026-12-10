@@ -1,5 +1,12 @@
 # zufuzz 0.0.0.9000
 
+* `fuzz_file(env =)` with sanitizer options and a preload (`LD_PRELOAD`,
+  `AFL_PRELOAD` or `DYLD_INSERT_LIBRARIES`) asks a fresh R started with that
+  environment whether it is sanitized, instead of warning that the calling
+  R has no runtime (#101). On macOS `LD_PRELOAD` is also passed to the child
+  as `DYLD_INSERT_LIBRARIES`. `vignette("sanitizers")` shows Configuration B
+  with the companion's `preload_path()`.
+
 * `minimize(accelerate = TRUE)` runs libFuzzer's `-minimize_crash` first
   when the zufuzz.libfuzzer companion is installed and the harness runs under
   it, under the fingerprint gate, before `afl-tmin` and the gated reducer.

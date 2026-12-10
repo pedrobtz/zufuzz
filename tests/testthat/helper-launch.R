@@ -70,3 +70,26 @@ pid_alive <- function(pid) {
     logical(1)
   ))
 }
+
+# The compiler's ASan runtime, for the preload tests: gcc's libasan, which
+# every Ubuntu gcc installs (libgcc-<v>-dev depends on it), or NULL. Not in
+# an R that already has a sanitizer runtime (the sanitizer jobs), where a
+# second one would abort the child before it starts.
+asan_runtime_for_tests <- function() {
+  if (!file.exists("/proc/self/maps") || sanitizer_status()$sanitized) {
+    return(NULL)
+  }
+  if (!nzchar(Sys.which("gcc"))) {
+    return(NULL)
+  }
+  rt <- suppressWarnings(tryCatch(
+    system2(
+      "gcc",
+      "-print-file-name=libasan.so",
+      stdout = TRUE,
+      stderr = FALSE
+    ),
+    error = function(e) character(0)
+  ))
+  if (length(rt) && file.exists(rt[[1L]])) rt[[1L]] else NULL
+}

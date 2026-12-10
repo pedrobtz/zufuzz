@@ -165,7 +165,21 @@ real process, and it is worth keeping.
 Parsing, fingerprinting and refusing to minimize are pure R and work
 everywhere, including on a report captured on another machine.
 
-Stock R plus a sanitized target package — which needs the runtime preloaded
-ahead of R, the way Atheris ships `asan_with_fuzzer.so` — is **not available
-in 0.1.0**. It requires the in-process companion engine, and
-`preload_path()` arrives with it.
+Stock R plus a sanitized target package (Configuration B) needs the runtime
+preloaded ahead of R, the way Atheris ships `asan_with_fuzzer.so`, and runs
+under the in-process companion, zufuzz.libfuzzer, whose `preload_path()` is
+the libFuzzer to put in front of the runtime, on Linux:
+
+```r
+runtime <- system("gcc -print-file-name=libasan.so", intern = TRUE)
+env <- sanitizer_options()
+env[["ASAN_OPTIONS"]] <- paste0(env[["ASAN_OPTIONS"]], ":verify_asan_link_order=0")
+env[["LD_PRELOAD"]] <- paste(zufuzz.libfuzzer::preload_path(), runtime, sep = ":")
+fuzz_file("harness.R", corpus = "corpus", env = env)
+```
+
+The runtime is the one of the compiler that built the target (clang's is
+`libclang_rt.asan-x86_64.so`). `fuzz_file()` judges whether that child is
+sanitized, not the R you call it from. On macOS `LD_PRELOAD` is passed on as
+`DYLD_INSERT_LIBRARIES`, which System Integrity Protection removes before R
+starts.

@@ -915,9 +915,41 @@ The R executable is not instrumented, so the ASan runtime must be loaded
 first via `LD_PRELOAD`, exactly as Atheris (`LD_PRELOAD=$(python -c 'import
 atheris; print(atheris.path())')/asan_with_fuzzer.so`) and Ruzzy
 (`LD_PRELOAD=$(ruby -e 'require "ruzzy"; print Ruzzy::ASAN_PATH')`) do.
-`zufuzz::preload_path()` returns the object to preload and `fuzz_file(env = )`
-sets it for the child. On macOS the equivalent is `DYLD_INSERT_LIBRARIES`,
-subject to SIP; Linux is the supported platform for B in 0.1.
+`zufuzz.libfuzzer::preload_path()` returns the object to preload and
+`fuzz_file(env = )` sets it for the child. On macOS the equivalent is
+`DYLD_INSERT_LIBRARIES`, subject to SIP; Linux is the supported platform for
+B in 0.1.
+
+Decided 2026-12-10 (companion E3), with the evidence in the companion's
+roadmap:
+
+- **The preload is libFuzzer and a small R-free glue, linked to no
+  sanitizer**, and Configuration B preloads it *ahead of* the ASan runtime of
+  the target's compiler:
+  `LD_PRELOAD="<preload_path()>:<runtime>"` with `verify_asan_link_order=0`
+  added to `ASAN_OPTIONS`. Reason: one object then serves GCC's `libasan` and
+  clang's runtime alike, where Atheris's merge of clang's static archive
+  would tie the install to one clang and serve no GCC target. Preloading the
+  runtime first keeps the trap (its weak sancov definitions win: one module,
+  the R one), and the preload first without the option makes ASan die at
+  startup ("does not come first in initial library list"). Switching the
+  check off is safe because the preload defines no function ASan intercepts
+  (no `malloc`, `free`, `memcmp`, `strcmp` and the like; the companion's
+  `test-preload.R` checks with `nm`), so the interceptors still come before
+  the C library.
+- **`fuzz_file(env = c(LD_PRELOAD = ...))` is the way to set it.** On macOS
+  zufuzz passes the value on as `DYLD_INSERT_LIBRARIES` too, unless the
+  caller gave that; SIP removes it on the way (`Rscript` starts R through
+  `/bin/sh`), so the outcome is the platform's. When `env` both asks for
+  sanitizer options and preloads something (`LD_PRELOAD`, `AFL_PRELOAD`,
+  `DYLD_INSERT_LIBRARIES`), the "no sanitizer runtime" warning is judged in
+  a fresh R started with that environment, by its `/proc/self/maps`, not in
+  the calling R, which has no runtime in Configuration B (#101).
+- **A target built with `-fsanitize=address` alone registers no counters**,
+  so under the companion's startup check (§10, "Verification") it warns
+  that no native counters appeared. That is expected: native coverage needs
+  `-fsanitize=address,fuzzer-no-link` (clang), which is Track N's question;
+  detection does not.
 
 **Runtime options that R needs:**
 
@@ -971,7 +1003,18 @@ needs the same: a `zufuzz_preload.so` built alongside its own shared object
 (libFuzzer + bridge glue, linked with `-fsanitize=address` when a sanitizer
 configuration is requested), returned by `preload_path()`. In Configuration A
 the preload still comes before the executable's dependencies, so it works
-there too. None of this exists in `zufuzz` itself, which is why the worker
+there too.
+
+Corrected 2026-12-10 (companion E3): "linked with `-fsanitize=address`" became
+"preloaded ahead of the runtime" (above), and Configuration A is two cases. A
+GCC-built sanitized R has `libasan.so` as a dependency, which the preload
+precedes (with `verify_asan_link_order=0`): it works there. A clang-built one
+(`rocker/r-devel-ubsan-clang`, r-hub's `clang-asan`) has the static runtime
+*inside the R executable*, which comes before every `LD_PRELOAD` object, so
+a target's callbacks bind to the executable's weak no-ops whatever is
+preloaded: detection works there, native coverage cannot. The companion's
+startup check says which case it is. Stage 10's image is the evidence for
+both. None of this exists in `zufuzz` itself, which is why the worker
 path is immune.
 
 Verification is mandatory and cheap: libFuzzer prints

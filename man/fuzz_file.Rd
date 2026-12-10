@@ -37,7 +37,15 @@ runs at most this many of its inputs; under \code{"afl"} it is \code{-E}.}
 \item{artifact_dir}{Where findings are collected. A temporary directory by
 default, so a run cannot quietly litter the working directory.}
 
-\item{env}{Named character vector of extra environment variables.}
+\item{env}{Named character vector of extra environment variables. To
+preload a sanitizer runtime, or the companion's
+\code{zufuzz.libfuzzer::preload_path()}, into the child (design section 10,
+Configuration B), give \code{LD_PRELOAD}; on macOS it is passed on as
+\code{DYLD_INSERT_LIBRARIES} too, which System Integrity Protection removes
+before R starts, so Linux is where it takes effect. When \code{env} asks for
+sanitizer options and preloads something, the warning about an
+unsanitized campaign is judged in a fresh R started with that
+environment, not in this one.}
 
 \item{quiet}{Suppress the summary.}
 }
