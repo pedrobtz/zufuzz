@@ -1544,7 +1544,9 @@ AFL++, and `replay()`.
 ### Gate A — Bridge viable in R
 
 **Depends on:** E2
-**Status:** [ ] not passed
+**Status:** [x] passed 2026-12-10, no platform dropped
+([zufuzz.libfuzzer#19](https://github.com/pedrobtz/zufuzz.libfuzzer/pull/19);
+the companion's roadmap has the measurements)
 
 Pass when every E1–E2 fixture behaves identically on Ubuntu (GCC) and macOS
 (Apple clang), with and without `LD_PRELOAD` of an ASan runtime on Linux, and
@@ -1552,6 +1554,19 @@ Pass when every E1–E2 fixture behaves identically on Ubuntu (GCC) and macOS
 memory beyond libFuzzer's own reporting. If the signal or unwind strategy
 fails on a platform, that platform is dropped from the companion rather than
 worked around in user documentation — zufuzz itself is unaffected.
+
+Result: every E1–E2 fixture's outcome (status, artifacts, sidecars, the lines
+printed) equalled plain Linux's on Ubuntu, on macOS arm64 with Apple clang,
+in the CRAN-like containers, and on Ubuntu with gcc's `libasan.so` preloaded;
+the signal reset and unwind protection hold on all of them. The parent of a
+`-fork=1 -ignore_crashes=1` campaign grew 0 KiB over 10 000 escaped errors on
+Ubuntu (VmRSS 87 936 KiB, open fds steady), 0 KiB over 1 000 on macOS arm64
+in CI and 4 KiB over 10 000 on macOS x86_64 (physical footprint), against a
+1 MiB limit. One difference was found and fixed in the companion
+(zufuzz.libfuzzer#20): under any sanitizer runtime libFuzzer's leak detection
+ran nearly every R input twice, breaking `before_each`, `rng_seed`,
+`gc_torture` and `coverage_out` against run-once; the companion now passes
+`-detect_leaks=0` first (design §4, "R-level determinism aids").
 
 ### Companion E3 — Preload object and Configuration B
 
