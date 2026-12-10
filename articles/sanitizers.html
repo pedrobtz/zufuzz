@@ -290,11 +290,23 @@ ordinary R error — already a finding.</li>
 </table>
 <p>Parsing, fingerprinting and refusing to minimize are pure R and work
 everywhere, including on a report captured on another machine.</p>
-<p>Stock R plus a sanitized target package — which needs the runtime
-preloaded ahead of R, the way Atheris ships
-<code>asan_with_fuzzer.so</code> — is <strong>not available in
-0.1.0</strong>. It requires the in-process companion engine, and
-<code>preload_path()</code> arrives with it.</p>
+<p>Stock R plus a sanitized target package (Configuration B) needs the
+runtime preloaded ahead of R, the way Atheris ships
+<code>asan_with_fuzzer.so</code>, and runs under the in-process
+companion, zufuzz.libfuzzer, whose <code>preload_path()</code> is the
+libFuzzer to put in front of the runtime, on Linux:</p>
+<div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">runtime</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/system.html" class="external-link">system</a></span><span class="op">(</span><span class="st">"gcc -print-file-name=libasan.so"</span>, intern <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
+<span><span class="va">env</span> <span class="op">&lt;-</span> <span class="fu">sanitizer_options</span><span class="op">(</span><span class="op">)</span></span>
+<span><span class="va">env</span><span class="op">[[</span><span class="st">"ASAN_OPTIONS"</span><span class="op">]</span><span class="op">]</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/paste.html" class="external-link">paste0</a></span><span class="op">(</span><span class="va">env</span><span class="op">[[</span><span class="st">"ASAN_OPTIONS"</span><span class="op">]</span><span class="op">]</span>, <span class="st">":verify_asan_link_order=0"</span><span class="op">)</span></span>
+<span><span class="va">env</span><span class="op">[[</span><span class="st">"LD_PRELOAD"</span><span class="op">]</span><span class="op">]</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/paste.html" class="external-link">paste</a></span><span class="op">(</span><span class="fu">zufuzz.libfuzzer</span><span class="fu">::</span><span class="fu">preload_path</span><span class="op">(</span><span class="op">)</span>, <span class="va">runtime</span>, sep <span class="op">=</span> <span class="st">":"</span><span class="op">)</span></span>
+<span><span class="fu"><a href="../reference/fuzz_file.html">fuzz_file</a></span><span class="op">(</span><span class="st">"harness.R"</span>, corpus <span class="op">=</span> <span class="st">"corpus"</span>, env <span class="op">=</span> <span class="va">env</span><span class="op">)</span></span></code></pre></div>
+<p>The runtime is the one of the compiler that built the target (clang’s
+is <code>libclang_rt.asan-x86_64.so</code>). <code><a href="../reference/fuzz_file.html">fuzz_file()</a></code>
+judges whether that child is sanitized, not the R you call it from. On
+macOS <code>LD_PRELOAD</code> is passed on as
+<code>DYLD_INSERT_LIBRARIES</code>, which System Integrity Protection
+removes before R starts.</p>
 </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>
     </nav></aside>

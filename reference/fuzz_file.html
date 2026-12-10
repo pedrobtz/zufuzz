@@ -105,7 +105,15 @@ default, so a run cannot quietly litter the working directory.</p></dd>
 
 
 <dt id="arg-env">env<a class="anchor" aria-label="anchor" href="#arg-env"></a></dt>
-<dd><p>Named character vector of extra environment variables.</p></dd>
+<dd><p>Named character vector of extra environment variables. To
+preload a sanitizer runtime, or the companion's
+<code>zufuzz.libfuzzer::preload_path()</code>, into the child (design section 10,
+Configuration B), give <code>LD_PRELOAD</code>; on macOS it is passed on as
+<code>DYLD_INSERT_LIBRARIES</code> too, which System Integrity Protection removes
+before R starts, so Linux is where it takes effect. When <code>env</code> asks for
+sanitizer options and preloads something, the warning about an
+unsanitized campaign is judged in a fresh R started with that
+environment, not in this one.</p></dd>
 
 
 <dt id="arg-quiet">quiet<a class="anchor" aria-label="anchor" href="#arg-quiet"></a></dt>
