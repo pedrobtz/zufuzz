@@ -369,6 +369,9 @@ The shared workflows this package calls:
 - `native-checks.yml`: `sanitizers.yml`, `valgrind.yml`, `lto.yml`,
   `gctorture.yml`, `rchk.yml`, `analyzers.yml` and `cran-special.yml` over
   the four C files.
+- `gctorture.yml`, dispatch only: `gctorture.yml` at a chosen step, 20 by
+  default, for a stage that changes the C layer to run before it merges:
+  `gh workflow run gctorture.yml --ref <branch> -f step=20`.
 - `coverage.yaml`: `coverage.yml` with `native: true`, pinned to a commit,
   with its badge on `gh-pages` because `main` takes no direct pushes.
 - `format.yaml`: `air format . --check`, gated by `changes.yml`.
