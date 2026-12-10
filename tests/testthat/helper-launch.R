@@ -48,6 +48,23 @@ corpus_of <- function(...) {
   dir
 }
 
+# ps(1) is the oracle for pid_alive(); skip where it cannot answer for this
+# very process (CI's gcc-asan container fails it with "Function not
+# implemented", #114).
+skip_without_ps <- function() {
+  me <- as.character(Sys.getpid())
+  out <- tryCatch(
+    suppressWarnings(system2(
+      "ps",
+      c("-p", me, "-o", "pid="),
+      stdout = TRUE,
+      stderr = FALSE
+    )),
+    error = function(e) character()
+  )
+  testthat::skip_if_not(me %in% trimws(out), "ps(1) cannot list this process")
+}
+
 # Whether a process is still running, asked of ps(1) rather than of
 # anything the launcher itself keeps. A zombie is dead: an orphan is reaped by
 # PID 1, and in a container PID 1 often never reaps, so a killed grandchild
@@ -79,6 +96,12 @@ asan_runtime_for_tests <- function() {
   if (!file.exists("/proc/self/maps") || sanitizer_status()$sanitized) {
     return(NULL)
   }
+  # clang links its ASan runtime into the R binary, where /proc/self/maps
+  # does not show it (#113): a second runtime preloaded into that R fails
+  # to start, so the tests that preload one need an R with none.
+  if (r_binary_has_asan()) {
+    return(NULL)
+  }
   if (!nzchar(Sys.which("gcc"))) {
     return(NULL)
   }
@@ -92,4 +115,14 @@ asan_runtime_for_tests <- function() {
     error = function(e) character(0)
   ))
   if (length(rt) && file.exists(rt[[1L]])) rt[[1L]] else NULL
+}
+
+r_binary_has_asan <- function() {
+  exe <- "/proc/self/exe"
+  size <- file.size(exe)
+  if (is.na(size)) {
+    return(FALSE)
+  }
+  length(grepRaw("AddressSanitizer", readBin(exe, "raw", size), fixed = TRUE)) >
+    0
 }

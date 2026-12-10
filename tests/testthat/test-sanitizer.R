@@ -480,6 +480,9 @@ test_that("children killed by a signal decode to the signal sent", {
       c("-c", sprintf("kill -%s $$", sig)),
       error_on_status = FALSE
     )
+    # The kernel is the oracle; where the shell cannot signal itself (CI's
+    # gcc-asan container, #114) there is nothing to compare with.
+    skip_if(direct$status >= 0L, "sh cannot signal itself here")
     number <- -direct$status
     # The shell's own table names that number, in dash and in bash alike;
     # dash does not map a name to its number.
