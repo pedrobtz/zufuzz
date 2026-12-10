@@ -42,8 +42,13 @@ instrumentation_disabled <- function() {
 #'
 #' @param ... Selections, as strings: `"pkg::fn"`, `"pkg:::internal"`, or the
 #'   name of a function in the calling environment.
-#' @param compare Reserved for comparison tracing, which arrives with the
-#'   engine that can forward it. Accepted now so harnesses need not change.
+#' @param compare Trace comparisons: `==`, `!=`, `identical()`, `%in%`,
+#'   `startsWith()`, `endsWith()` and fixed `grepl()`/`regexpr()` in an `if`
+#'   or `while` condition, and a `switch()` with named alternatives. Each
+#'   still evaluates its call once, as written; under the `zufuzz.libfuzzer`
+#'   engine, literal and variable operands are also handed to libFuzzer, so
+#'   it can find a magic value it would not reach by coverage alone. Other
+#'   engines ignore them. `FALSE` leaves comparisons as written.
 #' @return The [instrumentation_report()], invisibly.
 #' @export
 #' @examples
@@ -56,9 +61,18 @@ instrument <- function(..., compare = TRUE) {
   if (instrumentation_disabled() || !length(specs)) {
     return(invisible(instrumentation_report()))
   }
+  check_flag(compare, "compare")
   envir <- parent.frame()
   selections <- lapply(specs, resolve_selection, envir = envir)
-  apply_instrumentation(selections)
+  apply_instrumentation(with_compare(selections, compare))
+}
+
+# Each selection remembers whether its comparisons are traced.
+with_compare <- function(selections, compare) {
+  lapply(selections, function(s) {
+    s$compare <- compare
+    s
+  })
 }
 
 #' @rdname instrument
@@ -76,10 +90,10 @@ instrument_package <- function(
   if (instrumentation_disabled()) {
     return(invisible(instrumentation_report()))
   }
-  apply_instrumentation(select_packages(
-    pkg,
-    exclude = exclude,
-    recursive = recursive
+  check_flag(compare, "compare")
+  apply_instrumentation(with_compare(
+    select_packages(pkg, exclude = exclude, recursive = recursive),
+    compare
   ))
 }
 
@@ -95,9 +109,10 @@ instrument_all <- function(
   if (instrumentation_disabled()) {
     return(invisible(instrumentation_report()))
   }
-  apply_instrumentation(select_all(
-    exclude = exclude,
-    include_base = include_base
+  check_flag(compare, "compare")
+  apply_instrumentation(with_compare(
+    select_all(exclude = exclude, include_base = include_base),
+    compare
   ))
 }
 
@@ -232,11 +247,24 @@ jit_level <- function() {
 #' Restore every instrumented binding
 #'
 #' Mostly for tests and interactive work: a campaign process exits rather than
-#' tidying up.
+#' tidying up. Refused, with an error of class `zufuzz_region_in_use`, while
+#' the libFuzzer engine holds the counter region.
 #'
 #' @return Invisibly, the number of bindings restored.
 #' @export
 uninstrument <- function() {
+  # The libFuzzer engine registered the region and reads it around every
+  # input; restoring the bindings and freeing it under the engine would
+  # leave it a dangling pointer (#74). Refused before anything changes.
+  if (identical(counter_sink(), "libfuzzer")) {
+    zufuzz_abort(
+      paste0(
+        "zufuzz: the libFuzzer engine holds the counter region; ",
+        "uninstrument() cannot run during a campaign"
+      ),
+      "zufuzz_region_in_use"
+    )
+  }
   n <- 0L
   for (r in state$replaced) {
     ok <- tryCatch(

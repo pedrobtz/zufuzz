@@ -485,8 +485,21 @@ inline int &hook_calls() {
     static int n = 0;
     return n;
 }
-inline void hook(uintptr_t, const void *, const void *, size_t, int) {
+// What the hook was last given, to check it arrives unchanged.
+struct HookSeen {
+    int kind;
+    uint32_t site;
+    const void *a, *b;
+    size_t an, bn;
+};
+inline HookSeen &hook_seen() {
+    static HookSeen h = {0, 0, nullptr, nullptr, 0, 0};
+    return h;
+}
+inline void hook(int kind, uint32_t site, const void *a, size_t an,
+                 const void *b, size_t bn) {
     hook_calls()++;
+    hook_seen() = {kind, site, a, b, an, bn};
 }
 
 // Applies one operation to the real counters and to the model, then
@@ -583,17 +596,33 @@ inline void counter_op(CounterModel &m, int op, uint32_t arg,
     case C_HOOK: {
         int before = hook_calls();
         bool on = arg & 1;
+        static const char lhs[] = "abc", rhs[] = "zufuzz";
+        int kind = 1 + (int) ((arg >> 1) % 3);
+        uint32_t site = (uint32_t) (arg >> 3);
         zufuzz_set_cmp_hook(on ? hook : nullptr);
-        zufuzz_trace_cmp(0, "a", "b", 1, 0);
+        if (zufuzz_cmp_hooked() != (int) on) {
+            fail(in, "counters: zufuzz_cmp_hooked() says %d, not %d",
+                 zufuzz_cmp_hooked(), (int) on);
+        }
+        zufuzz_trace_cmp(kind, site, lhs, 3, rhs, 6);
         if (hook_calls() != before + (on ? 1 : 0)) {
             fail(in, "counters: the comparison hook ran %d times, not %d",
                  hook_calls() - before, on ? 1 : 0);
+        }
+        const HookSeen &h = hook_seen();
+        if (on && (h.kind != kind || h.site != site || h.a != lhs ||
+                   h.an != 3 || h.b != rhs || h.bn != 6)) {
+            fail(in, "counters: the comparison hook was not given its "
+                 "arguments unchanged");
         }
         break;
     }
     case C_CLEAR:
         zf_counters_clear();
         m = CounterModel();
+        if (zufuzz_cmp_hooked()) {
+            fail(in, "counters: clearing left the comparison hook installed");
+        }
         break;
     default:
         break;

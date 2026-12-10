@@ -49,11 +49,10 @@ static uint8_t *zf_afl_map = NULL;
 static size_t zf_afl_mask = 0;
 static uint32_t zf_afl_prev = 0;
 
-/* Comparison forwarding (design section 5).  Stage 9 has the companion
- * install a hook here that forwards operand bytes to libFuzzer's
- * __sanitizer_weak_hook_* functions.  Until then, and under every other
- * sink, the call is a no-op -- but the call site exists from now on, so the
- * rewrite in Stage 9 changes only what the hook does, never where it is. */
+/* Comparison forwarding (design section 5, Stage 9).  The companion
+ * installs a hook here that forwards operand bytes to libFuzzer's
+ * __sanitizer_weak_hook_* functions.  Under every other sink there is no
+ * hook, and a comparison site only evaluates its call. */
 static zufuzz_cmp_hook_fn zf_cmp_hook = NULL;
 
 /* Hot path: one call per instrumented branch, so it stays branch-predictable
@@ -193,12 +192,16 @@ void zufuzz_set_cmp_hook(zufuzz_cmp_hook_fn fn) {
     zf_cmp_hook = fn;
 }
 
-/* Called by the comparison wrappers planted in Stage 9. Forwards only when a
+int zufuzz_cmp_hooked(void) {
+    return zf_cmp_hook != NULL;
+}
+
+/* Called for each hint a comparison site gives. Forwards only when a
  * companion is attached; otherwise the comparison is simply not traced. */
-void zufuzz_trace_cmp(uintptr_t pc, const void *a, const void *b, size_t n,
-                      int result) {
+void zufuzz_trace_cmp(int kind, uint32_t site, const void *a, size_t an,
+                      const void *b, size_t bn) {
     if (zf_cmp_hook != NULL) {
-        zf_cmp_hook(pc, a, b, n, result);
+        zf_cmp_hook(kind, site, a, an, b, bn);
     }
 }
 
@@ -213,6 +216,11 @@ void zufuzz_trace_cmp(uintptr_t pc, const void *a, const void *b, size_t n,
 /* The raw vector an AFL map borrows in tests, preserved while it is the
  * sink. Shared memory needs no holder: the supervisor owns it. */
 static SEXP zf_afl_holder = NULL;
+
+/* The call to R's cmp_hint(), built once and preserved, and the hints the
+ * test hook has recorded (a pairlist with a dummy head), or NULL. */
+static SEXP zf_hint_call = NULL;
+static SEXP zf_recorded = NULL;
 
 static void zf_release_holder(void) {
     if (zf_afl_holder != NULL) {
@@ -359,6 +367,14 @@ SEXP zufuzz_sink_prev(void) {
 /* From R_unload_zufuzz(): free the region and release the preserved map. */
 void zufuzz_counters_unload(void) {
     zf_release_holder();
+    if (zf_hint_call != NULL) {
+        R_ReleaseObject(zf_hint_call);
+        zf_hint_call = NULL;
+    }
+    if (zf_recorded != NULL) {
+        R_ReleaseObject(zf_recorded);
+        zf_recorded = NULL;
+    }
     zf_counters_clear();
 }
 
@@ -376,6 +392,165 @@ SEXP zufuzz_thaw(void) {
     zf_release_holder();
     zf_counters_thaw();
     return R_NilValue;
+}
+
+/* -- comparison sites (Stage 9) -------------------------------------------
+ *
+ * A comparison site in instrumented code is
+ *   .Call(<C_zufuzz_cmp>, id, info, quote(<the original call>), environment())
+ * Its call is evaluated here, in the caller's frame, exactly as written: a
+ * .Call adds no frame to sys.calls(), so conditions, dispatch, substitute()
+ * and the stack are what they are uninstrumented (design section 5,
+ * 2026-12-10). Only when a hook is installed, and only after the call has
+ * returned, are its operands read for a hint, by cmp_hint() in R, which
+ * evaluates nothing and signals nothing. */
+
+/* In base, so `quote` below is base's whatever the global environment
+ * holds. */
+static SEXP zf_hint_body(void *data) {
+    return Rf_eval((SEXP) data, R_BaseEnv);
+}
+
+static SEXP zf_hint_error(SEXP cond, void *data) {
+    (void) cond;
+    (void) data;
+    return R_NilValue;
+}
+
+SEXP zufuzz_cmp(SEXP site, SEXP info, SEXP call, SEXP rho) {
+    if (TYPEOF(rho) != ENVSXP) {
+        Rf_error("zufuzz: a comparison site needs its caller's environment");
+    }
+    SEXP value = PROTECT(Rf_eval(call, rho));
+    if (zf_cmp_hook != NULL) {
+        if (zf_hint_call == NULL) {
+            SEXP name = PROTECT(Rf_mkString("zufuzz"));
+            SEXP ns = PROTECT(R_FindNamespace(name));
+            SEXP fn = PROTECT(Rf_eval(Rf_install("cmp_hint"), ns));
+            SEXP hc = PROTECT(Rf_allocVector(LANGSXP, 6));
+            SETCAR(hc, fn);
+            R_PreserveObject(hc);
+            zf_hint_call = hc;
+            UNPROTECT(4);
+        }
+        /* The call and the value are quoted: an argument of the call is
+         * evaluated, and either can be language. */
+        SEXP q_call = PROTECT(Rf_lang2(R_QuoteSymbol, call));
+        SEXP q_value = PROTECT(Rf_lang2(R_QuoteSymbol, value));
+        SEXP args = CDR(zf_hint_call);
+        SETCAR(args, site);
+        SETCADR(args, info);
+        SETCADDR(args, q_call);
+        SETCADDDR(args, rho);
+        SETCAD4R(args, q_value);
+        /* cmp_hint() catches its own conditions; this is the backstop, so
+         * that a hint can never turn into an error in the target. */
+        R_tryCatchError(zf_hint_body, zf_hint_call, zf_hint_error, NULL);
+        for (SEXP a = args; a != R_NilValue; a = CDR(a)) {
+            SETCAR(a, R_NilValue);
+        }
+        UNPROTECT(2);
+    }
+    UNPROTECT(1);
+    return value;
+}
+
+/* One hint, from cmp_hint(): raw a and b for BYTES and MEMMEM, one double
+ * each, a whole number, for INT. */
+SEXP zufuzz_cmp_send(SEXP kind_, SEXP site_, SEXP a, SEXP b) {
+    int kind = Rf_asInteger(kind_);
+    int site = Rf_asInteger(site_);
+    if (site == NA_INTEGER || site < 0) {
+        Rf_error("zufuzz: invalid comparison site id");
+    }
+    if (kind == ZUFUZZ_CMP_INT) {
+        if (TYPEOF(a) != REALSXP || TYPEOF(b) != REALSXP || XLENGTH(a) != 1 ||
+            XLENGTH(b) != 1) {
+            Rf_error("zufuzz: an integer hint is two single numbers");
+        }
+        double x = REAL(a)[0], y = REAL(b)[0];
+        /* Whole numbers in int64_t's range only: the conversion of anything
+         * else is undefined. */
+        if (!(x >= -9223372036854775808.0 && x < 9223372036854775808.0) ||
+            !(y >= -9223372036854775808.0 && y < 9223372036854775808.0)) {
+            return R_NilValue;
+        }
+        int64_t ia = (int64_t) x, ib = (int64_t) y;
+        zufuzz_trace_cmp(kind, (uint32_t) site, &ia, sizeof ia, &ib,
+                         sizeof ib);
+        return R_NilValue;
+    }
+    if (kind != ZUFUZZ_CMP_BYTES && kind != ZUFUZZ_CMP_MEMMEM) {
+        Rf_error("zufuzz: unknown comparison hint kind");
+    }
+    if (TYPEOF(a) != RAWSXP || TYPEOF(b) != RAWSXP) {
+        Rf_error("zufuzz: a byte hint is two raw vectors");
+    }
+    zufuzz_trace_cmp(kind, (uint32_t) site, RAW(a), (size_t) XLENGTH(a),
+                     RAW(b), (size_t) XLENGTH(b));
+    return R_NilValue;
+}
+
+/* Tests only: whether a hook is installed, and a hook that records what it
+ * is given, so the suite can see the hints without the companion. */
+
+static void zf_record_hook(int kind, uint32_t site, const void *a, size_t an,
+                           const void *b, size_t bn) {
+    if (zf_recorded == NULL) {
+        return;
+    }
+    /* Kept as a pairlist built in C: no R evaluation inside a hook. */
+    SEXP ra = PROTECT(Rf_allocVector(RAWSXP, (R_xlen_t) an));
+    SEXP rb = PROTECT(Rf_allocVector(RAWSXP, (R_xlen_t) bn));
+    if (an > 0) {
+        memcpy(RAW(ra), a, an);
+    }
+    if (bn > 0) {
+        memcpy(RAW(rb), b, bn);
+    }
+    SEXP entry = PROTECT(Rf_allocVector(VECSXP, 4));
+    SET_VECTOR_ELT(entry, 0, Rf_ScalarInteger(kind));
+    SET_VECTOR_ELT(entry, 1, Rf_ScalarInteger((int) site));
+    SET_VECTOR_ELT(entry, 2, ra);
+    SET_VECTOR_ELT(entry, 3, rb);
+    SEXP cell = PROTECT(Rf_cons(entry, CDR(zf_recorded)));
+    SETCDR(zf_recorded, cell);
+    UNPROTECT(4);
+}
+
+SEXP zufuzz_cmp_record(SEXP on_) {
+    int on = Rf_asLogical(on_);
+    SEXP out = R_NilValue;
+    if (zf_recorded != NULL) {
+        /* Newest first in the pairlist; oldest first in the result. */
+        R_xlen_t n = 0;
+        for (SEXP c = CDR(zf_recorded); c != R_NilValue; c = CDR(c)) {
+            n++;
+        }
+        out = PROTECT(Rf_allocVector(VECSXP, n));
+        for (SEXP c = CDR(zf_recorded); c != R_NilValue; c = CDR(c)) {
+            SET_VECTOR_ELT(out, --n, CAR(c));
+        }
+        R_ReleaseObject(zf_recorded);
+        zf_recorded = NULL;
+        UNPROTECT(1);
+    }
+    PROTECT(out);
+    if (on == TRUE) {
+        SEXP head = PROTECT(Rf_cons(R_NilValue, R_NilValue));
+        R_PreserveObject(head);
+        zf_recorded = head;
+        UNPROTECT(1);
+        zufuzz_set_cmp_hook(zf_record_hook);
+    } else {
+        zufuzz_set_cmp_hook(NULL);
+    }
+    UNPROTECT(1);
+    return out;
+}
+
+SEXP zufuzz_cmp_is_hooked(void) {
+    return Rf_ScalarLogical(zufuzz_cmp_hooked());
 }
 
 /* Proves the registration path the companion will use, without building a

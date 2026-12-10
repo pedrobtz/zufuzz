@@ -39,6 +39,12 @@ attach_with_env <- function(id, map_size) {
 
 int_max_r <- .Machine$integer.max
 
+# uninstrument() is refused while the libFuzzer sink holds the region (#74),
+# so a test that attached it lets it go first: counter_thaw() stands for
+# the engine having ended, which in a real campaign ends the process.
 clean_slate <- function() {
+  if (identical(counter_sink(), "libfuzzer")) {
+    counter_thaw()
+  }
   uninstrument()
 }

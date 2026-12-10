@@ -47,6 +47,10 @@ static const R_CallMethodDef call_methods[] = {
     {"zufuzz_afl_child_done", (DL_FUNC) &zufuzz_afl_child_done, 0},
     {"zufuzz_afl_detach", (DL_FUNC) &zufuzz_afl_detach, 0},
     {"zufuzz_sink_prev", (DL_FUNC) &zufuzz_sink_prev, 0},
+    {"zufuzz_cmp", (DL_FUNC) &zufuzz_cmp, 4},
+    {"zufuzz_cmp_send", (DL_FUNC) &zufuzz_cmp_send, 4},
+    {"zufuzz_cmp_record", (DL_FUNC) &zufuzz_cmp_record, 1},
+    {"zufuzz_cmp_is_hooked", (DL_FUNC) &zufuzz_cmp_is_hooked, 0},
     {NULL, NULL, 0}
 };
 
@@ -60,7 +64,7 @@ attribute_visible void R_init_zufuzz(DllInfo *dll) {
 
     /* The companion's half of the seam. It reads the region and registers it
      * with libFuzzer on its own side; it installs the comparison hook that
-     * Stage 9's wrappers forward through. Neither symbol is a sanitizer
+     * Stage 9's comparison sites forward through (zufuzz_core.h). Neither symbol is a sanitizer
      * symbol, which is the point. */
     R_RegisterCCallable("zufuzz", "zufuzz_counter_region",
                         (DL_FUNC) &zufuzz_counter_region);

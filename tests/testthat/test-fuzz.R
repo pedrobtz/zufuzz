@@ -409,8 +409,9 @@ test_that("run_input honours the expected fingerprint", {
 })
 
 test_that("coverage_out reaches the companion as a writer of the run-once report", {
-  on.exit(uninstrument(), add = TRUE)
-  on.exit(counter_thaw(), add = TRUE)
+  # The libFuzzer sink stays attached after fuzz() returns here, so the
+  # region is released first (#74).
+  on.exit(clean_slate(), add = TRUE)
   classify <- function(x) {
     if (x > 0) "positive" else "negative"
   }

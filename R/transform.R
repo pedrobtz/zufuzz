@@ -31,8 +31,71 @@ invisible_null <- function() {
   as.call(list(invisible, NULL))
 }
 
-new_tx <- function(first_id) {
-  list(id = as.integer(first_id), sites = list())
+new_tx <- function(first_id, comparisons = NULL) {
+  cmp <- list()
+  if (!is.null(comparisons) && nrow(comparisons)) {
+    for (i in seq_len(nrow(comparisons))) {
+      # Prefixed: the body itself is at "", which is not a usable name.
+      cmp[[paste0("@", comparisons$path[[i]])]] <- list(
+        # A plan from new_plan() has ids; a lone plan_function() has none
+        # yet, and numbers its sites from 0.
+        id = if (is.null(comparisons$id)) i - 1L else comparisons$id[[i]],
+        fun = comparisons$fun[[i]]
+      )
+    }
+  }
+  list(id = as.integer(first_id), sites = list(), cmp = cmp, emitted = list())
+}
+
+# The comparison site planned at `path`, or NULL.
+tx_cmp <- function(st, path) {
+  key <- paste0("@", path_string(path))
+  if (!length(st$cmp) || !key %in% names(st$cmp)) NULL else st$cmp[[key]]
+}
+
+tx_emit <- function(st, site, path) {
+  st$emitted[[length(st$emitted) + 1L]] <- paste0(
+    site$fun,
+    "@",
+    path_string(path)
+  )
+  st
+}
+
+# A condition with its comparison sites rewritten (R/compare.R), searched
+# the way scan_comparisons() searches it: through comparison_connectives
+# only, stopping at a site.
+transform_cond <- function(expr, path, st) {
+  if (!is.call(expr) || !length(st$cmp)) {
+    return(list(expr = expr, st = st))
+  }
+  site <- tx_cmp(st, path)
+  if (!is.null(site)) {
+    st <- tx_emit(st, site, path)
+    if (identical(site$fun, "switch")) {
+      return(list(expr = switch_site(expr, site), st = st))
+    }
+    return(list(expr = cmp_call(site$id, site$fun, expr), st = st))
+  }
+  if (!call_head(expr) %in% comparison_connectives) {
+    return(list(expr = expr, st = st))
+  }
+  parts <- as.list(expr)
+  for (i in seq_len(length(expr) - 1L)) {
+    out <- transform_cond(expr[[i + 1L]], c(path, i + 1L), st)
+    st <- out$st
+    parts[i + 1L] <- list(out$expr)
+  }
+  list(expr = as.call(parts), st = st)
+}
+
+# A string switch with only its EXPR rewritten: the site evaluates EXPR and
+# returns its value, and the alternatives stay where they were, so return(),
+# break and next in them act on the caller as before.
+switch_site <- function(expr, site) {
+  out <- expr
+  out[[2L]] <- cmp_call(site$id, "switch", expr, target = expr[[2L]])
+  out
 }
 
 tx_site <- function(st, kind, path) {
@@ -70,10 +133,11 @@ transform_expr <- function(expr, path, st) {
   }
 
   if (fun == "if") {
-    # The condition is not touched here. Stage 9 rewrites comparison calls
-    # inside it; until then, entering a condition at all would risk changing
-    # how many times it is evaluated.
-    cond <- expr[[2L]]
+    # Only comparison sites in the condition are rewritten; each still
+    # evaluates its call once, where it was.
+    cond_out <- transform_cond(expr[[2L]], c(path, 2L), st)
+    cond <- cond_out$expr
+    st <- cond_out$st
 
     id_true <- st$id
     st <- tx_site(st, "if_true", c(path, 3L))
@@ -102,13 +166,15 @@ transform_expr <- function(expr, path, st) {
   }
 
   if (fun == "while") {
+    cond_out <- transform_cond(expr[[2L]], c(path, 2L), st)
+    st <- cond_out$st
     id <- st$id
     st <- tx_site(st, "loop_body", c(path, 3L))
     body_out <- transform_expr(expr[[3L]], c(path, 3L), st)
     st <- body_out$st
     out <- as.call(list(
       as.name("while"),
-      expr[[2L]],
+      cond_out$expr,
       braced(probe_call(id), body_out$expr)
     ))
     return(list(expr = out, st = st))
@@ -153,6 +219,13 @@ transform_expr <- function(expr, path, st) {
     return(list(expr = out, st = rhs$st))
   }
 
+  # A string switch where the walk meets it (plan.R) is a comparison site.
+  site <- if (fun == "switch") tx_cmp(st, path)
+  if (!is.null(site)) {
+    st <- tx_emit(st, site, path)
+    return(list(expr = switch_site(expr, site), st = st))
+  }
+
   # An ordinary call: arguments are left intact, because rewriting one changes
   # what substitute() sees.
   list(expr = expr, st = st)
@@ -172,10 +245,12 @@ transform_body <- function(body_expr, st) {
 #'   the stale bytecode and R's JIT recompiles on its own.
 #' @param fn_plan The `zufuzz_function_plan` for `fn`.
 #' @param first_id The site id this function's counters start at.
+#' @param compare Rewrite the plan's comparison sites (R/compare.R).
 #' @return The transformed closure.
 #' @noRd
-transform_function <- function(fn, fn_plan, first_id) {
-  out <- transform_body(body(fn), new_tx(first_id))
+transform_function <- function(fn, fn_plan, first_id, compare = TRUE) {
+  comparisons <- if (isTRUE(compare)) fn_plan$comparisons
+  out <- transform_body(body(fn), new_tx(first_id, comparisons))
 
   # Compared as labels rather than as data frames: identical() on a data
   # frame also compares row.names, which differ between a freshly built frame
@@ -191,7 +266,13 @@ transform_function <- function(fn, fn_plan, first_id) {
   } else {
     character(0)
   }
-  if (!identical(emitted, expected)) {
+  emitted_cmp <- sort(vapply(out$st$emitted, identity, character(1)))
+  expected_cmp <- if (!is.null(comparisons) && nrow(comparisons)) {
+    sort(paste0(comparisons$fun, "@", comparisons$path))
+  } else {
+    character(0)
+  }
+  if (!identical(emitted, expected) || !identical(emitted_cmp, expected_cmp)) {
     stop(
       "zufuzz: the transformer and the planner disagree about ",
       fn_plan$name,

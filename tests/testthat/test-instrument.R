@@ -364,7 +364,7 @@ test_that("uninstrument twice, and after an engine attached, restores and thaws"
   expect_identical(body(f), body(original))
 
   instrument("f")
-  counter_attach("libfuzzer")
+  counter_attach("afl", map = raw(64))
   expect_true(counter_frozen())
   expect_identical(uninstrument(), 1L)
   expect_identical(body(f), body(original))
@@ -372,5 +372,23 @@ test_that("uninstrument twice, and after an engine attached, restores and thaws"
   expect_identical(counter_sink(), "none")
   # And instrumenting works again after it.
   instrument("f")
+  expect_identical(instrumentation_report()$n_functions, 1L)
+})
+
+test_that("issue #74: uninstrument() is refused while libFuzzer holds the region", {
+  withr::defer(clean_slate())
+  f <- function(x) if (x) 1 else 2
+  instrument("f")
+  instrumented <- f
+  counter_attach("libfuzzer")
+  before <- .Call(C_zufuzz_region_via_ccallable)
+
+  expect_error(uninstrument(), class = "zufuzz_region_in_use")
+  # Refused before anything changed: the binding is still instrumented, and
+  # the region the engine registered is still there, the same size.
+  expect_identical(f, instrumented)
+  expect_identical(.Call(C_zufuzz_region_via_ccallable), before)
+  expect_identical(counter_sink(), "libfuzzer")
+  expect_true(counter_frozen())
   expect_identical(instrumentation_report()$n_functions, 1L)
 })

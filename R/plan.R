@@ -10,11 +10,13 @@
 # Bumped whenever placement changes meaning. It is part of the manifest
 # digest, so a corpus recorded under one version is recognisably not
 # comparable with another.
-instrumentation_version <- "1"
+# "2" (Stage 9): comparison sites are rewritten, a string switch is one
+# wherever the walk visits it, and conditions are searched for them only
+# through comparison_connectives.
+instrumentation_version <- "2"
 
-# Calls rewritten into comparison wrappers (design section 5). Recorded here,
-# forwarded to the engine in Stage 9. `switch` and the regex pair are
-# conditional -- see comparison_site_kind().
+# Calls rewritten into comparison sites (design section 5, R/compare.R).
+# `switch` and the regex pair are conditional -- see comparison_site_kind().
 comparison_functions <- c(
   "==",
   "!=",
@@ -93,11 +95,14 @@ comparison_site_kind <- function(expr, fun) {
   }
   args <- as.list(expr)[-1L]
   if (fun == "switch") {
-    if (length(args) >= 1L && is.character(args[[1L]])) {
+    # The string form is the one with named alternatives: a switch on a
+    # number selects by position and ignores the names (decided 2026-12-10;
+    # until Stage 9 only a literal string EXPR counted, which never helps a
+    # fuzzer). The value decides at run time: a number gives no hint.
+    nms <- names(args)
+    if (length(args) >= 2L && !is.null(nms) && any(nzchar(nms[-1L]))) {
       return("switch")
     }
-    # A switch on a variable is decided at Stage 3 from the arm names; a
-    # switch on a number is an index, not a comparison.
     return(NA_character_)
   }
   if (fun %in% c("grepl", "regexpr")) {
@@ -112,7 +117,11 @@ comparison_site_kind <- function(expr, fun) {
 
 # Conditions are entered only to find comparisons: no coverage probe is ever
 # placed inside one, because evaluating a condition twice or changing what it
-# returns would change the program.
+# returns would change the program. The search goes through
+# comparison_connectives only, and stops at a site: an argument of any
+# other call, or of a comparison, is never rewritten, because that changes
+# what substitute() sees (decided 2026-12-10). Function literals and quoted
+# regions below are still reported.
 scan_comparisons <- function(expr, path, acc) {
   if (!is.call(expr)) {
     return(acc)
@@ -130,9 +139,13 @@ scan_comparisons <- function(expr, path, acc) {
     kind <- comparison_site_kind(expr, fun)
     if (!is.na(kind)) {
       acc <- add_cmp(acc, kind, path)
+      return(note_function_literals(expr, path, acc, "not descended"))
     }
   }
 
+  if (!fun %in% comparison_connectives) {
+    return(note_function_literals(expr, path, acc, "not descended"))
+  }
   for (i in seq_len(length(expr) - 1L)) {
     acc <- scan_comparisons(expr[[i + 1L]], c(path, i + 1L), acc)
   }
@@ -212,6 +225,12 @@ walk_expr <- function(expr, path, acc) {
     return(add_skip(acc, "not descended: replacement assignment", path))
   }
 
+  # A string switch is a comparison site wherever the walk meets it: only
+  # its EXPR is rewritten, so its alternatives stay in the caller's frame.
+  if (fun == "switch" && !is.na(comparison_site_kind(expr, fun))) {
+    acc <- add_cmp(acc, "switch", path)
+  }
+
   # Anything else is an ordinary call. Its arguments are left intact, because
   # rewriting one changes what substitute() sees -- but they are still read,
   # so that a function literal passed to lapply() and friends is reported as
@@ -221,7 +240,12 @@ walk_expr <- function(expr, path, acc) {
   note_function_literals(expr, path, acc)
 }
 
-note_function_literals <- function(expr, path, acc) {
+note_function_literals <- function(
+  expr,
+  path,
+  acc,
+  verb = "not instrumented"
+) {
   if (!is.call(expr)) {
     return(acc)
   }
@@ -230,10 +254,10 @@ note_function_literals <- function(expr, path, acc) {
     return(acc)
   }
   if (fun == "function") {
-    return(add_skip(acc, "not instrumented: nested function literal", path))
+    return(add_skip(acc, paste0(verb, ": nested function literal"), path))
   }
   for (i in seq_len(length(expr) - 1L)) {
-    acc <- note_function_literals(expr[[i + 1L]], c(path, i + 1L), acc)
+    acc <- note_function_literals(expr[[i + 1L]], c(path, i + 1L), acc, verb)
   }
   acc
 }
