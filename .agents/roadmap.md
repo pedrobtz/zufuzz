@@ -777,6 +777,21 @@ Four things settled during implementation:
   path rather than by loading it: each checked something *adjacent* to the
   mechanism. Exercise the mechanism, then look at what it produced.
 
+**2026-12-10 (companion E3):** the image now waits for companion E3 to
+merge, and its completion also closes E3's first exit criterion, which E3
+moved here: the companion's preload object is installed from its `main`,
+never a branch, so the image is built after E3. E3 shows Configuration B
+with quick-tier evidence in the companion's own CI (stock Ubuntu R, the
+preload ahead of the ASan runtime, a clang `-fsanitize=address,fuzzer-no-link`
+target: native counters registered, a heap overflow found, its replay's
+`SUMMARY:` line the same). zufuzz's part of E3 landed first: `fuzz_file(env
+=)` judges a preloaded child, and passes `LD_PRELOAD` on as
+`DYLD_INSERT_LIBRARIES` on macOS (design §10). What the image must still show
+here: the worker path and **both** companion configurations in it,
+Configuration A on the clang-built R being detection only (§10,
+corrected 2026-12-10), sidecars from sanitizer logs on both engines, and the
+`use_sigaltstack=0` question.
+
 Still outstanding, all of it companion-dependent: the Docker image,
 Configuration B with `preload_path()`, sidecars from sanitizer logs under the
 in-process engine, and the `use_sigaltstack=0` question.
@@ -1581,7 +1596,9 @@ precede the ASan runtime's; `preload_path()`; `fuzz_file(env =)` sets
 SIP); the startup check on `Loaded N modules (M inline 8-bit counters)`.
 
 Complete when zufuzz Stage 10's companion-path criteria pass in the Docker
-image.
+image. Changed 2026-12-10: that criterion moved to Stage 10's completion,
+which is built after E3 merges (the image installs the companion from
+`main`); E3 is complete on Configuration B in the companion's own CI.
 
 ### Track N — Native coverage feasibility
 
