@@ -289,6 +289,7 @@ test_that("issue #81: an AFL timeout is given in seconds and passed in milliseco
 # -- children (#73) ------------------------------------------------------
 
 test_that("pid_alive() sees a running process, and not a reaped or zombie one", {
+  skip_without_ps()
   skip_on_os("windows")
   running <- processx::process$new("sleep", "30")
   withr::defer(running$kill())
@@ -314,6 +315,7 @@ test_that("pid_alive() sees a running process, and not a reaped or zombie one", 
 })
 
 test_that("issue #73: a stopped run leaves no grandchild behind", {
+  skip_without_ps()
   skip_without_install()
   skip_on_os("windows")
   pidfile <- withr::local_tempfile()
@@ -336,6 +338,7 @@ test_that("issue #73: a stopped run leaves no grandchild behind", {
 })
 
 test_that("issue #73: an interrupted run leaves no child or grandchild", {
+  skip_without_ps()
   skip_without_install()
   skip_on_os("windows")
   dir <- withr::local_tempdir()

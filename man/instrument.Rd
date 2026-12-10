@@ -21,8 +21,13 @@ instrument_all(exclude = character(), include_base = FALSE, compare = TRUE)
 \item{...}{Selections, as strings: \code{"pkg::fn"}, \code{"pkg:::internal"}, or the
 name of a function in the calling environment.}
 
-\item{compare}{Reserved for comparison tracing, which arrives with the
-engine that can forward it. Accepted now so harnesses need not change.}
+\item{compare}{Trace comparisons: \code{==}, \code{!=}, \code{identical()}, \code{\%in\%},
+\code{startsWith()}, \code{endsWith()} and fixed \code{grepl()}/\code{regexpr()} in an \code{if}
+or \code{while} condition, and a \code{switch()} with named alternatives. Each
+still evaluates its call once, as written; under the \code{zufuzz.libfuzzer}
+engine, literal and variable operands are also handed to libFuzzer, so
+it can find a magic value it would not reach by coverage alone. Other
+engines ignore them. \code{FALSE} leaves comparisons as written.}
 
 \item{pkg}{Package name.}
 

@@ -216,6 +216,16 @@ test_that("the signalling call is the site, whoever signals", {
   expect_identical(a$digest, b$digest)
 })
 
+test_that("a site holding a function literal is read, not a crash", {
+  # site_shape() used to rebuild the literal's formals as NULL, and deparse()
+  # then failed with "badly formed function expression" (found in Stage 9).
+  # vapply() raises the error itself, so its call, literal and all, is the
+  # site.
+  target <- function(data) vapply(1:2, function(i) "a", 1)
+  got <- invoke_target(target, as.raw(1))$fingerprint
+  expect_identical(got$site, "vapply(1:2, function(i) \"a\", 1)")
+})
+
 # -- the traceback cap (#82) -----------------------------------------------
 
 test_that("the traceback keeps 20 frames and marks the 21st", {

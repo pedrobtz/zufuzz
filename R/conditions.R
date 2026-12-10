@@ -12,6 +12,8 @@
 #   zufuzz_input_too_large     an AFL input past afl_input_cap
 #   zufuzz_engine_unavailable  engine = "libfuzzer" without the companion
 #   zufuzz_map_wrap            more sites than the AFL map has slots (warning)
+#   zufuzz_region_in_use       uninstrument() while the libFuzzer engine holds
+#                              the counter region (#74)
 
 zufuzz_abort <- function(message, class) {
   stop(errorCondition(message, class = c(class, "zufuzz_error"), call = NULL))
@@ -63,4 +65,15 @@ check_runs <- function(x, name = "runs") {
     )
   }
   invisible(as.double(x))
+}
+
+# TRUE or FALSE, and nothing else.
+check_flag <- function(x, name) {
+  if (!is.logical(x) || length(x) != 1L || is.na(x)) {
+    zufuzz_abort(
+      sprintf("zufuzz: `%s` must be TRUE or FALSE", name),
+      "zufuzz_bad_argument"
+    )
+  }
+  invisible(x)
 }

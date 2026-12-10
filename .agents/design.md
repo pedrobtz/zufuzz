@@ -672,6 +672,43 @@ from reported stacks. Vectorized comparisons are evaluated and not forwarded.
 The magic-string fixture (`if (x == "zufuzz-secret")`) solved within a bounded
 number of executions is a Gate B pass condition.
 
+Decided in Stage 9 (2026-12-10):
+
+- **A site evaluates its call from C, so there is no wrapper frame.** It is
+  rewritten to `.Call(<C_zufuzz_cmp>, id, info, quote(<call>),
+  environment())`, and C runs `Rf_eval(call, rho)`: dispatch, `sys.call()`,
+  `sys.function()`, `substitute()`, `nargs()` and a condition's call see
+  the original. Reason: an R-level wrapper adds a frame every one of those
+  sees, which is a change to semantics a stack strip cannot undo. The one
+  visible trace is the condition `if`, `while` or `switch` raises itself
+  ("argument is of length zero"), whose call is the instrumented statement,
+  as it has been for probes since Stage 3; `unrewrite()` maps it back
+  before a fingerprint is taken.
+- **Hints come only from operands already evaluated.** After the call
+  returns normally, and only while an engine has installed a hook, R's
+  `cmp_hint()` reads each operand that is a literal, a `c()` of literals
+  (base's `c`), a negated number, or a symbol whose value is already
+  forced; never one bound to an active binding, `...` or `..n`, and never
+  a call, which would evaluate it a second time. A comparison whose head
+  does not resolve to base's function (a local `==`) gives no hint.
+  Reason: a hint must not evaluate, signal or change anything; a hint that
+  fails is dropped. Call operands (`if (tolower(x) == "key")`) therefore
+  give no hint in 0.1.0; a whitelist of pure base functions whose
+  arguments are themselves hintable is a 0.2.0 candidate.
+- **Tables are bounded at 64 elements** (`comparison_table_max`): a larger
+  `%in%` table or `switch` sends nothing. Each element of a smaller one is
+  a memcmp hint (the table row above says `strcmp`; libFuzzer files both
+  in the same table). Vectorised or classed operands (a factor, a length-2
+  vector) send nothing.
+- **What is a site.** `switch` is one when at least one arm is named (the
+  string form); only its `EXPR` is rewritten, never the arms, so `return`,
+  `break` and `next` in an arm are unchanged. Inside a condition the
+  rewrite descends only through `!`, `&&`, `||`, `&`, `|`, `(` and the
+  comparison operators, and stops at a site: an operand of `f(x == 1)` is
+  `f`'s argument, which `substitute()` may read.
+- **`compare = FALSE`** on `instrument()`, `instrument_package()` and
+  `instrument_all()` places only coverage probes.
+
 ### Startup report
 
 `instrumentation_report()` and the first lines of `fuzz()` output list selected
@@ -683,7 +720,10 @@ run is unguided.
 ## 6. Coverage representation
 
 - One `uint8_t` region per process, sized from the frozen plan, owned by
-  `zufuzz`'s `counters.c`. A probe is one `.Call` into a routine whose body
+  `zufuzz`'s `counters.c`. It holds at most 2^31 sites (decided
+  2026-12-10): ids reach C as R integers, so a larger region can never be
+  addressed, and it is refused with `zufuzz_alloc_error` before `calloc()`,
+  which under ASan aborts on such a size instead of returning NULL. A probe is one `.Call` into a routine whose body
   depends on the **sink mode**, set once when an engine attaches and never
   changed afterwards (seam 1):
   - `libfuzzer` — the companion obtains `(start, end)` through an exported C
@@ -699,7 +739,25 @@ run is unguided.
   - `none` — probes increment `region[site]` and nothing reads it but
     `coverage_out`.
   No `.Call` allocates, and `counters.c` references no `__sanitizer_*` symbol
-  in any mode: registration is the companion's job. That is what keeps the
+  in any mode: registration is the companion's job.
+- Comparison hints cross the same seam (decided 2026-12-10, Stage 9). The
+  companion installs a hook through
+  `R_GetCCallable("zufuzz", "zufuzz_set_cmp_hook")`:
+  `void (*)(int kind, uint32_t site, const void *a, size_t an, const void
+  *b, size_t bn)`, with kinds `ZUFUZZ_CMP_BYTES` (two byte strings compared
+  for equality), `ZUFUZZ_CMP_MEMMEM` (a haystack and a needle) and
+  `ZUFUZZ_CMP_INT` (two `int64_t`), declared in `src/zufuzz_core.h`. The
+  companion turns them into `__sanitizer_weak_hook_memcmp`,
+  `__sanitizer_weak_hook_memmem` and `__sanitizer_cov_trace_cmp8` with
+  `pc = region_base + site`; a byte pair is padded with zeros to the
+  longer length, at most 64 bytes (libFuzzer's word size), and an equal
+  pair is not sent. With no hook installed, under `none` and `afl`,
+  comparison sites evaluate their call and compute no hint. Reason: the
+  hint kinds are what R can know; the mapping onto libFuzzer's hooks is the
+  companion's, so a second engine needs no change here.
+- While the libFuzzer sink holds the region, `uninstrument()` is refused
+  with `zufuzz_region_in_use` (#74, 2026-12-10): libFuzzer keeps reading the
+  registered region, and the closures' probes are what keep it meaningful. That is what keeps the
   CRAN package free of engine symbols and what makes the worker path work
   inside a sanitized R build with no preload.
 - Site identity = (function identity, AST position) in deterministic

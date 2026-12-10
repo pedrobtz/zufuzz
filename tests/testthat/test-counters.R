@@ -342,12 +342,15 @@ test_that("a region too large to allocate is a zufuzz_alloc_error (#52)", {
   on.exit(withr_teardown(), add = TRUE)
   counter_probe(3L)
 
-  for (n in c(2^64, 1e19, .Machine$double.xmax)) {
+  # 2^31 sites is the most an integer id can address (decided 2026-12-10);
+  # 2^31 itself would allocate 2 GB, so the limit and limit - 1 are not run.
+  for (n in c(2^31 + 1, 2^64, 1e19, .Machine$double.xmax)) {
     expect_error(counter_alloc(n), class = "zufuzz_alloc_error")
     expect_identical(counter_size(), 8)
     expect_identical(as.integer(counter_hits()), c(0L, 0L, 0L, 1L, rep(0L, 4)))
   }
-  # Just under 2^64 is a number of sites size_t can hold; it reaches calloc()
-  # only on a platform where that could succeed, so it is not run here.
   expect_error(counter_alloc(-1), "non-negative")
+  # Well under the cap, a large region still allocates.
+  counter_alloc(1e6)
+  expect_identical(counter_size(), 1e6)
 })

@@ -113,15 +113,25 @@ void zufuzz_sink_forget(const uint8_t *map);
 void zufuzz_sink_child_reset(void);
 void zufuzz_counter_region(uint8_t **start, uint8_t **end);
 
-/* Installed by the companion package (Stage 9) to forward comparison
- * operands to libFuzzer's __sanitizer_weak_hook_* functions. Declaring the
- * type here -- rather than the sanitizer functions themselves -- is what
- * keeps the engine's symbols out of this package. */
-typedef void (*zufuzz_cmp_hook_fn)(uintptr_t pc, const void *a, const void *b,
-                                   size_t n, int result);
+/* Comparison forwarding (design section 5, Stage 9). The companion
+ * installs a hook through R_GetCCallable("zufuzz", "zufuzz_set_cmp_hook")
+ * and forwards what it is given to libFuzzer's __sanitizer_weak_hook_* and
+ * __sanitizer_cov_trace_cmp8. Declaring the hook's type here -- rather than
+ * the sanitizer functions themselves -- is what keeps the engine's symbols
+ * out of this package. `site` is the comparison site's id in the plan; the
+ * companion turns it into a synthetic pc. The bytes are only borrowed for
+ * the call. */
+#define ZUFUZZ_CMP_BYTES 1  /* a and b compared for equality */
+#define ZUFUZZ_CMP_MEMMEM 2 /* a the haystack, b the needle */
+#define ZUFUZZ_CMP_INT 3    /* a and b one int64_t each; an = bn = 8 */
+typedef void (*zufuzz_cmp_hook_fn)(int kind, uint32_t site, const void *a,
+                                   size_t an, const void *b, size_t bn);
 void zufuzz_set_cmp_hook(zufuzz_cmp_hook_fn fn);
-void zufuzz_trace_cmp(uintptr_t pc, const void *a, const void *b, size_t n,
-                      int result);
+/* 1 while a hook is installed. */
+int zufuzz_cmp_hooked(void);
+/* Calls the hook, if any, with the arguments unchanged. */
+void zufuzz_trace_cmp(int kind, uint32_t site, const void *a, size_t an,
+                      const void *b, size_t bn);
 
 #ifdef __cplusplus
 }

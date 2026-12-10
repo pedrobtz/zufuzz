@@ -55,6 +55,10 @@ SEXP zufuzz_is_frozen(void);
 SEXP zufuzz_thaw(void);
 SEXP zufuzz_region_via_ccallable(void);
 SEXP zufuzz_sink_prev(void);
+SEXP zufuzz_cmp(SEXP site, SEXP info, SEXP call, SEXP rho);
+SEXP zufuzz_cmp_send(SEXP kind_, SEXP site_, SEXP a, SEXP b);
+SEXP zufuzz_cmp_record(SEXP on_);
+SEXP zufuzz_cmp_is_hooked(void);
 
 /* counters.c, for the unload hook. */
 void zufuzz_counters_unload(void);

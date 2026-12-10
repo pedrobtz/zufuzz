@@ -327,7 +327,12 @@ plan_selections <- function(selections) {
     if (!is.null(plans[[s$name]])) {
       next # a duplicate selection is not a second set of counters
     }
-    plans[[s$name]] <- plan_function(s$fn, s$name)
+    p <- plan_function(s$fn, s$name)
+    if (isFALSE(s$compare)) {
+      # compare = FALSE: no comparison sites, and none counted.
+      p$comparisons <- p$comparisons[0L, , drop = FALSE]
+    }
+    plans[[s$name]] <- p
   }
   new_plan(plans)
 }

@@ -71,7 +71,9 @@ strip_zufuzz_frames <- function(calls) {
 fingerprint_condition <- function(cnd, kind = "r_error", site = "") {
   classes <- class(cnd)
   message <- conditionMessage(cnd)
-  call_txt <- normalize_call(conditionCall(cnd))
+  # unrewrite(): an error raised by `if`, `while` or `switch` itself carries
+  # the instrumented code as its call (R/compare.R).
+  call_txt <- normalize_call(unrewrite(conditionCall(cnd)))
 
   parts <- list(
     version = fingerprint_version,
@@ -118,7 +120,7 @@ signal_site <- function(
 ) {
   n <- length(calls)
   if (!n || length(fns) != n) {
-    return(site_text(if (is.null(cnd)) NULL else conditionCall(cnd)))
+    return(site_text(if (is.null(cnd)) NULL else unrewrite(conditionCall(cnd))))
   }
   handler <- vapply(
     fns,
@@ -138,7 +140,7 @@ signal_site <- function(
   if (is.null(call) && !is.null(cnd)) {
     call <- conditionCall(cnd)
   }
-  site_text(call)
+  site_text(unrewrite(call))
 }
 
 # Code that raises on someone else's behalf: base R, and the condition
@@ -173,6 +175,12 @@ site_text <- function(call) {
 }
 
 site_shape <- function(x) {
+  # A function literal keeps its shape: its formals are a pairlist, and
+  # assigning a NULL one below would drop it and leave a call deparse()
+  # cannot read ("badly formed function expression").
+  if (is.call(x) && identical(x[[1L]], as.name("function"))) {
+    return(x)
+  }
   if (is.call(x)) {
     for (i in seq_along(x)) {
       el <- x[[i]]

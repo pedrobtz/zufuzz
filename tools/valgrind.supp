@@ -1,0 +1,19 @@
+# Valgrind suppressions for native-checks.yml's valgrind job. Each one is
+# not zufuzz's, says whose it is, and is as narrow as the stack allows.
+
+# zufuzz runs its children through processx::run(cleanup_tree = TRUE)
+# (R/launcher.R, R/minimize.R, R/replay.R, since #73), which kills what a
+# child left behind by scanning processes with ps. ps 1.9.3's psll_handle()
+# mallocs a handle per process scanned, reached via ps__find_if_env(), and
+# frees it from an external pointer's finalizer; memcheck reports them
+# definitely lost at exit (11,256 bytes in 469 blocks in run 48543310839,
+# Stage 9). The stack runs through ps.so, not zufuzz.so. Tracked in #115;
+# the same entry as pedrobtz/zufuzz.libfuzzer#17.
+{
+   ps-find-if-env-handle
+   Memcheck:Leak
+   match-leak-kinds: definite,possible
+   fun:malloc
+   fun:psll_handle
+   fun:ps__find_if_env
+}
