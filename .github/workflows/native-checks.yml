@@ -55,3 +55,7 @@ jobs:
     uses: pedrobtz/r-actions/.github/workflows/cran-special.yml@v1
     with:
       profile: auto
+      # rcnst checks the compiler's constants at every step of every
+      # closure. On Stage 9's suite it passed the 30-minute default while
+      # a plain check took 4 (2026-12-10).
+      timeout-minutes: 120
