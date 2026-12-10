@@ -102,19 +102,12 @@ its lesson about assertions.
   without resolving a Bioconductor host and without leaving an `NA`, which
   `available.packages()` fails on -- the second thing the step asserts.
 
-- **The AFL campaign test uses `-V` where this file's own rule says `-E`.**
-  The rule above says feedback tests use fixed `-seed` and `-runs` (or AFL's
-  `-s` and `-E`). `tests/testthat/test-afl.R` uses `-s` with
-  `time_limit = 60`, which is `-V`: a wall-clock budget. Fixing AFL's RNG
-  makes the mutation *sequence* deterministic but not how far through it a
-  60-second window gets on a shared runner, so the test is latently flaky --
-  narrowly, since the corpus is seeded one byte from the crash, and it has
-  passed every run so far. If it ever flakes, the fix is `runs =` rather than
-  `time_limit =`, so the campaign performs a fixed number of executions
-  regardless of machine speed. Left as-is rather than swapped for an
-  unverifiable change: AFL cannot be run on the development machine, so the
-  replacement could only be validated by the same CI that the current version
-  already passes.
+- **The AFL campaign test used `-V` where this file's own rule says `-E`.**
+  `tests/testthat/test-afl.R` ran with `time_limit = 60`, a wall-clock
+  budget, so how far through AFL's fixed mutation sequence it got depended
+  on the runner. Since Gate B (2026-12-10) it uses `runs = 2000` (`-E`)
+  with `AFL_BENCH_UNTIL_CRASH=1`, which ends the campaign at its first
+  finding: a fixed number of executions whatever the machine's speed.
 
 ## Release scope
 
@@ -160,7 +153,7 @@ Stages 13–16 need no companion and are the work to do now; 9, 10, 12 and
 | 6 | [AFL++ worker protocol](#stage-6--afl-worker-protocol) | quick | [#23][i23] | | done |
 | 7 | [`minimize()`](#stage-7--minimize) | quick | [#24][i24] | | done |
 | 8 | [FuzzedDataProvider and R object generation](#stage-8--fuzzeddataprovider-and-r-object-generation) | quick | [#25][i25] | | done |
-| 9 | [Comparison tracing (companion engine)](#stage-9--comparison-tracing-companion-engine) | full | [#26][i26] | |  |
+| 9 | [Comparison tracing (companion engine)](#stage-9--comparison-tracing-companion-engine) | full | [#26][i26] | | 2026-12-10 |
 | 10 | [Sanitizer configurations and Docker image](#stage-10--sanitizer-configurations-and-docker-image) | full | [#27][i27] | | partly |
 | 11 | [Documentation, CRAN preparation, CI smoke workflow](#stage-11--documentation-cran-preparation-ci-smoke-workflow) | quick | [#28][i28] | | partly |
 | 12 | [Benchmarks](#stage-12--benchmarks) | quick | [#29][i29] | | partly |
@@ -614,8 +607,9 @@ surface works with no engine installed and on Windows.
 ## Gate B — Trustworthy R feedback
 
 **Depends on:** Stages 6, 8; companion E1
-**Status:** [~] partly passed — the three-package criterion is met; the
-engine-dependent half waits on the companion package
+**Status:** [x] passed, with a named deviation (2026-12-10) — the engine
+half is recorded below; AFL++'s guided-vs-unguided comparison moved to
+Stage 12 and Gate C
 
 Evidence so far, from `bench/gate-b-packages.R` (one package per process, on
 macOS, R 4.6.1):
@@ -651,6 +645,33 @@ the nested-prefix fixture solved by each with a fixed seed and budget and by
 neither unguided baseline, and published probe overhead. All three need the
 companion engine package, which does not exist yet.
 
+**Engine half (2026-12-10, opening Stage 9).** Recorded from evidence the
+stages already produce, not from a new run:
+
+- *Stage 2–6 tests under both engines.* The AFL++ leg runs the whole suite
+  with AFL++ installed on Ubuntu (`test-afl.R` and the engine-dependent
+  tests of Stages 2–6); the companion's suite runs the bridge, the gate and
+  the per-input controls on Ubuntu, macOS and under ASan (companion E1, E2,
+  Gate A, E5).
+- *The nested-prefix fixture.* Under the companion, a four-byte nested
+  prefix (`harness-nested.R`, coverage only, no comparison hints) is solved
+  at `-seed=1 -runs=200000` and is not solved by the uninstrumented
+  baseline at the same budget (the companion's `test-compare.R`). On macOS
+  it was solved at 26 217 executions with seed 1, and between 38 933 and
+  about 65 000 with seeds 2 to 5.
+- *Probe overhead.* Measured and published in Stage 12 (3.9x worst case,
+  about 270 ns a probe), and remeasured for comparison sites in Stage 9.
+- *Three real packages.* The table above.
+
+**Deviation (2026-12-10).** The nested prefix is solved by the companion
+and not by its baseline; AFL++ is not run against an unguided baseline
+here. AFL++ is a supervisor this repository does not ship, its campaigns
+cannot be run on the development machine, and a fixed-seed AFL++ campaign
+measures AFL++'s scheduler as much as zufuzz's feedback; the claim that
+belongs to zufuzz, that the AFL map is written correctly, is Stage 5's and
+Stage 13's tests. The AFL++ arm, guided against unguided over at least 30
+seeds, is Stage 12's work and a Gate C condition.
+
 Pass when all Stage 2–6 tests pass on Linux and macOS under **both** engines
 (AFL++ on the Ubuntu job; the companion on Ubuntu and macOS); the
 nested-prefix fixture is solved by each engine with fixed seed and budget and
@@ -683,7 +704,31 @@ Gate B's differential and the sanitizers must see it.`
   C test and `test-counters.R`.
 
 **Depends on:** Gate B; companion E2
-**Status:** [ ] not started
+**Status:** [x] done (2026-12-10)
+
+What was built, against the plan below:
+
+- A comparison site is `.Call(<C_zufuzz_cmp>, id, info, quote(<call>),
+  environment())`: C evaluates the original call in the caller's frame, so
+  no frame is added and S4 and S3 dispatch, `sys.call()`, `substitute()`
+  and conditions see what they saw before. "Strip wrapper frames" therefore
+  has nothing to strip; what remains is the rewritten call text in the
+  call of a condition raised by `if`, `while` or `switch` itself, which
+  `unrewrite()` maps back before fingerprinting (design §5).
+- Hints are computed in R (`cmp_hint()`) only after a normal return and
+  only while an engine has installed a hook, and reach the companion
+  through `zufuzz_set_cmp_hook()` (design §6). The companion's forwarding
+  is pedrobtz/zufuzz.libfuzzer's Stage 9 pull request.
+- `instrument(compare = FALSE)` keeps the Stage 3 probes alone.
+- [#74][i74]: `uninstrument()` is refused, with class
+  `zufuzz_region_in_use`, while the libFuzzer sink holds the region.
+
+Overhead, from `bench/overhead.R` section 1b (macOS, R 4.6.2, 15
+repetitions, median): a comparison site costs about 635 ns an execution
+under both the `none` and `afl` sinks (1.85x on a loop of two comparison
+sites and little else), against about 280 ns for a coverage probe. Under
+`afl` the sites are pure overhead: no hook is installed, and
+`test-compare.R` shows `cmp_hint()` is never called.
 
 Work (in `zufuzz`, the rewrite; in the companion, the forwarding):
 
@@ -940,7 +985,10 @@ an earlier version got it wrong:
 
 Still outstanding: guided vs unguided over >= 30 predeclared seeds at equal
 budget, per-engine execution overhead (in-process vs worker), and sustained-run
-RSS. All need the companion engine package.
+RSS. The guided-vs-unguided comparison has two arms: the companion, and
+AFL++ against an unguided AFL++ run (`afl-fuzz -n`, or the harness with
+`ZUFUZZ_NO_INSTRUMENT=1`) at equal `-E`, the arm Gate B moved here
+(2026-12-10).
 
 Work per design §14: `bench/` harnesses (empty, branch-heavy R, thin `.Call`,
 one real package); probe, provider, and per-execution overhead measured

@@ -51,6 +51,10 @@ alternative. There is no RFC in `pedrobtz/packages`; the design began here.
 
 ## Current state
 
+Stage 9 (comparison tracing) is done (2026-12-10), and with it Gate B's
+engine half, recorded with a named deviation (roadmap). Next, in order:
+Stage 10, finish 11, 12, 17, Gate C, 18, 19, 20 (with companion E6), 21.
+
 Verified 2026-12-08. The tool works end to end: it instruments R code, runs
 campaigns under AFL++ or run-once anywhere, writes crash artifacts with JSON
 sidecars, replays and minimizes findings, generates structured R objects
@@ -175,13 +179,17 @@ Dense site IDs (Stage 2) give every site its own map slot below 64 K sites,
 unlike python-afl's hashing. Edges still collide, as in AFL itself
 (`id ^ prev`), and past 65,536 sites the IDs wrap with no warning.
 
-Conditions are entered only to rewrite comparison calls (`==`, `identical`,
-`%in%`, `startsWith`, string `switch`, fixed `grepl`) into wrappers that
-evaluate the original call and forward operand bytes to
-`memcmp`/`strcmp`/`memmem`/`cmp8` hooks (always on, unlike Atheris's opt-in
-`enabled_hooks`; `instrument(compare = FALSE)` disables them). The forwarding
-bodies are the companion's; under `none`/`afl` they are no-ops (AFL CmpLog is
-0.2). Other call arguments are never rewritten, because that changes what
+Conditions are entered only to rewrite comparison calls (`==`, `!=`,
+`identical`, `%in%`, `startsWith`, `endsWith`, string `switch`, fixed
+`grepl`/`regexpr`; `R/compare.R`, Stage 9). A site is
+`.Call(<C_zufuzz_cmp>, id, info, quote(<call>), environment())`: C
+evaluates the original call in the caller's frame, so no frame is added,
+and then, only if an engine installed a hook (`zufuzz_set_cmp_hook()`),
+R's `cmp_hint()` sends operand bytes as `BYTES`, `MEMMEM` or `INT` hints.
+The companion maps them onto libFuzzer's `memcmp`/`memmem`/`cmp8` hooks;
+under `none`/`afl` nothing is hooked and no hint is computed (AFL CmpLog is
+0.2). Always on, unlike Atheris's opt-in `enabled_hooks`;
+`instrument(compare = FALSE)` disables them. Other call arguments are never rewritten, because that changes what
 `substitute()` sees. `ZUFUZZ_NO_INSTRUMENT=1` makes `instrument*()` no-ops
 (used by `replay()`).
 
@@ -280,6 +288,18 @@ until the roadmap stage that exports them.
 - **`counters.c` references no `__sanitizer_*` symbol in any sink mode.**
   Registration is the companion's job. That rule keeps zufuzz on CRAN and
   lets a sanitized R build be an AFL++ worker with nothing preloaded.
+- **A comparison hint never evaluates anything.** `cmp_hint()` reads only
+  literals, `c()` of literals and symbols already forced; never a call, an
+  active binding, `...` or `..n`, and it runs only after the call returned
+  normally. A hint that would evaluate an operand twice changes the
+  target. A failing hint is dropped, never signalled (design §5).
+- **Instrumented code reaches users through conditions, so map it back.**
+  An error raised by `if`, `while` or `switch` carries the instrumented
+  statement as its call; anything that reads a call for a fingerprint or a
+  site goes through `unrewrite()` first (`R/compare.R`).
+- **`uninstrument()` is refused while libFuzzer holds the region** (#74,
+  `zufuzz_region_in_use`). A test that attaches the `libfuzzer` sink thaws
+  it before tearing down (`clean_slate()`).
 - **`instrument_all()` always excludes zufuzz itself.** The provider, object
   assembly and worker loop run per input; instrumenting them would feed engine
   execution back as target coverage.

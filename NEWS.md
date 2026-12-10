@@ -1,5 +1,27 @@
 # zufuzz 0.0.0.9000
 
+* Comparison tracing (roadmap Stage 9). Within instrumented closures,
+  `==`, `!=`, `identical()`, `%in%`, `startsWith()`, `endsWith()`, the
+  string form of `switch()` and `grepl()`/`regexpr()` with `fixed = TRUE`
+  in conditions are evaluated from C in the caller's frame, unchanged, and
+  under the zufuzz.libfuzzer companion their operands reach libFuzzer as
+  comparison hints, so magic strings and table lookups are solved in a few
+  thousand executions. A hint is read only from operands already
+  evaluated (literals, `c()` of literals, forced variables), never from a
+  call, and tables of more than 64 elements send none.
+  `instrument(compare = FALSE)`, and the same argument of
+  `instrument_package()` and `instrument_all()`, place coverage probes
+  only. Under `engine = "none"` and `"afl"` a comparison site costs about
+  635 ns against about 280 ns for a probe.
+
+* `uninstrument()` is refused with class `zufuzz_region_in_use` while a
+  libFuzzer campaign holds the counter region, which it keeps reading
+  (#74).
+
+* A finding's fingerprint no longer fails on an error raised in a call
+  that contains a function literal, and is the same whether the code was
+  instrumented or not.
+
 * `fuzz_file(env =)` with sanitizer options and a preload (`LD_PRELOAD`,
   `AFL_PRELOAD` or `DYLD_INSERT_LIBRARIES`) asks a fresh R started with that
   environment whether it is sanitized, instead of warning that the calling
