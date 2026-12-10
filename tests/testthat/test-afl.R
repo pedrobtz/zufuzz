@@ -293,7 +293,11 @@ test_that("a campaign finds the planted error and imports it", {
     test_path("fixtures", "harness-afl.R"),
     corpus = corpus_with(charToRaw("za"), charToRaw("zb")),
     engine = "afl",
-    time_limit = 60,
+    # -E, not -V: a fixed number of executions, whatever the runner's speed
+    # (Gate B, 2026-12-10). AFL_BENCH_UNTIL_CRASH ends it at its first
+    # finding, so a pass costs no more than the old 60 seconds.
+    runs = 2000,
+    env = c(AFL_BENCH_UNTIL_CRASH = "1"),
     seed = 1,
     quiet = TRUE
   )
