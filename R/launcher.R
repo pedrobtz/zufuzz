@@ -24,7 +24,15 @@
 #'   runs at most this many of its inputs; under `"afl"` it is `-E`.
 #' @param artifact_dir Where findings are collected. A temporary directory by
 #'   default, so a run cannot quietly litter the working directory.
-#' @param env Named character vector of extra environment variables.
+#' @param env Named character vector of extra environment variables. To
+#'   preload a sanitizer runtime, or the companion's
+#'   `zufuzz.libfuzzer::preload_path()`, into the child (design section 10,
+#'   Configuration B), give `LD_PRELOAD`; on macOS it is passed on as
+#'   `DYLD_INSERT_LIBRARIES` too, which System Integrity Protection removes
+#'   before R starts, so Linux is where it takes effect. When `env` asks for
+#'   sanitizer options and preloads something, the warning about an
+#'   unsanitized campaign is judged in a fresh R started with that
+#'   environment, not in this one.
 #' @param quiet Suppress the summary.
 #' @return A `zufuzz_result`.
 #' @export
@@ -93,6 +101,7 @@ fuzz_file <- function(
   for (nm in names(env)) {
     child_env[[nm]] <- env[[nm]]
   }
+  child_env <- preload_for_child(child_env, env)
 
   # Run-once reads `-runs=N` the way libFuzzer does, so the budget means the
   # same thing under every engine (#81).
@@ -435,6 +444,7 @@ run_afl_campaign <- function(
   for (nm in names(env)) {
     child_env[[nm]] <- env[[nm]]
   }
+  child_env <- preload_for_child(child_env, env)
 
   started <- Sys.time()
   run <- tryCatch(
@@ -561,7 +571,11 @@ afl_tool <- function(tool, args, timeout = 300, env = character()) {
 # A warning rather than an error, because the run is still worth having, and
 # because detection is only possible where /proc/self/maps is -- everywhere
 # else this stays silent rather than nagging about something it cannot check.
-warn_if_unsanitized <- function(env, status = sanitizer_status()) {
+#
+# A runtime preloaded through `env` reaches the child, not this R (design
+# section 10, Configuration B), so then the child is what is asked: a fresh R
+# with the same environment reads its own /proc/self/maps (#101).
+warn_if_unsanitized <- function(env, status = NULL) {
   if (!length(env) || is.null(names(env))) {
     return(invisible(FALSE))
   }
@@ -569,15 +583,115 @@ warn_if_unsanitized <- function(env, status = sanitizer_status()) {
   if (!asked) {
     return(invisible(FALSE))
   }
+  if (is.null(status)) {
+    status <- if (length(child_preload(env))) {
+      child_sanitizer_status(env)
+    } else {
+      sanitizer_status()
+    }
+  }
   if (!status$detectable || status$sanitized) {
     return(invisible(FALSE))
   }
   warning(
     "zufuzz: sanitizer options were given, but no sanitizer runtime is ",
-    "loaded in this R. The campaign will run unsanitized: memory errors ",
+    if (length(child_preload(env))) {
+      "loaded in the child, preload and all. "
+    } else {
+      "loaded in this R. "
+    },
+    "The campaign will run unsanitized: memory errors ",
     "that do not crash outright will go unnoticed. See ",
     "vignette(\"sanitizers\", package = \"zufuzz\").",
     call. = FALSE
   )
   invisible(TRUE)
+}
+
+# -- a preloaded runtime (design section 10, Configuration B) -----------------
+#
+# What `env` asks to preload into the child, by any of the names that do it:
+# LD_PRELOAD (Linux), DYLD_INSERT_LIBRARIES (macOS) and AFL_PRELOAD, which
+# afl-fuzz turns into either for its target. The first one given, or
+# character(0).
+preload_variables <- c("LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "AFL_PRELOAD")
+
+child_preload <- function(env) {
+  if (!length(env) || is.null(names(env))) {
+    return(character(0))
+  }
+  hit <- names(env) %in% preload_variables & nzchar(env)
+  if (!any(hit)) {
+    return(character(0))
+  }
+  unname(env[hit][[1L]])
+}
+
+# `fuzz_file(env = c(LD_PRELOAD = preload))` is the documented way to preload
+# a runtime into the child; on macOS the dynamic linker reads
+# DYLD_INSERT_LIBRARIES instead, so the one name works on both. macOS's System
+# Integrity Protection removes the variable from any protected program on
+# the way (Rscript starts R through /bin/sh), which is why Linux is the
+# supported platform for Configuration B; the variable is set regardless, so
+# the outcome is the platform's and not a silent choice made here.
+preload_for_child <- function(
+  child_env,
+  env,
+  sysname = Sys.info()[["sysname"]]
+) {
+  given <- if ("LD_PRELOAD" %in% names(env)) env[["LD_PRELOAD"]]
+  if (
+    identical(sysname, "Darwin") &&
+      length(given) &&
+      nzchar(given) &&
+      !("DYLD_INSERT_LIBRARIES" %in% names(env))
+  ) {
+    child_env[["DYLD_INSERT_LIBRARIES"]] <- given
+  }
+  child_env
+}
+
+# sanitizer_status() of a fresh R started with `env`, the way fuzz_file()
+# starts the child: the maps are read there and judged here, by the same
+# rule. With no /proc, or a child that does not start, the answer is
+# "cannot tell", which warns about nothing.
+child_sanitizer_status <- function(env) {
+  unknown <- list(detectable = FALSE, sanitized = FALSE)
+  if (!file.exists("/proc/self/maps")) {
+    return(unknown)
+  }
+  child_env <- c(Sys.getenv(), R_NO_SEGV_HANDLER = "1")
+  for (nm in names(env)) {
+    child_env[[nm]] <- env[[nm]]
+  }
+  # Whichever name `env` used, the probe is preloaded the way the target
+  # will be (afl-fuzz turns AFL_PRELOAD into LD_PRELOAD for it).
+  child_env[["LD_PRELOAD"]] <- child_preload(env)
+  maps <- tempfile("zufuzz-child-maps-")
+  on.exit(unlink(maps), add = TRUE)
+  probe <- tryCatch(
+    processx::run(
+      rscript_path(),
+      c(
+        "--vanilla",
+        "-e",
+        sprintf(
+          "writeLines(readLines('/proc/self/maps'), %s)",
+          deparse(maps)
+        )
+      ),
+      env = child_env,
+      error_on_status = FALSE,
+      timeout = 60
+    ),
+    error = function(e) NULL
+  )
+  if (is.null(probe) || !identical(probe$status, 0L) || !file.exists(maps)) {
+    return(unknown)
+  }
+  mapped <- maps_evidence(maps)
+  list(
+    detectable = TRUE,
+    sanitized = !is.null(mapped) && length(mapped) > 0L
+  )
 }
