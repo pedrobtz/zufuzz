@@ -720,7 +720,10 @@ run is unguided.
 ## 6. Coverage representation
 
 - One `uint8_t` region per process, sized from the frozen plan, owned by
-  `zufuzz`'s `counters.c`. A probe is one `.Call` into a routine whose body
+  `zufuzz`'s `counters.c`. It holds at most 2^31 sites (decided
+  2026-12-10): ids reach C as R integers, so a larger region can never be
+  addressed, and it is refused with `zufuzz_alloc_error` before `calloc()`,
+  which under ASan aborts on such a size instead of returning NULL. A probe is one `.Call` into a routine whose body
   depends on the **sink mode**, set once when an engine attaches and never
   changed afterwards (seam 1):
   - `libfuzzer` — the companion obtains `(start, end)` through an exported C

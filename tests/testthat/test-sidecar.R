@@ -197,7 +197,9 @@ test_that("a written artifact's name is sha1sum of its contents (#59)", {
     withr::local_tempdir()
   )
 
-  out <- system2(sha1sum[[1]], shQuote(path), stdout = TRUE)
+  # The file on stdin: GNU sha1sum escapes a name holding a backslash, as
+  # every Windows path does, by putting a backslash before the hash.
+  out <- system2(sha1sum[[1]], stdin = path, stdout = TRUE)
   expect_identical(basename(path), paste0("crash-", sub("\\s.*$", "", out)))
   expect_identical(readBin(path, "raw", 1000L), bytes)
 })

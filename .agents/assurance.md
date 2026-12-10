@@ -138,7 +138,7 @@ One row per limit the package enforces. "Straddled by" is the test of
 | AFL map size, a power of two, at least 2 | bytes | tests/testthat/test-counters.R; tests/testthat/test-afl.R |
 | AFL default map size 65536 | bytes | tests/testthat/test-afl.R |
 | 64K sites before the edge map wraps | sites | tests/testthat/test-counters.R |
-| Counter region size n, below 2^64 and allocatable | sites | tests/testthat/test-counters.R: 2^64, 1e19 and the largest double are `zufuzz_alloc_error` |
+| Counter region size n, at most 2^31 sites (an integer id's reach) and allocatable | sites | tests/testthat/test-counters.R: 2^31 + 1, 2^64, 1e19 and the largest double are `zufuzz_alloc_error` before any allocation; 1e6 allocates; 2^31 and 2^31 - 1 are not run (2 GB) |
 | Fork-server words, 4 bytes | bytes | tests/testthat/test-afl.R |
 | AFL input cap 1e7, stdin and file alike | bytes | tests/testthat/test-afl.R |
 | `minimize(runs)`, at least 3, or `Inf` | runs | tests/testthat/test-minimize.R: 2 and 0 refused; 3, `Inf` and a budget the reducer exhausts end reconfirmed |

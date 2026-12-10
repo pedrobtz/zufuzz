@@ -268,9 +268,11 @@ SEXP zufuzz_region_alloc(SEXP n_) {
             "complete before an engine attaches"
         );
     }
-    /* 2^64 sites cannot be addressed, and converting a double past
-     * SIZE_MAX to size_t is undefined: no allocation could succeed. */
-    if (n >= 18446744073709551616.0) {
+    /* Site ids reach C as R integers, so no site past 2^31 can be
+     * addressed, and a larger region is refused before calloc(), which
+     * under ASan aborts on such a size rather than returning NULL. This
+     * also keeps a double past SIZE_MAX from being converted to size_t. */
+    if (n > 2147483648.0) {
         zufuzz_abort_c(
             "zufuzz_alloc_error",
             "zufuzz: cannot allocate a counter region of that many sites"
