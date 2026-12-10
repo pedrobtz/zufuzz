@@ -31,8 +31,18 @@ instrument_all(exclude = character(), include_base = FALSE, compare = TRUE)
 
 - compare:
 
-  Reserved for comparison tracing, which arrives with the engine that
-  can forward it. Accepted now so harnesses need not change.
+  Trace comparisons: `==`, `!=`,
+  [`identical()`](https://rdrr.io/r/base/identical.html), `%in%`,
+  [`startsWith()`](https://rdrr.io/r/base/startsWith.html),
+  [`endsWith()`](https://rdrr.io/r/base/startsWith.html) and fixed
+  [`grepl()`](https://rdrr.io/r/base/grep.html)/[`regexpr()`](https://rdrr.io/r/base/grep.html)
+  in an `if` or `while` condition, and a
+  [`switch()`](https://rdrr.io/r/base/switch.html) with named
+  alternatives. Each still evaluates its call once, as written; under
+  the `zufuzz.libfuzzer` engine, literal and variable operands are also
+  handed to libFuzzer, so it can find a magic value it would not reach
+  by coverage alone. Other engines ignore them. `FALSE` leaves
+  comparisons as written.
 
 - pkg:
 
@@ -76,6 +86,6 @@ f(1)
 #> [1] "positive"
 instrumentation_report()
 #> <zufuzz instrumentation> 1 function(s), 3 site(s), 0 comparison site(s)
-#>   version 1, digest 289d675a5928
+#>   version 2, digest b3dad497ed79
 #>   sink none, JIT level 3
 ```

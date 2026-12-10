@@ -78,7 +78,7 @@ classify(1)
 #> [1] "positive"
 instrumentation_report()
 #> <zufuzz instrumentation> 1 function(s), 4 site(s), 0 comparison site(s)
-#>   version 1, digest ce5358109ab2
+#>   version 2, digest bfdd3f0e36be
 #>   sink none, JIT level 3
 ```
 

@@ -13,7 +13,7 @@ return()/break/next, and on.exit()."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">zufuzz</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9001</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -76,8 +76,13 @@ name of a function in the calling environment.</p></dd>
 
 
 <dt id="arg-compare">compare<a class="anchor" aria-label="anchor" href="#arg-compare"></a></dt>
-<dd><p>Reserved for comparison tracing, which arrives with the
-engine that can forward it. Accepted now so harnesses need not change.</p></dd>
+<dd><p>Trace comparisons: <code>==</code>, <code>!=</code>, <code><a href="https://rdrr.io/r/base/identical.html" class="external-link">identical()</a></code>, <code>%in%</code>,
+<code><a href="https://rdrr.io/r/base/startsWith.html" class="external-link">startsWith()</a></code>, <code><a href="https://rdrr.io/r/base/startsWith.html" class="external-link">endsWith()</a></code> and fixed <code><a href="https://rdrr.io/r/base/grep.html" class="external-link">grepl()</a></code>/<code><a href="https://rdrr.io/r/base/grep.html" class="external-link">regexpr()</a></code> in an <code>if</code>
+or <code>while</code> condition, and a <code><a href="https://rdrr.io/r/base/switch.html" class="external-link">switch()</a></code> with named alternatives. Each
+still evaluates its call once, as written; under the <code>zufuzz.libfuzzer</code>
+engine, literal and variable operands are also handed to libFuzzer, so
+it can find a magic value it would not reach by coverage alone. Other
+engines ignore them. <code>FALSE</code> leaves comparisons as written.</p></dd>
 
 
 <dt id="arg-pkg">pkg<a class="anchor" aria-label="anchor" href="#arg-pkg"></a></dt>
@@ -119,7 +124,7 @@ artifact is re-run against uninstrumented code.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] "positive"</span>
 <span class="r-in"><span><span class="fu"><a href="instrumentation_report.html">instrumentation_report</a></span><span class="op">(</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> &lt;zufuzz instrumentation&gt; 1 function(s), 3 site(s), 0 comparison site(s)</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   version 1, digest 289d675a5928</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   version 2, digest b3dad497ed79</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   sink none, JIT level 3</span>
 </code></pre></div>
     </div>
