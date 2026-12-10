@@ -1448,6 +1448,12 @@ CI legs as test environments; `urlchecker::url_check()` and
 `spelling::spell_check_package()` clean; tag `zufuzz.libfuzzer 0.1.0` and
 confirm it builds on r-universe for Linux and macOS.
 
+Companion E6 runs inside this stage (2026-12-10, design
+[§13][d13order]), after Stage 9's forwarding has landed in the companion.
+zufuzz is in `pedrobtz.r-universe.dev`'s `packages.json` by this stage at
+the latest, from its default branch, moving to `*release` at the 0.1.0
+tag, so the companion's universe install is checked before submission.
+
 **Tests.** No new behaviour.
 
 Complete when Gates A, B, C are recorded as passed, `R CMD check --as-cran`
@@ -1487,6 +1493,13 @@ do. The submission follows and is tracked in its own issue.
 Its own repository; depends on `zufuzz`. These are the second revision's
 Stages 0–2, Gate A, and the preload half of its Stage 11, unchanged in
 substance.
+
+Release order (2026-12-10, design [§13][d13order]): zufuzz enters the
+r-universe from its default branch, so the companion's E6 can resolve
+`Depends: zufuzz` before CRAN; E6 runs inside Stage 20, after Stage 9's
+comparison forwarding has landed in the companion; and the remaining order
+is Gate B engine-half → Stage 9 → 10 → finish 11 → 12 → 17 → Gate C → 18 →
+19 → 20 (with companion E6) → 21 → companion E7.
 
 ### Companion E0 — Foundation with vendored libFuzzer
 
@@ -1654,6 +1667,8 @@ Each is covered by deterministic automated tests, and items 1, 2, 4, 5, 9, and
 10 run inside `R CMD check` with no engine installed.
 
 <!-- Issue links, defined once. -->
+
+[d13order]: design.md#13-packaging-constraints
 
 [i16]: https://github.com/pedrobtz/zufuzz/issues/16
 [i17]: https://github.com/pedrobtz/zufuzz/issues/17

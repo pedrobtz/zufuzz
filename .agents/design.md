@@ -1388,6 +1388,19 @@ Long campaigns never run as examples or in `R CMD check`.
   discipline is the hedge, and it is what makes `libafl_libfuzzer`'s
   `libFuzzer.a` a link-time swap.
 
+**Release order of the two packages (decided 2026-12-10):**
+
+- 2026-12-10: zufuzz enters pedrobtz.r-universe.dev from its default
+  branch (no `branch` field, as zuarchive/zuffi/zulm/zuxlsx), and moves to
+  `*release` at its 0.1.0 tag. Waiting for CRAN would deadlock: Stage 20
+  checks the companion's universe install before submission. The
+  packages.json edit happens in Stage 20 at the latest.
+- 2026-12-10: companion E6 runs inside zufuzz Stage 20, after Stage 9's
+  comparison forwarding lands in the companion, so 0.1.0 is tagged once on
+  a final feature set.
+- Remaining order: Gate B engine-half → Stage 9 → 10 → finish 11 → 12 →
+  17 → Gate C → 18 → 19 → 20 (with companion E6) → 21 → companion E7.
+
 ## 14. Validation and gates
 
 Correctness tests use deterministic fixtures; stochastic discovery lives in
