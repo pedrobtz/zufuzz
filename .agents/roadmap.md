@@ -1562,7 +1562,8 @@ the signal reset and unwind protection hold on all of them. The parent of a
 `-fork=1 -ignore_crashes=1` campaign grew 0 KiB over 10 000 escaped errors on
 Ubuntu (VmRSS 87 936 KiB, open fds steady), 0 KiB over 1 000 on macOS arm64
 in CI and 4 KiB over 10 000 on macOS x86_64 (physical footprint), against a
-1 MiB limit. One difference was found and fixed in the companion
+1 MiB limit; a dispatch on the merge commit then ran 10 000 on macOS arm64 in
+CI, 0 KiB. One difference was found and fixed in the companion
 (zufuzz.libfuzzer#20): under any sanitizer runtime libFuzzer's leak detection
 ran nearly every R input twice, breaking `before_each`, `rng_seed`,
 `gc_torture` and `coverage_out` against run-once; the companion now passes
