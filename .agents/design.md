@@ -575,6 +575,15 @@ death callback. Gate A verifies all of this empirically on both platforms.
   This is the R-specific complement to ASan: it exposes missing `PROTECT`s in
   native code that no sanitizer detects. Expect 10–100× slowdown; document
   `gctorture2(step = 50)` as the practical setting.
+- One run per input under a sanitizer runtime: the companion passes libFuzzer
+  `-detect_leaks=0` right after argv[0] (2026-12-10, companion Gate A,
+  zufuzz.libfuzzer#20). Otherwise libFuzzer runs an input a second time
+  whenever it allocated more than it freed, which an R target nearly always
+  does, until it gives up after 1000 inputs, so `before_each`, `rng_seed`,
+  `gc_torture` and `coverage_out` no longer match run-once. Under
+  `ASAN_OPTIONS=detect_leaks=0` (§10) that re-run detects nothing, and a
+  `leak-` artifact is not a zufuzz finding. A harness's own
+  `-detect_leaks=1`, later in argv, still wins.
 
 ### Unguided baseline
 
@@ -923,7 +932,10 @@ out-of-memory path is reached instead of an ASan abort; `abort_on_error=1` so
 a report ends in `SIGABRT`, which libFuzzer handles. Ruzzy's documented set is
 `allocator_may_return_null=1:detect_leaks=0:use_sigaltstack=0`; whether R
 needs `use_sigaltstack=0` once `R_NO_SEGV_HANDLER` is set is a Stage 10 test.
-Record the options in finding metadata.
+Record the options in finding metadata. libFuzzer's own `-detect_leaks` is
+off under the companion (§4, "R-level determinism aids"); turning it on with
+`-detect_leaks=1` re-runs inputs and finds nothing while LSan's
+`detect_leaks=0` stands.
 
 ### The symbol-resolution trap (why Atheris ships `asan_with_fuzzer.so`)
 
