@@ -35,6 +35,9 @@ jobs:
     uses: pedrobtz/r-actions/.github/workflows/valgrind.yml@v1
     with:
       profile: auto
+      # The suite under memcheck took 27 minutes at Stage 13 and ran past
+      # the 60-minute default on Stage 9's, twice (2026-12-10).
+      timeout-minutes: 180
 
   lto:
     uses: pedrobtz/r-actions/.github/workflows/lto.yml@v1
