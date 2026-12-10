@@ -1,0 +1,37 @@
+# gctorture at a step chosen at dispatch, on any branch:
+#
+#   gh workflow run gctorture.yml --ref <branch> -f step=20
+#
+# native-checks.yml runs gctorture on pull requests (quick step) and in the
+# full profile (step 100). A stage that changes PROTECTs, unwind protection
+# or the .Call surface runs this at step 20, R's own and most sensitive
+# setting, before it merges. Dispatch only, so it costs nothing otherwise.
+on:
+  workflow_dispatch:
+    inputs:
+      step:
+        description: >
+          gctorture2() step for this run: 20 is R's own, most sensitive
+          setting; 100 is what native-checks.yml runs in the full profile.
+        required: false
+        default: "20"
+        type: string
+
+name: gctorture
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  gctorture:
+    uses: pedrobtz/r-actions/.github/workflows/gctorture.yml@v1
+    with:
+      profile: full
+      # The input is text; fromJSON() makes the number the shared
+      # workflow's `step` expects.
+      step: ${{ fromJSON(inputs.step || '20') }}
+      timeout-minutes: 330
