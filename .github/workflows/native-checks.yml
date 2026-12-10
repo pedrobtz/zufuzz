@@ -38,6 +38,8 @@ jobs:
       # The suite under memcheck took 27 minutes at Stage 13 and ran past
       # the 60-minute default on Stage 9's, twice (2026-12-10).
       timeout-minutes: 180
+      # One third-party leak, in ps (#115); see the file's comments.
+      suppressions: tools/valgrind.supp
 
   lto:
     uses: pedrobtz/r-actions/.github/workflows/lto.yml@v1
