@@ -34,6 +34,7 @@ zufuzz (CRAN)                         zufuzz.libfuzzer (r-universe)
  12  benchmarks
  17  zutoml under the companion
        Gate C — useful exploration
+ 22  processx -> zuproc (waits for zuproc's Stage 9)
  18  assurance  19  full CI  20  v0.1.0 readiness  21  review
 ```
 
@@ -162,6 +163,7 @@ Stages 13–16 need no companion and are the work to do now; 9, 10, 12 and
 | 15 | [Native checks: alloc-failure, mutation and fuzzing zufuzz](#stage-15--native-checks-alloc-failure-mutation-and-fuzzing-zufuzz) | quick | [#86][i86] | [#99][i99] | 2026-12-09 |
 | 16 | [First real target: zutoml under AFL++](#stage-16--first-real-target-zutoml-under-afl) | quick | [#87][i87] | [#100][i100] | 2026-12-09 |
 | 17 | [zutoml under the companion](#stage-17--zutoml-under-the-companion) | quick | [#88][i88] | |  |
+| 22 | [Move from processx to zuproc](#stage-22--move-from-processx-to-zuproc) | full | [#116][i116] | |  |
 | 18 | [Assurance](#stage-18--assurance) | quick | [#89][i89] | |  |
 | 19 | [Full CI](#stage-19--full-ci) | full | [#90][i90] | |  |
 | 20 | [v0.1.0 readiness](#stage-20--v010-readiness) | full | [#30][i30] | |  |
@@ -1414,6 +1416,50 @@ entry in the real package harness (zutoml, Stage 17). If it fails, profile
 probe and protocol cost before touching mutation or scheduling — those
 belong to the engines.
 
+## Stage 22 — Move from processx to zuproc
+
+**Issue.** [#116][i116], sub-issue of [v0.1.0][i16]. Blocked by
+[zuproc#13](https://github.com/pedrobtz/zuproc/issues/13), zuproc's Stage 9
+(zufuzz acceptance).
+
+**Depends on:** zuproc's Stage 9; Gate C. Runs before Stage 18, so the
+closing stages check the code that ships.
+
+**CI.** `full`: the child-process layer changes on every platform, and
+valgrind is the check that drops the `ps` suppression.
+
+**Goal.** zufuzz runs every child through zuproc; `processx`, and with it
+`ps`, are gone from DESCRIPTION (design [§12](design.md#12-launcher-results-ci),
+decided 2026-12-10).
+
+**Work.**
+
+- Replace `processx::run()` and `process$new()` in `R/launcher.R`,
+  `R/minimize.R` and `R/replay.R` with zuproc's `run()` and `spawn()`,
+  keeping `cleanup_tree` (#73) and `R_NO_SEGV_HANDLER=1`.
+- `Imports:` swaps `processx` for `zuproc` (`Remotes:` until zuproc is on
+  CRAN; the CRAN submission, #92, is blocked by zuproc's v0.1.0).
+- Remove the `ps-find-if-env-handle` entry from `tools/valgrind.supp`
+  (and the file, if it is the only one) and close #115.
+- Drop the rchk `github-packages` entries for `ps` and `processx` here
+  and in the companion.
+
+**Tests.**
+
+- The existing launcher, replay and minimize suites, unchanged, are the
+  oracle: same `stop_reason`, artifacts and exit classification.
+- #73's tree cleanup: a grandchild in its own session is gone after a
+  run ends, times out and is interrupted.
+- valgrind with no `ps` suppression: no leak reported.
+
+**Exit criteria.**
+
+- No `processx` or `ps` in zufuzz's DESCRIPTION or code.
+- A full-profile run green, valgrind included, without the suppression.
+
+**Design.** [§12](design.md#12-launcher-results-ci),
+[§13](design.md#13-packaging-constraints).
+
 ## Stage 18 — Assurance
 
 **Issue.** [#89][i89], sub-issue of [v0.1.0][i16].
@@ -1786,6 +1832,7 @@ Each is covered by deterministic automated tests, and items 1, 2, 4, 5, 9, and
 [i90]: https://github.com/pedrobtz/zufuzz/issues/90
 [i91]: https://github.com/pedrobtz/zufuzz/issues/91
 [i92]: https://github.com/pedrobtz/zufuzz/issues/92
+[i116]: https://github.com/pedrobtz/zufuzz/issues/116
 [i94]: https://github.com/pedrobtz/zufuzz/issues/94
 [i96]: https://github.com/pedrobtz/zufuzz/issues/96
 [i99]: https://github.com/pedrobtz/zufuzz/pull/99

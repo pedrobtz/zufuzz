@@ -1349,7 +1349,19 @@ what it reached.
 for `afl-fuzz`; `-runs=N` for run-once, which reads it), and classifies the
 outcome. Every child is started with processx's `cleanup_tree`, so a target's
 own children, even in a process group of their own, die with it when the run
-ends, times out or is interrupted (#73). **The artifact directory is the evidence;
+ends, times out or is interrupted (#73).
+
+**Decided 2026-12-10: zufuzz moves from processx to zuproc before 0.1.0.**
+[zuproc](https://github.com/pedrobtz/zuproc) gives the same `run()` with
+`cleanup_tree` (its design §6.10, D13 names zufuzz as its first consumer)
+with no dependency outside base R and the zu* family, so `processx` and its
+`ps` dependency leave the Imports. Reason: `ps` 1.9.3 leaks a handle per
+process scanned by the tree cleanup (#115, zufuzz.libfuzzer#17), suppressed
+in `tools/valgrind.supp` until the switch. Until zuproc's zufuzz acceptance
+(its Stage 9) is met, processx stays; the switch is roadmap Stage 22, and
+the CRAN submission waits for zuproc 0.1.0 on CRAN.
+
+**The artifact directory is the evidence;
 the exit code only corroborates**, because engines disagree about exit codes
 and none of them is the ground truth:
 
@@ -1410,7 +1422,8 @@ Long campaigns never run as examples or in `R CMD check`.
   only by `fuzz_file()` and `fuzz()`, never by a test or example.
 - Minimum R 4.1. Imports, each added by the stage that first needed it:
   `digest` (the manifest digest, then SHA-1 artifact names), `jsonlite`
-  (sidecars), `processx` (`replay()` and the launcher), `codetools`
+  (sidecars), `processx` (`replay()` and the launcher; replaced by
+  `zuproc` before 0.1.0, §12), `codetools`
   (detecting globals a serialized closure would lose), `tools`
   (`pskill()`, so a worker signals its own crash from R rather than from
   compiled code), `utils`. No `callr`.
