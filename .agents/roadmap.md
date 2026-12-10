@@ -153,7 +153,7 @@ Stages 13–16 need no companion and are the work to do now; 9, 10, 12 and
 | 6 | [AFL++ worker protocol](#stage-6--afl-worker-protocol) | quick | [#23][i23] | | done |
 | 7 | [`minimize()`](#stage-7--minimize) | quick | [#24][i24] | | done |
 | 8 | [FuzzedDataProvider and R object generation](#stage-8--fuzzeddataprovider-and-r-object-generation) | quick | [#25][i25] | | done |
-| 9 | [Comparison tracing (companion engine)](#stage-9--comparison-tracing-companion-engine) | full | [#26][i26] | | 2026-12-10 |
+| 9 | [Comparison tracing (companion engine)](#stage-9--comparison-tracing-companion-engine) | full | [#26][i26] | [#111][i111] | 2026-12-10 |
 | 10 | [Sanitizer configurations and Docker image](#stage-10--sanitizer-configurations-and-docker-image) | full | [#27][i27] | | partly |
 | 11 | [Documentation, CRAN preparation, CI smoke workflow](#stage-11--documentation-cran-preparation-ci-smoke-workflow) | quick | [#28][i28] | | partly |
 | 12 | [Benchmarks](#stage-12--benchmarks) | quick | [#29][i29] | | partly |
@@ -1792,3 +1792,4 @@ Each is covered by deterministic automated tests, and items 1, 2, 4, 5, 9, and
 [i100]: https://github.com/pedrobtz/zufuzz/issues/100
 [i101]: https://github.com/pedrobtz/zufuzz/issues/101
 [i102]: https://github.com/pedrobtz/zufuzz/issues/102
+[i111]: https://github.com/pedrobtz/zufuzz/pull/111
