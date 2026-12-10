@@ -123,8 +123,9 @@ branchy <- function(n) {
 iterations <- 300000L
 plain_branchy <- timeit(branchy(iterations), reps)
 
+# Probes alone: comparisons left as written.
 uninstrument()
-instrument("branchy")
+instrument("branchy", compare = FALSE)
 sites <- instrumentation_report()$n_sites
 instr_branchy <- timeit(branchy(iterations), reps)
 uninstrument()
@@ -133,10 +134,41 @@ uninstrument()
 probes_executed <- iterations * 3
 report("probe (branch-heavy)", plain_branchy, instr_branchy, probes_executed)
 cat(sprintf(
-  "%-28s %d sites, ~%d probe executions per run\n\n",
+  "%-28s %d sites, ~%d probe executions per run\n",
   "",
   sites,
   probes_executed
+))
+
+# -- 1b. comparison sites (Stage 9) --------------------------------------
+
+# The same function with its comparisons rewritten too. Under `none` and
+# `afl` no engine takes a hint, so a site is pure cost: its call evaluated
+# from C instead of in the compiled body. The ratio is against the probes-
+# only run above, so it isolates the sites. branchy has two: `i %% 2L ==
+# 0L` runs every iteration and `i %% 3L == 0L` every other one (`>` is not
+# a traced comparison).
+instrument("branchy")
+cmp_sites <- instrumentation_report()$n_comparisons
+instr_cmp_none <- timeit(branchy(iterations), reps)
+zufuzz:::counter_attach("afl", map = raw(65536))
+instr_cmp_afl <- timeit(branchy(iterations), reps)
+zufuzz:::counter_thaw()
+uninstrument()
+instrument("branchy", compare = FALSE)
+zufuzz:::counter_attach("afl", map = raw(65536))
+instr_probe_afl <- timeit(branchy(iterations), reps)
+zufuzz:::counter_thaw()
+uninstrument()
+
+cmp_executed <- iterations * 1.5
+report("comparison sites, none", instr_branchy, instr_cmp_none, cmp_executed)
+report("comparison sites, afl", instr_probe_afl, instr_cmp_afl, cmp_executed)
+cat(sprintf(
+  "%-28s %d comparison sites, ~%.0f executions per run\n\n",
+  "",
+  cmp_sites,
+  cmp_executed
 ))
 
 # -- 2. provider overhead ------------------------------------------------
