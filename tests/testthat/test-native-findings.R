@@ -153,8 +153,12 @@ test_that("the log segment is the report before the artifact, not what came afte
 })
 
 test_that("a sidecar that already describes its crash is left alone", {
+  skip_on_os("windows")
+  # The input dies by a signal when re-run, so only the check that the
+  # sidecar already says what happened keeps it from being rewritten.
+  harness <- test_path("fixtures", "harness-native-death.R")
   dir <- tempfile("zufuzz-native-")
-  bytes <- charToRaw("described")
+  bytes <- charToRaw("zf-described")
   fp <- list(digest = "abc", classes = "simpleError", message = "m", call = "f")
   path <- write_artifact(
     bytes,
@@ -165,7 +169,7 @@ test_that("a sidecar that already describes its crash is left alone", {
   describe_native_findings(
     basename(path),
     dir,
-    harness = tempfile("no-harness-"),
+    harness = harness,
     env = character(0),
     engine = "none"
   )
