@@ -735,11 +735,18 @@ run_afl_campaign <- function(
 # `halt_on_error=1` without `abort_on_error=1` exits with status 1, which
 # AFL does not record as a crash. sanitizer_options() keeps neither change:
 # replay() and a re-run outside AFL want symbolized frames. The options go
-# last, where the sanitizers' parsers let a later value win.
+# last, where the sanitizers' parsers let a later value win. An option is
+# already in effect only when its last setting is the one required: AFL++'s
+# substring check passes `abort_on_error=1:abort_on_error=0`, and the
+# sanitizer then runs with 0. The parsers split on colons, commas and white
+# space (sanitizer_common's FlagParser).
 afl_sanitizer_options <- function(env) {
   require_options <- function(value, options) {
     for (opt in options) {
-      if (!grepl(paste0("(^|:)", opt, "(:|$)"), value)) {
+      settings <- strsplit(value, "[[:space:],:]+")[[1L]]
+      key <- paste0(sub("=.*$", "", opt), "=")
+      same <- settings[startsWith(settings, key)]
+      if (!length(same) || !identical(same[[length(same)]], opt)) {
         value <- paste0(sub(":$", "", value), ":", opt)
       }
     }

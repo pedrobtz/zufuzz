@@ -371,6 +371,22 @@ test_that("issue #101: the options afl-fuzz requires are added, and nothing else
   # Already there, anywhere in the list: unchanged.
   done <- c(ASAN_OPTIONS = "abort_on_error=1:detect_leaks=0:symbolize=0")
   expect_identical(afl_sanitizer_options(done), done)
+  # There but overridden later: AFL++'s substring check would pass it, and
+  # the sanitizer would run with the later value, so it goes on the end.
+  # The parsers split on spaces and commas as well as colons.
+  overridden <- c(
+    ASAN_OPTIONS = "abort_on_error=1 symbolize=0,abort_on_error=0"
+  )
+  expect_identical(
+    afl_sanitizer_options(overridden)[["ASAN_OPTIONS"]],
+    "abort_on_error=1 symbolize=0,abort_on_error=0:abort_on_error=1"
+  )
+  # A longer name that ends in the option's is a different option.
+  longer <- c(ASAN_OPTIONS = "xsymbolize=0:abort_on_error=1")
+  expect_identical(
+    afl_sanitizer_options(longer)[["ASAN_OPTIONS"]],
+    "xsymbolize=0:abort_on_error=1:symbolize=0"
+  )
   # Unset or empty: left as it was, since afl-fuzz checks only what is set.
   expect_identical(afl_sanitizer_options(character(0)), character(0))
   empty <- c(ASAN_OPTIONS = "")
