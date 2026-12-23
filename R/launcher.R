@@ -673,6 +673,7 @@ run_afl_campaign <- function(
     child_env[[nm]] <- env[[nm]]
   }
   child_env <- preload_for_child(child_env, env)
+  child_env <- afl_sanitizer_options(child_env)
 
   started <- Sys.time()
   run <- tryCatch(
@@ -727,6 +728,37 @@ run_afl_campaign <- function(
     timed_out = isTRUE(run$timeout),
     quiet = quiet
   )
+}
+
+# afl-fuzz refuses to start when ASAN_OPTIONS lacks `abort_on_error=1` or
+# `symbolize=0` (AFL++'s check_asan_opts(), #101), and UBSan's
+# `halt_on_error=1` without `abort_on_error=1` exits with status 1, which
+# AFL does not record as a crash. sanitizer_options() keeps neither change:
+# replay() and a re-run outside AFL want symbolized frames. The options go
+# last, where the sanitizers' parsers let a later value win.
+afl_sanitizer_options <- function(env) {
+  require_options <- function(value, options) {
+    for (opt in options) {
+      if (!grepl(paste0("(^|:)", opt, "(:|$)"), value)) {
+        value <- paste0(sub(":$", "", value), ":", opt)
+      }
+    }
+    value
+  }
+  given <- function(name) name %in% names(env) && nzchar(env[[name]])
+  if (given("ASAN_OPTIONS")) {
+    env[["ASAN_OPTIONS"]] <- require_options(
+      env[["ASAN_OPTIONS"]],
+      c("abort_on_error=1", "symbolize=0")
+    )
+  }
+  if (given("UBSAN_OPTIONS")) {
+    env[["UBSAN_OPTIONS"]] <- require_options(
+      env[["UBSAN_OPTIONS"]],
+      "abort_on_error=1"
+    )
+  }
+  env
 }
 
 # AFL names its findings `id:000000,sig:06,...`; zufuzz names everything
