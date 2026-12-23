@@ -77,7 +77,9 @@ arm, Stage 17 (zutoml under the companion), Gate C, and the companion track
 E0–E3. The companion stays in 0.1.0 (decided 2026-12-08): comparison tracing
 and guided exploration are what make zufuzz more than a port of python-afl.
 Stages 18–21 (Assurance, Full CI, v0.1.0 readiness, Review) close the
-release; #92 tracks the submission.
+release, which goes to r-universe from `main`; CRAN is decided later (#92
+closed 2026-12-23). Stage 22 (processx to zuproc, #116) moved after 0.1.0
+on 2026-12-23, because zuproc is deferred.
 
 Before starting a stage, read the roadmap's stage sections: each finished
 stage records what was settled and what was found the hard way, and several
