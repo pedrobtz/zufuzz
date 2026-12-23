@@ -4,10 +4,12 @@
 
 extern SEXP C_consume(SEXP);
 extern SEXP C_overflow(SEXP);
+extern SEXP C_recurse(SEXP);
 
 static const R_CallMethodDef CallEntries[] = {
     {"C_consume", (DL_FUNC) &C_consume, 1},
     {"C_overflow", (DL_FUNC) &C_overflow, 1},
+    {"C_recurse", (DL_FUNC) &C_recurse, 1},
     {NULL, NULL, 0}
 };
 

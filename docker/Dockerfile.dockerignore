@@ -1,0 +1,10 @@
+# docker/Dockerfile's context is the repository; it copies only the package
+# sources and docker/fixture, and never a local build's objects.
+.git
+**/*.o
+**/*.so
+**/*.dll
+**/*.dylib
+**/*.Rcheck
+**/*.tar.gz
+.zufuzz

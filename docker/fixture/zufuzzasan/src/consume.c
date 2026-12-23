@@ -38,3 +38,26 @@ SEXP C_overflow(SEXP data) {
     int out = big + (int) p[4];
     return ScalarInteger(out);
 }
+
+/* The stack-overflow twin, for the use_sigaltstack question (design section
+   10): behind its own prefix, recursion that ends only at the stack's end.
+   Each frame keeps a buffer alive across the call, so the call is not a
+   tail call and the frame is not optimized away. */
+static int deepen(volatile char *prev, int depth) {
+    volatile char frame[256];
+    if (depth == 2147483647) return 0;
+    frame[0] = (char) depth;
+    frame[255] = prev != NULL ? prev[0] : 0;
+    return deepen(frame, depth + 1) + frame[255];
+}
+
+SEXP C_recurse(SEXP data) {
+    R_xlen_t n = XLENGTH(data);
+    const unsigned char *p = (const unsigned char *) RAW(data);
+
+    if (n < 4) return ScalarInteger(0);
+    if (!(p[0] == 'Z' && p[1] == 'U' && p[2] == 'S' && p[3] == 'O'))
+        return ScalarInteger(1);
+
+    return ScalarInteger(deepen(NULL, 0));
+}
