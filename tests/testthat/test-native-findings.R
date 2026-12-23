@@ -52,12 +52,24 @@ test_that("minimize() refuses a bare signal recorded from a campaign", {
     corpus_with(charToRaw("zf-dies")),
     engine = "none",
     artifact_dir = out,
-    env = c(ZUFUZZ_TEST_EMULATE_ENGINE = "1", ASAN_OPTIONS = "handle_segv=0"),
+    # The options of the test above, which leave the death bare on the
+    # sanitizer legs; with `handle_segv=0` alone the gcc-asan leg recorded
+    # a sanitizer report here (2026-12-23).
+    env = c(
+      ZUFUZZ_TEST_EMULATE_ENGINE = "1",
+      ASAN_OPTIONS = "detect_leaks=0:abort_on_error=1:handle_segv=0"
+    ),
     quiet = TRUE
   )
   artifact <- file.path(
     out,
     paste0("crash-", bytes_digest(charToRaw("zf-dies")))
+  )
+  recorded <- read_sidecar(artifact)$sanitizer
+  expect_identical(
+    recorded$kind,
+    "signal",
+    info = paste(recorded$summary, recorded$message, recorded$log)
   )
   result <- minimize(harness, artifact)
   expect_match(result$refused, "bare SIGSEGV")
