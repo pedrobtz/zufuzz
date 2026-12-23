@@ -12,7 +12,15 @@ compiled_program <- function(sanitize = TRUE) {
   dir.create(dir)
   src <- file.path(dir, "main.c")
   writeLines("int main(void) { return 0; }", src)
-  exe <- file.path(dir, if (sanitize) "asan" else "plain")
+  # The suffix the compiler adds on Windows, where `-o asan` writes
+  # asan.exe.
+  exe <- file.path(
+    dir,
+    paste0(
+      if (sanitize) "asan" else "plain",
+      if (.Platform$OS.type == "windows") ".exe" else ""
+    )
+  )
   attempts <- list(
     list(cc = "gcc", flags = c("-fsanitize=address", "-static-libasan")),
     list(cc = "cc", flags = "-fsanitize=address"),
@@ -32,12 +40,16 @@ compiled_program <- function(sanitize = TRUE) {
     if (!identical(built, 0L) || !file.exists(exe)) {
       next
     }
-    ran <- processx::run(
-      exe,
-      env = c(Sys.getenv(), ASAN_OPTIONS = "detect_leaks=0"),
-      error_on_status = FALSE
+    # A program that cannot be started counts as one that cannot run.
+    ran <- tryCatch(
+      processx::run(
+        exe,
+        env = c(Sys.getenv(), ASAN_OPTIONS = "detect_leaks=0"),
+        error_on_status = FALSE
+      ),
+      error = function(e) NULL
     )
-    if (identical(ran$status, 0L)) {
+    if (!is.null(ran) && identical(ran$status, 0L)) {
       return(exe)
     }
   }
