@@ -296,6 +296,11 @@ parts_run[["config-a"]] <- function() {
     runs = 500000,
     time_limit = 900,
     seed = 1,
+    # libFuzzer sees R's branches only here, not the fixture's prefix check,
+    # so a shorter input looks just as good and replaces the seed; the
+    # reduction cut the prefix out of it in the 2026-12-23 run, as AFL++'s
+    # trimming did on the worker path.
+    reduce_inputs = 0,
     env = env
   )
   log <- run$result$stderr
