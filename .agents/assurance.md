@@ -6,8 +6,9 @@ columns as they are.
 
 - **Statuses:** a cell is a fact, `gap #<issue>` or `n/a: <reason>`.
 - **Written:** 2026-12-08, from the code, by reading each test's
-  assertion. Stage 13's to 16's rows updated 2026-12-09. A row
-  says what a test compares, not what the design promises.
+  assertion. Stage 13's to 16's rows updated 2026-12-09, Stage 10's
+  2026-12-23. A row says what a test compares, not what the design
+  promises.
 
 ## Kinds
 
@@ -32,7 +33,11 @@ call to r-actions.
 | fuzz-reach    | done   | fuzz.yaml          |
 
 `sanitizer.yaml` (own) adds an ASan build of the AFL worker path, with a
-planted overflow whose report must parse to a known answer.
+planted overflow whose report must parse to a known answer, and in the full
+profile builds `docker/Dockerfile`'s image and runs `docker/verify-image.R`
+in it: the worker path and both companion configurations over a fixture
+with known defects, each finding's `SUMMARY:` line compared across campaign,
+sidecar and replay (Stage 10).
 `fuzz-smoke.yaml` (own) runs a short real AFL++ campaign. Neither is
 `fuzz` in the standard's sense: the smoke target has no oracle beyond
 "a planted crash is found".
@@ -77,6 +82,10 @@ One row per boundary the package crosses. An oracle knows the answer:
 | afl-fuzz argv (`-x -t -m -s -p -V -E`) | partial: `-i -o -V -s` reach real afl-fuzz; `-x -m -p` are checked as strings only | gap #65 |
 | afl-tmin accelerator (`minimize(accelerate = TRUE)`) | none: never run | gap #66 |
 | Sanitizer report text (ASan, UBSan, LSan) | vectors: captured logs, and an end-to-end planted overflow that must give asan, heap-buffer-overflow, SIGABRT and a stable fingerprint; real Linux reports from gcc and clang under ASan and UBSan, inside R, each read to its known kind, category, location, function and frames; a report built from fuzzed fields parses back to those fields | tests/testthat/test-sanitizer.R (fixtures/sanitizer/linux-*.log, linux-captured.PROVENANCE); docker/capture-sanitizer-logs.R and docker/verify-sanitizer-path.R (sanitizer.yaml); tools/fuzz/harness-sanitizer.R (fuzz.yaml) |
+| Native finding sidecar (schema 3, from the log) | the process that died knows what killed it: a fixture that raises a real SIGSEGV with no report is recorded as a bare SIGSEGV with no fingerprint, under run-once with libFuzzer's marker and under real AFL++; in the image, a real ASan heap overflow under the worker path and both companion configurations gives a sidecar whose `SUMMARY:` line equals its `.log`'s and its replay's, and the replay confirms the fingerprint; the campaign log captured there, with its crashing input, is described from the log, not by a re-run (fixtures/sanitizer/image-captured.PROVENANCE); round trip: every `sanitizer` field reads back as written, absent ones as null | tests/testthat/test-native-findings.R; tests/testthat/test-afl.R (`afl-engine` job); docker/verify-image.R (sanitizer.yaml `docker-image`, full profile) |
+| Replay under the recorded sanitizer options | the child itself: the fixture writes the `ASAN_OPTIONS`, `UBSAN_OPTIONS`, `LD_PRELOAD` and `HOME` it ran under; the recorded options arrive, a recorded `HOME` does not, and a recorded preload that is missing is left out and reported | tests/testthat/test-native-findings.R |
+| afl-fuzz and the sanitizer options (#101) | real AFL++ is the other side: a campaign under `sanitizer_options()` must start and end in `budget`, which AFL++'s `check_asan_opts()` refused before; in the image, AFL++ over the sanitized R finds the planted overflow | tests/testthat/test-afl.R (`afl-engine` job); docker/verify-image.R (sanitizer.yaml `docker-image`) |
+| Runtime linked into the R executable (#113) | the compiler: a program built with `-fsanitize=address` carries the runtime's entry points and one built without does not, read through `sanitizer_status(exe =)`; in the image, clang-built R-devel is read as sanitized while its map alone names no runtime | tests/testthat/test-sanitizer.R; docker/verify-image.R (sanitizer.yaml `docker-image`) |
 | Sanitizer fingerprint (frame filter) | round trip: real reruns hash the same; differential: the real in-process capture with its package frame renamed `do_*`, `R_*`, `str*`, `mem*` and moved fingerprints apart pair by pair, and each rerun the same; frame classes by location over real R, sanitizer, libc and package frames | tests/testthat/test-sanitizer.R |
 | Child environment: a preloaded runtime (`fuzz_file(env =)`, Configuration B) | the child itself: a fresh R started with the preload reads its own `/proc/self/maps` (gcc's `libasan`), against a control run without it and a preload the dynamic linker cannot load; the macOS `DYLD_INSERT_LIBRARIES` name checked as the child environment built, since SIP strips it before R starts | tests/testthat/test-sanitizer.R |
 | Signal from exit status | real children: `sh` killed by SIGSEGV, SIGABRT, SIGBUS and SIGKILL, decoded from processx's status and from a shell's 128 + n, against the number `kill -l` gives on that platform | tests/testthat/test-sanitizer.R |

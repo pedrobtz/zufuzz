@@ -849,8 +849,25 @@ versions and library paths, locale, and the libFuzzer flags. Schema 2
 an absent value as `null`, never as an `NA` or an empty array, so every
 field reads back with `jsonlite` as the finding wrote it. Not the whole
 process environment (credentials). Native findings have no R-side sidecar at
-crash time; `fuzz_file()` and `replay()` derive one from the sanitizer report
-in the log.
+crash time; `fuzz_file()` derives one from the sanitizer report in the log,
+and `replay()` reads it.
+
+Schema 3 (2026-12-23, Stage 10) adds `sanitizer`, null for an R error: a
+native finding's report as `native_finding()` reads it (kind, tool, category,
+`SUMMARY:` line, location, function, message, top frames, signal, exit
+status), where the log came from (`campaign` or `re-run`), and the sanitizer
+options and preload in effect, by name (`ASAN_OPTIONS`, `UBSAN_OPTIONS`,
+`LSAN_OPTIONS`, `MSAN_OPTIONS`, `TSAN_OPTIONS`, `LD_PRELOAD`,
+`DYLD_INSERT_LIBRARIES`), never the environment at large. Its fingerprint is
+`fingerprint_sanitizer()`'s, and the log itself is saved as
+`crash-<sha1>.log`. Decided 2026-12-23: the log is the campaign's own where
+the campaign is the process that died and libFuzzer named the artifact in it
+(the in-process engine; the lines from the previous artifact's marker to this
+one's), and otherwise one re-run of the artifact under the campaign's
+environment, outside any supervisor. `afl-fuzz` keeps none of its target's
+output, and the `symbolize=0` it requires leaves frames no fingerprint can
+use. A re-run replaces what the campaign saw only when it says more: a
+report where there was a bare signal.
 
 SHA-1 comes from `digest::digest(bytes, algo = "sha1", serialize = FALSE)` in
 `zufuzz`, so sidecar names match libFuzzer's artifact names without vendoring
@@ -949,8 +966,17 @@ end of the preload section applies to the in-process companion only.
 Extensions*, "Using Address Sanitizer", "Using Undefined Behaviour Sanitizer")
 and the community images cover this:
 
-- `rocker/r-devel-san` (GCC, ASan+UBSan), `rocker/r-devel-ubsan-clang`,
+- `rocker/r-devel-san` (GCC, ASan+UBSan), `rocker/r-devel-ubsan-clang`
+  (clang, ASan+UBSan, the runtime linked into `bin/exec/R`),
 - `wch1/r-debug` (`RDsan`, `RDcsan` binaries).
+
+Decided 2026-12-23 (Stage 10, #113): `sanitizer_status()` counts a runtime
+linked into the R executable as present. `/proc/self/maps` names no runtime
+library in a clang-built R, but the executable is mapped, and it carries the
+runtime's entry points by name (`__asan_init`, `__ubsan_handle_*`), which
+`exe_evidence()` reads from its bytes. Not its ELF symbol table, which would
+be a parser of its own, and not `dlsym()` from C, which would put a
+sanitizer probe in `zufuzz.so`.
 
 R itself, and every package compiled inside that image, is instrumented. This
 is the R community's standard setup for catching exactly the bugs a fuzzer
@@ -1022,6 +1048,21 @@ out-of-memory path is reached instead of an ASan abort; `abort_on_error=1` so
 a report ends in `SIGABRT`, which libFuzzer handles. Ruzzy's documented set is
 `allocator_may_return_null=1:detect_leaks=0:use_sigaltstack=0`; whether R
 needs `use_sigaltstack=0` once `R_NO_SEGV_HANDLER` is set is a Stage 10 test.
+
+Answered 2026-12-23 (Stage 10, `docker/verify-image.R` in the image): it does
+not, and it costs findings. Under `R_NO_SEGV_HANDLER=1` R installs no signal
+stack, so ASan's is the only one. A heap overflow is reported the same either
+way; a stack overflow is ASan's `stack-overflow` report with the default and
+a bare SIGSEGV with `use_sigaltstack=0`, under the worker path and run once.
+Under the companion in the clang-built R a stack overflow leaves no artifact
+either way (zufuzz.libfuzzer#35).
+
+`afl-fuzz` itself needs two more (#101, 2026-12-23): it refuses to start
+when `ASAN_OPTIONS` lacks `symbolize=0` (AFL++'s `check_asan_opts()`), and
+UBSan's `halt_on_error=1` without `abort_on_error=1` exits 1, which AFL does
+not record as a crash. The launcher appends both to the environment it gives
+`afl-fuzz` only; `sanitizer_options()` stays symbolized for `replay()` and the
+re-run that describes a finding.
 Record the options in finding metadata. libFuzzer's own `-detect_leaks` is
 off under the companion (§4, "R-level determinism aids"); turning it on with
 `-detect_leaks=1` re-runs inputs and finds nothing while LSan's
@@ -1124,10 +1165,18 @@ with no report is recorded but not fingerprinted, and `minimize()` refuses it.
 any death as "still crashes", so the launcher re-checks the summary line of
 the final candidate and reports whether the bug class matched.
 
+Not in 0.1.0 (2026-12-23, Stage 10, #119): the reducer confirms each
+candidate by an R error's fingerprint, so `minimize()` refuses a sanitizer
+finding with that reason rather than reporting it as not reproducing. The
+sidecar field is `sanitizer` (§8), and its `summary` is the `SUMMARY:` line.
+
 Replay: `Rscript harness.R crash-<sha1>` under the same configuration and
 preload. `replay()` sets the environment from the sidecar when present and
 reports mismatches (different R build, missing preload, different package
-versions) without refusing to run.
+versions) without refusing to run. Only the recorded sanitizer variables are
+set (§8); a recorded preload whose object is missing here is left out, and
+said so, rather than handed to the dynamic linker, which would start R
+without it and say so on stderr only.
 
 Regression tests for fixed native bugs read the raw fixture with base R and
 call the package directly; they do not depend on zufuzz.
@@ -1151,6 +1200,23 @@ verified at the stage named · ✗ ruled out, with the reason recorded in §1.
 Ship a `Dockerfile` (based on `rocker/r-devel-ubsan-clang`) with zufuzz, the
 preload object, and the fixture, as Ruzzy does. It is the reference
 environment for every claim in this section.
+
+Built 2026-12-23 (Stage 10): `docker/Dockerfile`, the base pinned by digest,
+AFL++ built from its release tag, the companion from its `main` at a recorded
+commit, and two Rs with a library each: RD (clang ASan+UBSan, Configuration
+A and the worker path) and the base's stock R (Configuration B). The fixture
+`docker/fixture/zufuzzasan` goes in three ways: built by RD, plain, and by
+clang with `-fsanitize=address,fuzzer-no-link` for B. `docker/verify-image.R`
+holds the evidence, and `sanitizer.yaml`'s `docker-image` job runs it in the
+full profile. Two things it found are the companion's: its vendored
+libFuzzer trips UBSan under RD's flags (zufuzz.libfuzzer#34, so the image
+builds the companion for RD with ASan only), and the stack overflow above
+(zufuzz.libfuzzer#35). On stock R the fixture is built as Debian builds
+packages, with `_FORTIFY_SOURCE`, so the same overflow is glibc's abort: a
+bare SIGABRT, recorded and not fingerprinted. Where native code is not in the
+coverage map (the worker path, Configuration A), both engines shorten a seed
+by what R's branches show: the image runs AFL++ with `AFL_DISABLE_TRIM=1` and
+libFuzzer with `-reduce_inputs=0`, so the fixture's prefix survives.
 
 ### `sanitizer_build()` — deferred to 0.2
 

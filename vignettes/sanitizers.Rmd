@@ -48,25 +48,42 @@ is simply present, and nothing has to be preloaded or injected.
 Community images that already have this:
 
 - `rocker/r-devel-san` — GCC, ASan + UBSan
-- `rocker/r-devel-ubsan-clang` — Clang, UBSan
+- `rocker/r-devel-ubsan-clang` — Clang, ASan + UBSan, with the runtime linked
+  into R's executable
 - `wch1/r-debug` — supplies `RDsan` and `RDcsan` binaries
+
+zufuzz's own `docker/Dockerfile` builds on `rocker/r-devel-ubsan-clang` and
+adds AFL++, the zufuzz.libfuzzer companion and a native fixture with one
+deliberate defect of each kind; `docker/verify-image.R` is the end-to-end
+check of everything on this page, run in CI.
 
 Install your target package *inside* the image, so it is compiled with the
 same instrumentation, then run the campaign as usual:
 
 ```sh
-ASAN_OPTIONS=detect_leaks=0:alloc_dealloc_mismatch=0:allocator_may_return_null=1:abort_on_error=1 \
-UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
+ASAN_OPTIONS=detect_leaks=0:alloc_dealloc_mismatch=0:allocator_may_return_null=1:abort_on_error=1:symbolize=0 \
+UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:abort_on_error=1 \
 afl-fuzz -i corpus -o out -- Rscript harness.R
 ```
 
-`zufuzz::sanitizer_options()` returns those two strings, so you can pass them
-to a child rather than retyping them:
+`sanitizer_options()` returns the documented set, so you can pass it to a
+child rather than retyping it:
 
 ```r
 fuzz_file("harness.R", corpus = "corpus", engine = "afl",
           env = sanitizer_options())
 ```
+
+The two additions in the shell line are AFL++'s. `afl-fuzz` refuses to start
+when `ASAN_OPTIONS` lacks `symbolize=0`, and records nothing when UBSan exits
+with status 1 instead of aborting. `fuzz_file()` adds both to the environment
+it gives `afl-fuzz`, and to nothing else: `replay()` and the re-run that
+describes a finding stay symbolized, because a fingerprint needs function
+names.
+
+AFL++ steers by R's branches only. A prefix that only the native code checks
+is invisible to it, and AFL++'s trimming will cut it out of a seed; keep such
+seeds whole with `AFL_DISABLE_TRIM=1`.
 
 ### Why each option
 
@@ -98,8 +115,12 @@ sanitizer_status()
 #>    - runtime mapped into this process: asan
 ```
 
-`sanitized` is `TRUE` only when the runtime is actually mapped into the
-process — read from `/proc/self/maps`. Build flags and `LD_PRELOAD` are
+`sanitized` is `TRUE` only when the runtime is actually in the process:
+mapped as a library, read from `/proc/self/maps`, or linked into the R
+executable that is mapped there. Clang links its runtime into the program, so
+a clang-built sanitized R maps no `libasan`; its executable names the
+runtime's entry points instead, and the status says
+`runtime linked into the R executable`. Build flags and `LD_PRELOAD` are
 reported as evidence but never counted as proof: they say what was asked for,
 not what happened. On platforms with no `/proc`, the status says `unknown`
 rather than guessing in either direction.
@@ -107,7 +128,15 @@ rather than guessing in either direction.
 ## What a native finding looks like
 
 A sanitizer abort kills the process outright, so no R code runs afterwards and
-there is no R condition to record. zufuzz rebuilds the finding from the log:
+there is no R condition to record. zufuzz rebuilds the finding from the log.
+Each `crash-` artifact a campaign leaves without a sidecar gets one: from the
+campaign's own log under the in-process engine, where libFuzzer names the
+artifact after the report, and from one re-run of the artifact under AFL++,
+which keeps none of its target's output. The sidecar's `sanitizer` field holds
+the report's kind, category, `SUMMARY:` line and frames, the exit status and
+signal, and the sanitizer options and preload in effect; the log itself is
+saved beside the artifact as `crash-<sha1>.log`. `replay()` runs under the
+recorded options, and says so when a recorded preload is missing here:
 
 ```r
 res <- replay("harness.R", "crash-9c1185a5...")
@@ -131,8 +160,11 @@ them would match nothing and gate nothing.
 
 ## Findings that cannot be minimized
 
-`minimize()` refuses two kinds of native finding, and the refusal is the
-correct answer rather than a limitation:
+`minimize()` confirms each smaller candidate by the fingerprint of an R error,
+so it does not minimize sanitizer findings in this release; it says so rather
+than reporting that the finding no longer reproduces. Two kinds of native
+finding it would refuse in any case, and the refusal is the correct answer
+rather than a limitation:
 
 - **A bare signal with no report.** Nothing describes the defect, so a smaller
   input that also dies cannot be shown to die of the *same* thing. Both
@@ -143,6 +175,15 @@ correct answer rather than a limitation:
 
 The artifact is still saved in both cases. It is a real input that killed a
 real process, and it is worth keeping.
+
+## `use_sigaltstack=0` is not needed
+
+Ruzzy's documented options include `use_sigaltstack=0`, because Ruby installs
+a signal stack of its own. R installs one only for its own SIGSEGV handler,
+and zufuzz starts every child with `R_NO_SEGV_HANDLER=1`, so neither is there.
+Measured in zufuzz's image: a heap overflow is reported the same either way,
+and a stack overflow is reported as `stack-overflow` with ASan's default and
+is a bare SIGSEGV, with no report, with `use_sigaltstack=0`. Leave it out.
 
 ## What sanitizers will not catch in R
 
@@ -164,6 +205,14 @@ real process, and it is worth keeping.
 
 Parsing, fingerprinting and refusing to minimize are pure R and work
 everywhere, including on a report captured on another machine.
+
+The in-process companion, zufuzz.libfuzzer, runs in a sanitized R too
+(Configuration A), but on a clang-built one it can only detect: the runtime in
+R's executable defines the coverage callbacks a target's counters bind to,
+ahead of anything preloaded, so no native coverage reaches libFuzzer. The
+companion's startup check says so in as many words. With R's branches the
+only guide, libFuzzer's input reduction cuts a prefix only the native code
+checks out of a seed, as AFL++'s trimming does; pass `reduce_inputs = 0`.
 
 Stock R plus a sanitized target package (Configuration B) needs the runtime
 preloaded ahead of R, the way Atheris ships `asan_with_fuzzer.so`, and runs
