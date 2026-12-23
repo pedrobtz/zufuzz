@@ -238,7 +238,12 @@ parts_run$status <- function() {
     length(z$maps_evidence()) == 0L,
     "and the map alone names no runtime (so #113 was real)"
   )
-  child <- z$child_sanitizer_status(options_plus())
+  # The probe that judges a preloaded child: a preload that does not exist
+  # starts the same RD, which must be judged by its executable too.
+  child <- z$child_sanitizer_status(c(
+    options_plus(),
+    LD_PRELOAD = "/nonexistent/zufuzz-no-such-preload.so"
+  ))
   check(isTRUE(child$sanitized), "a child RD is judged sanitized too")
 }
 
@@ -249,12 +254,15 @@ parts_run$worker <- function() {
     symbolizer_env,
     afl_env,
     ZUFUZZ_DOCKER_TARGET = "consume",
-    AFL_BENCH_UNTIL_CRASH = "1"
+    AFL_BENCH_UNTIL_CRASH = "1",
+    # AFL++ sees R's branches only, not the fixture's prefix check, so its
+    # trimming would cut the prefix out of the seed.
+    AFL_DISABLE_TRIM = "1"
   )
   # A near miss: eight bytes after the prefix fit; one more does not.
   run <- campaign(
     "worker",
-    corpus = seeds("ZUFZ12345678", "ZUFZ"),
+    corpus = seeds("ZUFZ12345678"),
     engine = "afl",
     runs = 50000,
     time_limit = 900,
@@ -381,19 +389,24 @@ parts_run$sigaltstack <- function() {
       )
     )
   }
+  # Recorded, not asserted: what the companion makes of a stack overflow is
+  # the companion's (pedrobtz/zufuzz.libfuzzer#35). The question here is
+  # only whether use_sigaltstack=0 helps it.
+  observe <- function(name, run) {
+    crash <- first_crash(run$result)
+    say(sprintf(
+      "  %s: %s, %d artifact(s), status %s, report %s",
+      name,
+      run$result$stop_reason,
+      length(run$result$findings),
+      format(run$result$status),
+      format(crash$sidecar$sanitizer$category %||% "none")
+    ))
+  }
   a_default <- companion("sigaltstack-companion-default")
-  crash <- first_crash(a_default$result)
-  check(
-    identical(crash$sidecar$sanitizer$category, "stack-overflow"),
-    "companion, default: a crash- artifact with the stack-overflow report"
-  )
+  observe("companion, default", a_default)
   a_off <- companion("sigaltstack-companion-off", "use_sigaltstack=0")
-  say(sprintf(
-    "  companion, use_sigaltstack=0: %s, %d artifact(s), status %s",
-    a_off$result$stop_reason,
-    length(a_off$result$findings),
-    format(a_off$result$status)
-  ))
+  observe("companion, use_sigaltstack=0", a_off)
   check(
     is.null(first_crash(a_off$result)) ||
       !identical(
@@ -504,33 +517,42 @@ parts_run$stock <- function() {
     isTRUE(st$detectable) && !isTRUE(st$sanitized),
     "sanitizer_status() reads stock R as unsanitized"
   )
+  # The worker path over the same fixture, built as Debian builds packages:
+  # _FORTIFY_SOURCE turns the overflow into glibc's abort, a bare SIGABRT.
   run <- campaign(
-    "stock",
-    corpus = seeds("ZUFZ123456789"),
-    engine = "none",
-    env = c(options_plus(), ZUFUZZ_DOCKER_TARGET = "consume")
-  )
-  check(
-    any(grepl("will run unsanitized", run$warnings, fixed = TRUE)),
-    "fuzz_file() warns that it runs unsanitized"
-  )
-  check(
-    identical(run$result$stop_reason, "budget"),
-    "and the overflowing input runs to the end"
-  )
-  worker <- campaign(
     "stock-worker",
     corpus = seeds("ZUFZ12345678"),
     engine = "afl",
-    runs = 50,
-    time_limit = 300,
+    runs = 50000,
+    time_limit = 900,
     seed = 1,
     timeout = 10,
-    env = c(options_plus(), afl_env, ZUFUZZ_DOCKER_TARGET = "consume")
+    env = c(
+      options_plus(),
+      afl_env,
+      ZUFUZZ_DOCKER_TARGET = "consume",
+      AFL_BENCH_UNTIL_CRASH = "1",
+      AFL_DISABLE_TRIM = "1"
+    )
   )
   check(
-    any(grepl("will run unsanitized", worker$warnings, fixed = TRUE)),
-    "the worker path warns too"
+    any(grepl("will run unsanitized", run$warnings, fixed = TRUE)),
+    "fuzz_file() warns that the campaign runs unsanitized"
+  )
+  check_bare_signal(first_crash(run$result), "SIGABRT")
+
+  # The input that is a heap-buffer-overflow report under RD, run once here.
+  path <- tempfile("zufuzz-input-")
+  writeBin(charToRaw("ZUFZ123456789"), path)
+  rp <- replay_with(path, c(options_plus(), ZUFUZZ_DOCKER_TARGET = "consume"))
+  say(sprintf(
+    "  run once: %s, %s",
+    rp$outcome,
+    format(rp$native$message %||% "")
+  ))
+  check(
+    identical(rp$outcome, "signal") && is.null(rp$fingerprint),
+    "run once, the same input is a bare signal with no report"
   )
 }
 

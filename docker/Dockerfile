@@ -102,11 +102,20 @@ COPY src /opt/src/zufuzz/src
 COPY inst /opt/src/zufuzz/inst
 COPY man /opt/src/zufuzz/man
 
+# The companion for RD with ASan but not UBSan: built with RD's flags, its
+# vendored libFuzzer trips UBSan on the first input of every campaign
+# (pedrobtz/zufuzz.libfuzzer#34), and compiler-rt builds libFuzzer with no
+# sanitizer at all.
 RUN ASAN_OPTIONS=detect_leaks=0 R_LIBS="$ZUFUZZ_LIB_SAN" R_LIBS_SITE="$ZUFUZZ_LIB_SAN" \
        zufuzz-install RD "$ZUFUZZ_LIB_SAN" /opt/src/zufuzz \
     && R_LIBS="$ZUFUZZ_LIB_STOCK" R_LIBS_SITE="$ZUFUZZ_LIB_STOCK" \
        zufuzz-install R "$ZUFUZZ_LIB_STOCK" /opt/src/zufuzz \
-    && ASAN_OPTIONS=detect_leaks=0 R_LIBS="$ZUFUZZ_LIB_SAN" R_LIBS_SITE="$ZUFUZZ_LIB_SAN" \
+    && printf '%s\n' \
+         'CXX = clang++ -fsanitize=address -fno-omit-frame-pointer -frtti' \
+         'CXX17 = clang++ -fsanitize=address -fno-omit-frame-pointer -frtti' \
+         > /opt/zufuzz/companion-rd.mk \
+    && R_MAKEVARS_USER=/opt/zufuzz/companion-rd.mk ASAN_OPTIONS=detect_leaks=0 \
+       R_LIBS="$ZUFUZZ_LIB_SAN" R_LIBS_SITE="$ZUFUZZ_LIB_SAN" \
        zufuzz-install RD "$ZUFUZZ_LIB_SAN" /opt/src/zufuzz.libfuzzer \
     && R_LIBS="$ZUFUZZ_LIB_STOCK" R_LIBS_SITE="$ZUFUZZ_LIB_STOCK" \
        zufuzz-install R "$ZUFUZZ_LIB_STOCK" /opt/src/zufuzz.libfuzzer
