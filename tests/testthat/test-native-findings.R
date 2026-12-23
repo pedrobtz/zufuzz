@@ -6,6 +6,10 @@
 # -fsanitize, as on the sanitizer CI legs) the runtime catches it and writes
 # a report, which is a sanitizer finding and not the bare signal these tests
 # are about; `handle_segv=0` leaves the signal bare under every runtime.
+# An ASAN_OPTIONS given here replaces the image's own, so it keeps
+# `detect_leaks=0` too: gcc-asan's `R` and `Rscript` wrappers preload
+# libasan into every process they start, and only that option keeps those
+# processes from writing reports into the log.
 
 test_that("a native death under the in-process engine gets a sidecar, a log and no fingerprint", {
   skip_on_os("windows")
@@ -52,9 +56,9 @@ test_that("minimize() refuses a bare signal recorded from a campaign", {
     corpus_with(charToRaw("zf-dies")),
     engine = "none",
     artifact_dir = out,
-    # The options of the test above, which leave the death bare on the
-    # sanitizer legs; with `handle_segv=0` alone the gcc-asan leg recorded
-    # a sanitizer report here (2026-12-23).
+    # The options of the test above. With `handle_segv=0` alone the gcc-asan
+    # leg recorded a sanitizer report here (2026-12-23): the image's
+    # `detect_leaks=0` was replaced, see the top of this file.
     env = c(
       ZUFUZZ_TEST_EMULATE_ENGINE = "1",
       ASAN_OPTIONS = "detect_leaks=0:abort_on_error=1:handle_segv=0"
