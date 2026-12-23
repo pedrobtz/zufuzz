@@ -1359,7 +1359,10 @@ with no dependency outside base R and the zu* family, so `processx` and its
 process scanned by the tree cleanup (#115, zufuzz.libfuzzer#17), suppressed
 in `tools/valgrind.supp` until the switch. Until zuproc's zufuzz acceptance
 (its Stage 9) is met, processx stays; the switch is roadmap Stage 22, and
-the CRAN submission waits for zuproc 0.1.0 on CRAN.
+the CRAN submission waits for zuproc 0.1.0 on CRAN. **Amended 2026-12-23:
+after 0.1.0, not before.** zuproc is deferred in the portfolio's
+r-universe plan, so zufuzz 0.1.0 ships on processx with the `ps`
+suppression kept, and Stage 22 moved to the roadmap's "After 0.1.0".
 
 **The artifact directory is the evidence;
 the exit code only corroborates**, because engines disagree about exit codes
@@ -1423,7 +1426,7 @@ Long campaigns never run as examples or in `R CMD check`.
 - Minimum R 4.1. Imports, each added by the stage that first needed it:
   `digest` (the manifest digest, then SHA-1 artifact names), `jsonlite`
   (sidecars), `processx` (`replay()` and the launcher; replaced by
-  `zuproc` before 0.1.0, §12), `codetools`
+  `zuproc` after 0.1.0, §12), `codetools`
   (detecting globals a serialized closure would lose), `tools`
   (`pskill()`, so a worker signals its own crash from R rather than from
   compiled code), `utils`. No `callr`.

@@ -5,13 +5,17 @@ engine package). Re-planned after the standards retrofit (#37, #38) and the
 assurance audit (#83): the audit's 13 bugs and 31 test gaps become Stages
 13–15, zutoml becomes the first real target (Stages 16–17), and the release
 ends with the portfolio's closing stages (Assurance, Full CI, v0.1.0
-readiness, Review). Stages 0–12 keep their numbers.
+readiness, Review). Stages 0–12 keep their numbers. Amended 2026-12-23:
+0.1.0 goes to r-universe first, from `main`, and CRAN is decided later;
+Stage 22 moved to [After 0.1.0](#after-010).
 **Design:** [design.md](design.md) (packaging is §13, layering §15,
 execution models §4, sanitizers §10)
-**Release target:** `zufuzz 0.1.0` on **CRAN**; `zufuzz.libfuzzer 0.1.0` on
-r-universe
-**Tracking:** [v0.1.0 (#16)][i16], with one sub-issue per stage;
-[CRAN-submission (#92)][i92].
+**Release target:** `zufuzz 0.1.0` on r-universe from `main`, CRAN-shaped
+so that a later submission needs no code change; `zufuzz.libfuzzer 0.1.0`
+on r-universe
+**Tracking:** [v0.1.0 (#16)][i16], with one sub-issue per stage.
+[CRAN-submission (#92)][i92] was closed on 2026-12-23 as a CRAN-only
+concern; a submission, when decided, goes through `pkg-submit`.
 
 Each stage leaves the package installable and tested, and does not pull work
 forward from later stages. A stage may be one commit or one pull request; it is
@@ -34,7 +38,6 @@ zufuzz (CRAN)                         zufuzz.libfuzzer (r-universe)
  12  benchmarks
  17  zutoml under the companion
        Gate C — useful exploration
- 22  processx -> zuproc (waits for zuproc's Stage 9)
  18  assurance  19  full CI  20  v0.1.0 readiness  21  review
 ```
 
@@ -163,7 +166,6 @@ Stages 13–16 need no companion and are the work to do now; 9, 10, 12 and
 | 15 | [Native checks: alloc-failure, mutation and fuzzing zufuzz](#stage-15--native-checks-alloc-failure-mutation-and-fuzzing-zufuzz) | quick | [#86][i86] | [#99][i99] | 2026-12-09 |
 | 16 | [First real target: zutoml under AFL++](#stage-16--first-real-target-zutoml-under-afl) | quick | [#87][i87] | [#100][i100] | 2026-12-09 |
 | 17 | [zutoml under the companion](#stage-17--zutoml-under-the-companion) | quick | [#88][i88] | |  |
-| 22 | [Move from processx to zuproc](#stage-22--move-from-processx-to-zuproc) | full | [#116][i116] | |  |
 | 18 | [Assurance](#stage-18--assurance) | quick | [#89][i89] | |  |
 | 19 | [Full CI](#stage-19--full-ci) | full | [#90][i90] | |  |
 | 20 | [v0.1.0 readiness](#stage-20--v010-readiness) | full | [#30][i30] | |  |
@@ -882,6 +884,17 @@ not fingerprinted, and `minimize()` refuses it.
 mechanical checklist item are done; what remains needs a real `Authors@R`
 and Stages 9–10
 
+**Amended 2026-12-23: the CRAN-only parts are dropped.** 0.1.0 goes to
+r-universe from `main` (the portfolio's `r-universe-plan.md`), so this stage
+no longer covers the CRAN submission, the `0.1.0` tag, the GitHub release
+or the `.9000` bump; those come from `pkg-submit` and `cran-release.yaml`
+if zufuzz is ever submitted. The pkgdown URL's 404 and the
+incoming-feasibility note are submission-time items and leave the
+criteria with them. `Authors@R` is real (Pedro Baltazar, `aut`, `cre`,
+`cph`), so that blocker is gone. What remains: the smoke campaign under
+the companion as well as AFL++, README and vignettes checked against what
+Stages 9 and 10 built, and the criteria below on the r-actions legs.
+
 The checklist, as it actually stands:
 
 | item | state |
@@ -1416,50 +1429,6 @@ entry in the real package harness (zutoml, Stage 17). If it fails, profile
 probe and protocol cost before touching mutation or scheduling — those
 belong to the engines.
 
-## Stage 22 — Move from processx to zuproc
-
-**Issue.** [#116][i116], sub-issue of [v0.1.0][i16]. Blocked by
-[zuproc#13](https://github.com/pedrobtz/zuproc/issues/13), zuproc's Stage 9
-(zufuzz acceptance).
-
-**Depends on:** zuproc's Stage 9; Gate C. Runs before Stage 18, so the
-closing stages check the code that ships.
-
-**CI.** `full`: the child-process layer changes on every platform, and
-valgrind is the check that drops the `ps` suppression.
-
-**Goal.** zufuzz runs every child through zuproc; `processx`, and with it
-`ps`, are gone from DESCRIPTION (design [§12](design.md#12-launcher-results-ci),
-decided 2026-12-10).
-
-**Work.**
-
-- Replace `processx::run()` and `process$new()` in `R/launcher.R`,
-  `R/minimize.R` and `R/replay.R` with zuproc's `run()` and `spawn()`,
-  keeping `cleanup_tree` (#73) and `R_NO_SEGV_HANDLER=1`.
-- `Imports:` swaps `processx` for `zuproc` (`Remotes:` until zuproc is on
-  CRAN; the CRAN submission, #92, is blocked by zuproc's v0.1.0).
-- Remove the `ps-find-if-env-handle` entry from `tools/valgrind.supp`
-  (and the file, if it is the only one) and close #115.
-- Drop the rchk `github-packages` entries for `ps` and `processx` here
-  and in the companion.
-
-**Tests.**
-
-- The existing launcher, replay and minimize suites, unchanged, are the
-  oracle: same `stop_reason`, artifacts and exit classification.
-- #73's tree cleanup: a grandchild in its own session is gone after a
-  run ends, times out and is interrupted.
-- valgrind with no `ps` suppression: no leak reported.
-
-**Exit criteria.**
-
-- No `processx` or `ps` in zufuzz's DESCRIPTION or code.
-- A full-profile run green, valgrind included, without the suppression.
-
-**Design.** [§12](design.md#12-launcher-results-ci),
-[§13](design.md#13-packaging-constraints).
-
 ## Stage 18 — Assurance
 
 **Issue.** [#89][i89], sub-issue of [v0.1.0][i16].
@@ -1548,6 +1517,14 @@ zufuzz is in `pedrobtz.r-universe.dev`'s `packages.json` by this stage at
 the latest, from its default branch, moving to `*release` at the 0.1.0
 tag, so the companion's universe install is checked before submission.
 
+**Amended 2026-12-23: r-universe first.** No tag: neither zufuzz's nor
+the companion's (the portfolio rule; a tag comes from `cran-release.yaml`
+at a CRAN submission). Companion E6 is its own stage of the portfolio's
+`r-universe-plan.md` (Stage 22, zufuzz.libfuzzer), run after zufuzz 0.1.0
+is on r-universe, so the companion's universe install is checked there.
+The `packages.json` entry is `pkg-universe`'s, after this stage.
+`cran-comments.md` is a submission-time file and is not a criterion.
+
 **Tests.** No new behaviour.
 
 Complete when Gates A, B, C are recorded as passed, `R CMD check --as-cran`
@@ -1579,6 +1556,61 @@ run is green on the merge commit.
 and a full-profile run green on the default branch, whose head becomes the
 release commit. No pull request closes the Review issue; the review skills
 do. The submission follows and is tracked in its own issue.
+
+## After 0.1.0
+
+Work moved out of 0.1.0 with a dated reason. It is planned again in the
+next version's roadmap, with its issue on that version's parent.
+
+**2026-12-23: Stage 22 moved here.** zuproc is deferred in the portfolio's
+r-universe plan (`pedrobtz/packages:r-universe-plan.md`, Stage 20), so its
+Stage 9, which this stage waits for, will not land before zufuzz 0.1.0.
+zufuzz 0.1.0 ships on processx, with the `ps` handle-leak suppression in
+`tools/valgrind.supp` (#115) kept. [#116][i116] was removed from
+[v0.1.0][i16]'s sub-issues and stays open for the next version.
+
+### Stage 22 — Move from processx to zuproc
+
+**Issue.** [#116][i116], no longer a sub-issue of [v0.1.0][i16]. Blocked by
+[zuproc#13](https://github.com/pedrobtz/zuproc/issues/13), zuproc's Stage 9
+(zufuzz acceptance).
+
+**Depends on:** zuproc's Stage 9, and zuproc on r-universe.
+
+**CI.** `full`: the child-process layer changes on every platform, and
+valgrind is the check that drops the `ps` suppression.
+
+**Goal.** zufuzz runs every child through zuproc; `processx`, and with it
+`ps`, are gone from DESCRIPTION (design [§12](design.md#12-launcher-results-ci),
+decided 2026-12-10).
+
+**Work.**
+
+- Replace `processx::run()` and `process$new()` in `R/launcher.R`,
+  `R/minimize.R` and `R/replay.R` with zuproc's `run()` and `spawn()`,
+  keeping `cleanup_tree` (#73) and `R_NO_SEGV_HANDLER=1`.
+- `Imports:` swaps `processx` for `zuproc` (`Remotes:` until zuproc is on
+  CRAN).
+- Remove the `ps-find-if-env-handle` entry from `tools/valgrind.supp`
+  (and the file, if it is the only one) and close #115.
+- Drop the rchk `github-packages` entries for `ps` and `processx` here
+  and in the companion.
+
+**Tests.**
+
+- The existing launcher, replay and minimize suites, unchanged, are the
+  oracle: same `stop_reason`, artifacts and exit classification.
+- #73's tree cleanup: a grandchild in its own session is gone after a
+  run ends, times out and is interrupted.
+- valgrind with no `ps` suppression: no leak reported.
+
+**Exit criteria.**
+
+- No `processx` or `ps` in zufuzz's DESCRIPTION or code.
+- A full-profile run green, valgrind included, without the suppression.
+
+**Design.** [§12](design.md#12-launcher-results-ci),
+[§13](design.md#13-packaging-constraints).
 
 ---
 
