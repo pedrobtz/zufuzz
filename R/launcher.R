@@ -668,7 +668,8 @@ child_sanitizer_status <- function(env) {
   # will be (afl-fuzz turns AFL_PRELOAD into LD_PRELOAD for it).
   child_env[["LD_PRELOAD"]] <- child_preload(env)
   maps <- tempfile("zufuzz-child-maps-")
-  on.exit(unlink(maps), add = TRUE)
+  exe <- tempfile("zufuzz-child-exe-")
+  on.exit(unlink(c(maps, exe)), add = TRUE)
   probe <- tryCatch(
     processx::run(
       rscript_path(),
@@ -676,8 +677,12 @@ child_sanitizer_status <- function(env) {
         "--vanilla",
         "-e",
         sprintf(
-          "writeLines(readLines('/proc/self/maps'), %s)",
-          deparse(maps)
+          paste0(
+            "writeLines(readLines('/proc/self/maps'), %s); ",
+            "writeLines(Sys.readlink('/proc/self/exe'), %s)"
+          ),
+          deparse(maps),
+          deparse(exe)
         )
       ),
       env = child_env,
@@ -689,9 +694,11 @@ child_sanitizer_status <- function(env) {
   if (is.null(probe) || !identical(probe$status, 0L) || !file.exists(maps)) {
     return(unknown)
   }
-  mapped <- maps_evidence(maps)
-  list(
-    detectable = TRUE,
-    sanitized = !is.null(mapped) && length(mapped) > 0L
+  # The child's executable too: a runtime linked into it is in no library
+  # the map names (#113).
+  status <- sanitizer_status(
+    maps = maps,
+    exe = if (file.exists(exe)) readLines(exe, warn = FALSE)[1L] else ""
   )
+  list(detectable = status$detectable, sanitized = status$sanitized)
 }

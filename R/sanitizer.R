@@ -561,6 +561,44 @@ maps_evidence <- function(maps = "/proc/self/maps") {
   names(found)[found]
 }
 
+# The runtime linked into the executable itself, which /proc/self/maps does
+# not show by name (#113). clang links its sanitizer runtimes statically into
+# a program, so a clang-built sanitized R (rocker/r-devel-ubsan-clang, r-hub's
+# clang-asan) has ASan inside `bin/exec/R`, and no libasan or libclang_rt is
+# mapped. The executable is mapped, though, and it carries the runtime's
+# entry points by name, because the instrumented libR and packages resolve
+# them from it: `__asan_init`, UBSan's `__ubsan_handle_*`. An instrumented
+# program linked to a shared runtime names the same entry points, and that
+# runtime is mapped too, so both readings agree there.
+#
+# Decided 2026-12-23 (Stage 10): the executable's bytes rather than its
+# symbol table or dlsym() from C. Reading an ELF symbol table in R would be a
+# parser of its own, and C here would be a sanitizer probe in zufuzz.so,
+# which the layering rule keeps out.
+sanitizer_entry_points <- c(
+  asan = "__asan_init",
+  ubsan = "__ubsan_handle_",
+  tsan = "__tsan_init",
+  msan = "__msan_init"
+)
+
+exe_evidence <- function(exe = "/proc/self/exe") {
+  size <- suppressWarnings(file.size(exe))
+  if (is.na(size) || size <= 0) {
+    return(NULL)
+  }
+  bytes <- tryCatch(readBin(exe, "raw", size), error = function(e) raw(0))
+  if (!length(bytes)) {
+    return(NULL)
+  }
+  found <- vapply(
+    sanitizer_entry_points,
+    function(name) length(grepRaw(name, bytes, fixed = TRUE)) > 0L,
+    logical(1)
+  )
+  names(sanitizer_entry_points)[found]
+}
+
 # How R was configured to build packages. This is a *proxy*: it says the
 # toolchain would compile a package with sanitizers, not that this process has
 # the runtime. Reported separately for exactly that reason.
@@ -597,13 +635,21 @@ makevars_evidence <- function() {
 
 #' What sanitizer, if any, is in effect
 #'
+#' @param maps,exe This process's map and executable; other files in tests.
 #' @return A `zufuzz_sanitizer_status`: `sanitized` is TRUE only on definitive
-#'   evidence that the runtime is mapped into this process. `evidence` says
-#'   what was actually observed and how, because "probably" is not something a
+#'   evidence that the runtime is in this process: mapped as a library, or
+#'   linked into the mapped executable (#113). `evidence` says what was
+#'   actually observed and how, because "probably" is not something a
 #'   campaign report should round up to "yes".
 #' @noRd
-sanitizer_status <- function() {
-  mapped <- maps_evidence()
+sanitizer_status <- function(
+  maps = "/proc/self/maps",
+  exe = "/proc/self/exe"
+) {
+  mapped <- maps_evidence(maps)
+  # Only where the map can be read: the same platforms, and the same
+  # process, as the reading above.
+  linked <- if (!is.null(mapped)) exe_evidence(exe)
   configured <- makevars_evidence()
   preload <- Sys.getenv("LD_PRELOAD", unset = "")
   insert <- Sys.getenv("DYLD_INSERT_LIBRARIES", unset = "")
@@ -615,6 +661,15 @@ sanitizer_status <- function() {
       sprintf(
         "runtime mapped into this process: %s",
         paste(mapped, collapse = ", ")
+      )
+    )
+  }
+  if (length(linked)) {
+    evidence <- c(
+      evidence,
+      sprintf(
+        "runtime linked into the R executable: %s",
+        paste(linked, collapse = ", ")
       )
     )
   }
@@ -635,18 +690,20 @@ sanitizer_status <- function() {
     }
   }
 
+  runtime <- unique(c(mapped, linked))
   structure(
     list(
-      # Only /proc/self/maps proves the runtime is here. Build flags say what
-      # the compiler would do; a preload variable says what was asked for.
-      # Neither is proof, and treating them as proof is the silent pass this
-      # function exists to prevent.
-      sanitized = !is.null(mapped) && length(mapped) > 0L,
-      sanitizers = if (is.null(mapped)) character(0) else mapped,
+      # Only the process itself proves the runtime is here: its map, and the
+      # executable it maps. Build flags say what the compiler would do; a
+      # preload variable says what was asked for. Neither is proof, and
+      # treating them as proof is the silent pass this function exists to
+      # prevent.
+      sanitized = length(runtime) > 0L,
+      sanitizers = runtime,
       # NA rather than FALSE where the question cannot be answered: macOS and
       # Windows have no /proc, so "not detected" there means "unknown", and
       # reporting it as "definitely unsanitized" would be its own false claim.
-      detectable = file.exists("/proc/self/maps"),
+      detectable = !is.null(mapped),
       configured = configured,
       evidence = evidence,
       options = sanitizer_options()
