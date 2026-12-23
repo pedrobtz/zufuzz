@@ -72,6 +72,8 @@ replay <- function(
   } else {
     child_env <- child_env[names(child_env) != "ZUFUZZ_NO_INSTRUMENT"]
   }
+  recorded_env <- recorded_sanitizer_env(child_env, recorded$sanitizer$options)
+  child_env <- recorded_env$env
 
   run <- processx::run(
     rscript_path(),
@@ -89,10 +91,48 @@ replay <- function(
   outcome$confirmed <- !is.null(expect) &&
     identical(outcome$fingerprint, expect)
   outcome$expected <- expect
-  outcome$environment_mismatches <- environment_mismatches(recorded$environment)
+  outcome$environment_mismatches <- c(
+    environment_mismatches(recorded$environment),
+    recorded_env$notes
+  )
   outcome$harness <- harness
   outcome$input <- input
   structure(outcome, class = "zufuzz_replay")
+}
+
+# A native finding's sidecar records the sanitizer options and preload its
+# process ran under (design section 10), and the replay runs under them: a
+# Configuration B finding does not reproduce without its preload, nor an
+# ASan one in SIGABRT without abort_on_error=1. Only the variables zufuzz
+# records are read back. A preloaded object missing here is left out and
+# reported, rather than handed to the dynamic linker, which would start R
+# without it and say so on stderr only.
+recorded_sanitizer_env <- function(child_env, options) {
+  notes <- character(0)
+  if (!length(options)) {
+    return(list(env = child_env, notes = notes))
+  }
+  for (nm in intersect(names(options), sanitizer_variables)) {
+    value <- paste(as.character(options[[nm]]), collapse = ":")
+    if (nm %in% c("LD_PRELOAD", "DYLD_INSERT_LIBRARIES")) {
+      objects <- strsplit(value, "[: ]+")[[1L]]
+      objects <- objects[nzchar(objects)]
+      missing <- objects[!file.exists(objects)]
+      if (length(missing)) {
+        notes <- c(
+          notes,
+          sprintf(
+            "%s: %s was preloaded when recorded and is not here; replayed without the preload",
+            nm,
+            paste(missing, collapse = ", ")
+          )
+        )
+        next
+      }
+    }
+    child_env[[nm]] <- value
+  }
+  list(env = child_env, notes = notes)
 }
 
 # The sidecar the child wrote is the evidence, not the text it printed. A

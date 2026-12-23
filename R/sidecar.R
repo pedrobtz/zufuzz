@@ -8,7 +8,7 @@
 # corpus gets committed, attached to issues and shared, and process
 # environments hold credentials.
 
-sidecar_schema_version <- "2"
+sidecar_schema_version <- "3"
 
 #' SHA-1 of raw bytes, matching libFuzzer's artifact naming
 #'
@@ -66,7 +66,8 @@ new_sidecar <- function(
   harness = NA_character_,
   rng_seed = NULL,
   engine = "none",
-  extra = list()
+  extra = list(),
+  sanitizer = NULL
 ) {
   report <- instrumentation_report()
   # JSON has no typed NA and no empty-vector type, so a field holding either
@@ -111,6 +112,9 @@ new_sidecar <- function(
     ),
     rng_seed = rng_seed,
     environment = capture_environment(),
+    # A native finding's report, read from the log of the process that died
+    # (schema 3, design section 8); null for an R error.
+    sanitizer = sanitizer,
     extra = extra
   )
 }
