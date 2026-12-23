@@ -90,6 +90,11 @@ test_that("a crash the engine left with no sidecar, and no log naming it, is re-
     "detect_leaks=0:handle_segv=0"
   )
   expect_null(sidecar$fingerprint)
+  # The re-run printed nothing (R's own handler is off), and its log says
+  # so: every described death has one, empty when the process was silent.
+  log <- file.path(dir, paste0(name, ".log"))
+  expect_true(file.exists(log))
+  expect_identical(readLines(log), character(0))
 })
 
 test_that("a crash with a report in the campaign's log is described from it, not re-run", {

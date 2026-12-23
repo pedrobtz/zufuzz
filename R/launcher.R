@@ -405,7 +405,10 @@ describe_native_findings <- function(
         options <- again$options
       }
     }
-    if (length(segment)) {
+    # Every described death keeps its log, an empty one too: a re-run that
+    # printed nothing (R's own handler is off) is the evidence for a bare
+    # signal.
+    if (!is.null(segment)) {
       writeLines(segment, paste0(path, ".log"))
     }
     if (is.null(native)) {
