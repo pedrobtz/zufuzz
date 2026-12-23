@@ -747,11 +747,15 @@ test_that("issue #113: status counts a runtime linked into the executable", {
 test_that("issue #113: the child probe judges the child's executable, as this R judges its own", {
   skip_if_not(file.exists("/proc/self/maps"), "needs /proc (Linux)")
   # A preload that does not exist: ld.so says so and starts R without it,
-  # so the child is the same R as this one, and must be judged the same.
+  # so the child runs this R's executable and loads no package, and is
+  # sanitized exactly when that executable is. Not this process's whole
+  # status: here a package's shared object can bring the runtime in (the
+  # sanitizer CI legs build every package with -fsanitize, over a plain
+  # R), and the child loads none.
   child <- child_sanitizer_status(c(
     ASAN_OPTIONS = "detect_leaks=0",
     LD_PRELOAD = "/nonexistent/zufuzz-no-such-preload.so"
   ))
   expect_true(child$detectable)
-  expect_identical(child$sanitized, sanitizer_status()$sanitized)
+  expect_identical(child$sanitized, length(exe_evidence()) > 0L)
 })

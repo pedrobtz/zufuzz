@@ -1,11 +1,17 @@
 # Native findings: the sidecar a crash gets from its log, the options replay()
 # gives back, and minimize()'s refusal (Stage 10, design sections 8-10).
+#
+# The fixture harness-native-death.R raises SIGSEGV. In a process with a
+# sanitizer runtime (an instrumented R, or any package built with
+# -fsanitize, as on the sanitizer CI legs) the runtime catches it and writes
+# a report, which is a sanitizer finding and not the bare signal these tests
+# are about; `handle_segv=0` leaves the signal bare under every runtime.
 
 test_that("a native death under the in-process engine gets a sidecar, a log and no fingerprint", {
   skip_on_os("windows")
   harness <- test_path("fixtures", "harness-native-death.R")
   out <- tempfile("zufuzz-native-")
-  given <- "detect_leaks=0:abort_on_error=1"
+  given <- "detect_leaks=0:abort_on_error=1:handle_segv=0"
   result <- without_unsanitized_warning(fuzz_file(
     harness,
     corpus_with(charToRaw("zf-dies")),
@@ -46,7 +52,7 @@ test_that("minimize() refuses a bare signal recorded from a campaign", {
     corpus_with(charToRaw("zf-dies")),
     engine = "none",
     artifact_dir = out,
-    env = c(ZUFUZZ_TEST_EMULATE_ENGINE = "1"),
+    env = c(ZUFUZZ_TEST_EMULATE_ENGINE = "1", ASAN_OPTIONS = "handle_segv=0"),
     quiet = TRUE
   )
   artifact <- file.path(
@@ -72,14 +78,17 @@ test_that("a crash the engine left with no sidecar, and no log naming it, is re-
     name,
     dir,
     harness = harness,
-    env = c(ASAN_OPTIONS = "detect_leaks=0"),
+    env = c(ASAN_OPTIONS = "detect_leaks=0:handle_segv=0"),
     engine = "afl"
   )
   sidecar <- read_sidecar(file.path(dir, name))
   expect_identical(sidecar$engine, "afl")
   expect_identical(sidecar$sanitizer$kind, "signal")
   expect_identical(sidecar$sanitizer$log, "re-run")
-  expect_identical(sidecar$sanitizer$options$ASAN_OPTIONS, "detect_leaks=0")
+  expect_identical(
+    sidecar$sanitizer$options$ASAN_OPTIONS,
+    "detect_leaks=0:handle_segv=0"
+  )
   expect_null(sidecar$fingerprint)
 })
 
@@ -272,7 +281,7 @@ test_that("replay() runs under the options a native finding recorded", {
   harness <- test_path("fixtures", "harness-native-death.R")
   bytes <- charToRaw("zf-replayed")
   recorded <- list(
-    ASAN_OPTIONS = "detect_leaks=0:zufuzz_recorded=1",
+    ASAN_OPTIONS = "detect_leaks=0:handle_segv=0:zufuzz_recorded=1",
     UBSAN_OPTIONS = "halt_on_error=1:zufuzz_recorded=1",
     # A variable zufuzz never records is never given back.
     HOME = "/nonexistent"
@@ -299,7 +308,9 @@ test_that("replay() runs under the options a native finding recorded", {
   result <- replay(harness, path)
   # The oracle is the child: it wrote what it ran under.
   env <- readLines(seen)
-  expect_true("ASAN_OPTIONS=detect_leaks=0:zufuzz_recorded=1" %in% env)
+  expect_true(
+    "ASAN_OPTIONS=detect_leaks=0:handle_segv=0:zufuzz_recorded=1" %in% env
+  )
   expect_true("UBSAN_OPTIONS=halt_on_error=1:zufuzz_recorded=1" %in% env)
   expect_false("HOME=/nonexistent" %in% env)
   expect_identical(result$outcome, "signal")
