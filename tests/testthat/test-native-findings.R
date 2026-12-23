@@ -83,6 +83,52 @@ test_that("a crash the engine left with no sidecar, and no log naming it, is re-
   expect_null(sidecar$fingerprint)
 })
 
+test_that("a crash with a report in the campaign's log is described from it, not re-run", {
+  # A real libFuzzer + ASan log, captured in the image (fixtures/sanitizer/
+  # image-captured.PROVENANCE): the campaign named the artifact after the
+  # report, so the sidecar must carry that report's summary and fingerprint.
+  log <- readLines(test_path(
+    "fixtures",
+    "sanitizer",
+    "image-libfuzzer-asan.log"
+  ))
+  marker <- grep("Test unit written to ", log, value = TRUE)[[1L]]
+  name <- basename(sub("^.*Test unit written to ", "", marker))
+  dir <- tempfile("zufuzz-native-")
+  dir.create(dir)
+  # The input that crashed, captured with the log: the sidecar is named
+  # by the input's SHA-1, as libFuzzer named the artifact.
+  file.copy(
+    test_path("fixtures", "sanitizer", "image-libfuzzer-asan.input"),
+    file.path(dir, name)
+  )
+  describe_native_findings(
+    name,
+    dir,
+    # No such harness: a re-run would fail, so a sidecar with a report can
+    # only have come from the log.
+    harness = tempfile("no-harness-"),
+    env = c(ASAN_OPTIONS = "detect_leaks=0:abort_on_error=1"),
+    engine = "libfuzzer",
+    log = paste(log, collapse = "\n"),
+    status = -6L
+  )
+  sidecar <- read_sidecar(file.path(dir, name))
+  expected <- native_finding(artifact_log(log, name), -6L)
+  expect_identical(sidecar$sanitizer$log, "campaign")
+  expect_identical(sidecar$sanitizer$kind, "asan")
+  expect_identical(sidecar$sanitizer$summary, expected$summary)
+  expect_identical(sidecar$fingerprint, fingerprint_sanitizer(expected)$digest)
+  expect_identical(sidecar$sanitizer$signal_name, "SIGABRT")
+  expect_match(
+    minimize(
+      test_path("fixtures", "harness-error.R"),
+      file.path(dir, name)
+    )$refused,
+    "sanitizer finding"
+  )
+})
+
 test_that("the log segment is the report before the artifact, not what came after", {
   log <- c(
     "INFO: Seed: 1",

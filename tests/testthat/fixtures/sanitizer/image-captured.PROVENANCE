@@ -1,0 +1,18 @@
+Captured in docker/Dockerfile's image by docker/verify-image.R (Stage 10,
+#27), part config-b: the campaign's stderr, unedited. Stock R with the
+companion's preload ahead of clang's ASan runtime (Configuration B), over
+docker/fixture/zufuzzasan built by clang with
+-fsanitize=address,fuzzer-no-link; libFuzzer found the heap overflow and
+named the artifact after the report. The campaign's exit status was -6
+(processx: killed by SIGABRT).
+
+date              2026-12-23
+R                 R version 4.6.2 (2026-10-29), Debian
+clang             Debian clang version 23.1.8 (1)
+runtime           /usr/lib/llvm-23/lib/clang/23/lib/linux/libclang_rt.asan-x86_64.so
+zufuzz.libfuzzer  8ce9d1d1f9d3c6c12acea4b35ef5da7d314dfcbd (libFuzzer llvmorg-18.1.8, vendored)
+run               https://github.com/pedrobtz/zufuzz/actions/runs/51342867023
+
+file                         from
+image-libfuzzer-asan.log     verify-out/stock/config-b.log
+image-libfuzzer-asan.input   verify-out/stock/config-b/crash-4a6395ffe758a7c7371f15621bc9c74bd15176d5
