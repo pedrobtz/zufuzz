@@ -1,0 +1,21 @@
+INFO: zufuzz: reset to SIG_DFL: SIGSEGV SIGILL SIGBUS SIGINT SIGUSR1 SIGUSR2; had a handler: SIGINT SIGUSR1 SIGUSR2
+WARNING: Failed to find function "__sanitizer_acquire_crash_state".
+WARNING: Failed to find function "__sanitizer_print_stack_trace".
+WARNING: Failed to find function "__sanitizer_set_death_callback".
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 3
+INFO: Loaded 1 modules   (1 inline 8-bit counters): 1 [0x55d0e3a4b8c0, 0x55d0e3a4b8c1), 
+INFO: Loaded 1 PC tables (1 PCs): 1 [0x55d0e19f9b30,0x55d0e19f9b40), 
+INFO:        1 files found in /tmp/RtmpZ8w2Pa/bench-campaign-9f8e7d6c5b4a/corpus
+INFO: -max_len is not provided; libFuzzer will not generate inputs larger than 4096 bytes
+INFO: seed corpus: files: 1 min: 1b max: 1b total: 1b rss: 87Mb
+#2	INITED cov: 1 ft: 1 corp: 1/1b exec/s: 0 rss: 88Mb
+#65536	pulse  cov: 1 ft: 1 corp: 1/1b lim: 652 exec/s: 21845 rss: 92Mb
+#131072	pulse  cov: 1 ft: 1 corp: 1/1b lim: 1300 exec/s: 21845 rss: 95Mb
+#200000	DONE   cov: 1 ft: 1 corp: 1/1b lim: 1990 exec/s: 20000 rss: 95Mb
+Done 200000 runs in 10 second(s)
+stat::number_of_executed_units: 200000
+stat::average_exec_per_sec:     20000
+stat::new_units_added:          0
+stat::slowest_unit_time_sec:    0
+stat::peak_rss_mb:              95

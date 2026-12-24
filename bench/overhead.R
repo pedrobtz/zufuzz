@@ -7,7 +7,10 @@
 # Quoting a single "instrumentation overhead" number would hide which of the
 # three you would actually be paying.
 #
-#   Rscript bench/overhead.R [reps]
+#   Rscript bench/overhead.R [reps] [out.csv]
+#
+# With out.csv, every reported row is also written there as metric,value
+# (ratio and ns per unit), the form bench/analyse.R --compare reads.
 #
 # Two things this gets right that a naive timing does not, both learned by
 # getting them wrong in bench/gate-b-packages.R:
@@ -22,7 +25,16 @@
 
 suppressMessages(library(zufuzz))
 
-reps <- as.integer(c(commandArgs(trailingOnly = TRUE), "31")[[1L]])
+cli <- commandArgs(trailingOnly = TRUE)
+reps <- as.integer(c(cli, "31")[[1L]])
+csv_out <- if (length(cli) >= 2L) cli[[2L]] else NA_character_
+metrics <- data.frame(metric = character(), value = numeric())
+record <- function(key, name, value) {
+  metrics[nrow(metrics) + 1L, ] <<- list(
+    paste0("overhead/", key, "/", name),
+    value
+  )
+}
 
 timeit <- function(expr, reps) {
   expr <- substitute(expr)
@@ -47,7 +59,14 @@ timeit <- function(expr, reps) {
 # row compares "build a provider and consume two values" against "slice a
 # vector", which are different jobs -- printing 12x there would invite exactly
 # the wrong conclusion.
-report <- function(label, plain, instrumented, unit_n, comparable = TRUE) {
+report <- function(
+  label,
+  plain,
+  instrumented,
+  unit_n,
+  comparable = TRUE,
+  key = gsub("^_+|_+$", "", gsub("[^a-z]+", "_", tolower(label)))
+) {
   if (instrumented < 0.05) {
     cat(sprintf(
       "%-28s %9.4f %9.4f %9s %10s  (too fast to time reliably)\n",
@@ -60,6 +79,8 @@ report <- function(label, plain, instrumented, unit_n, comparable = TRUE) {
     return(invisible(NULL))
   }
   if (comparable && plain > 0) {
+    record(key, "ratio", instrumented / plain)
+    record(key, "ns_per_unit", 1e9 * (instrumented - plain) / unit_n)
     cat(sprintf(
       "%-28s %9.4f %9.4f %8.2fx %10.2f\n",
       label,
@@ -69,6 +90,7 @@ report <- function(label, plain, instrumented, unit_n, comparable = TRUE) {
       1e9 * (instrumented - plain) / unit_n
     ))
   } else {
+    record(key, "ns_per_unit", 1e9 * instrumented / unit_n)
     cat(sprintf(
       "%-28s %9s %9.4f %9s %10.2f\n",
       label,
@@ -247,3 +269,7 @@ cat("  * The probe row is the worst case: branch-heavy code where nearly\n")
 cat("    every statement is a site. Straight-line code pays less.\n")
 cat("  * Rows with a plain time of 0 have no uninstrumented counterpart;\n")
 cat("    the instrumented column is the absolute cost.\n")
+
+if (!is.na(csv_out)) {
+  utils::write.csv(metrics, csv_out, row.names = FALSE)
+}

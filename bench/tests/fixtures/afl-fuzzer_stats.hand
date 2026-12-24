@@ -1,0 +1,10 @@
+start_time        : 1766563200
+last_update       : 1766563260
+run_time          : 60
+fuzzer_pid        : 4242
+execs_done        : 51234
+execs_per_sec     : 853.90
+corpus_count      : 6
+saved_crashes     : 1
+peak_rss_mb       : 97
+afl_version       : ++4.09c

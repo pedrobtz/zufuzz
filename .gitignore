@@ -22,6 +22,8 @@ docs
 # A global gitignore with `*.log` -- a common personal setting -- would drop
 # them silently, and the suite would then fail in CI while passing locally.
 !tests/testthat/fixtures/sanitizer/*.log
+# bench/tests' libFuzzer logs are fixtures too, for the same reason.
+!bench/tests/fixtures/*.log
 
 # Written by docker/verify-sanitizer-path.R; promoted to a fixture by hand.
 docker/asan-report-captured.log
