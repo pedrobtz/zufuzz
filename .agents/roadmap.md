@@ -159,7 +159,7 @@ Stages 13–16 need no companion and are the work to do now; 9, 10, 12 and
 | 8 | [FuzzedDataProvider and R object generation](#stage-8--fuzzeddataprovider-and-r-object-generation) | quick | [#25][i25] | | done |
 | 9 | [Comparison tracing (companion engine)](#stage-9--comparison-tracing-companion-engine) | full | [#26][i26] | [#111][i111] | 2026-12-10 |
 | 10 | [Sanitizer configurations and Docker image](#stage-10--sanitizer-configurations-and-docker-image) | full | [#27][i27] | [#121][i121] | 2026-12-23 |
-| 11 | [Documentation, CRAN preparation, CI smoke workflow](#stage-11--documentation-cran-preparation-ci-smoke-workflow) | quick | [#28][i28] | | partly |
+| 11 | [Documentation, CRAN preparation, CI smoke workflow](#stage-11--documentation-cran-preparation-ci-smoke-workflow) | quick | [#28][i28] | | 2026-12-24 |
 | 12 | [Benchmarks](#stage-12--benchmarks) | quick | [#29][i29] | | partly |
 | 13 | [Native correctness: fork server, map and provider](#stage-13--native-correctness-fork-server-map-and-provider) | full | [#84][i84] | [#94][i94] | 2026-12-09 |
 | 14 | [R-layer correctness: fingerprints, minimize and instrumentation](#stage-14--r-layer-correctness-fingerprints-minimize-and-instrumentation) | quick | [#85][i85] | [#96][i96] | 2026-12-09 |
@@ -918,13 +918,14 @@ not fingerprinted, and `minimize()` refuses it.
 
 - README and vignettes build from a clean install with no engine; the
   pkgdown workflow.
+- README and vignettes call only exported functions, the namespace's
+  exports being the reference; `test-docs.R`.
 - The smoke campaign fails when the campaign never started, rather than
-  passing; `fuzz-smoke.yaml`.
+  passing, under AFL++ and under the companion, and when its finding came
+  from another engine than the one asked for; `fuzz-smoke.yaml`.
 
 **Depends on:** Stages 7–10
-**Status:** [~] docs, vignettes, pkgdown, the smoke workflow and every
-mechanical checklist item are done; what remains needs a real `Authors@R`
-and Stages 9–10
+**Status:** [x] done (2026-12-24)
 
 **Amended 2026-12-23: the CRAN-only parts are dropped.** 0.1.0 goes to
 r-universe from `main` (the portfolio's `r-universe-plan.md`), so this stage
@@ -948,7 +949,7 @@ The checklist, as it actually stands:
 | tests and examples write only under `tempdir()` | verified: the suite leaves the repository byte-identical |
 | `R CMD check` never starts a campaign | the smoke campaign lives in its own workflow |
 | `pkgdown::check_pkgdown()` | clean |
-| real `Authors@R` | **blocked** -- still the `person("pedrobtz", ...)` placeholder |
+| real `Authors@R` | done: Pedro Baltazar, `aut`, `cre`, `cph` |
 
 `urlchecker` and `spelling` are release-time checks run from the command
 line, not per-push tests: a spelling test that varies with the runner's
@@ -992,6 +993,42 @@ The campaign that `R CMD check` must never start lives in
 `inst/smoke/harness.R` under AFL++, which fails loudly if the campaign never
 started rather than passing quietly -- the failure mode that otherwise looks
 exactly like a clean run.
+
+**Done 2026-12-24.** What the amendment left:
+
+- *The smoke campaign under the companion.* `fuzz-smoke.yaml`'s
+  `smoke-libfuzzer` job builds the companion at the commit
+  `docker/Dockerfile` records and runs `inst/smoke/run-smoke.R libfuzzer`:
+  the same harness, `ZUFUZZ_SMOKE_ENGINE=libfuzzer`, `-seed=1`,
+  `-runs=100000`. Ubuntu on every pull request; macOS, the companion's
+  other platform, in the full profile only (`ci.md`). Both arms now also
+  fail when the finding's sidecar names another engine: a harness that fell
+  back to run-once on a seed that already reaches the defect would pass the
+  older checks.
+- *README and vignettes against Stages 9 and 10.* Both now say how to run
+  a harness under the companion and what comparison tracing does there.
+  `vignette("sanitizers")` called `sanitizer_options()` and
+  `sanitizer_status()`, which Stage 10 kept internal, so every example that
+  used them failed for a reader; `eval = FALSE` hid it from the build.
+  `test-docs.R` now holds every R block of the README and vignettes to the
+  namespace's exports. The Getting started vignette's sanitizer line lacked
+  `symbolize=0`, which `afl-fuzz` requires (#101); it now points at the
+  sanitizers vignette, and the README's bare `afl-fuzz` line gains the
+  `AFL_SKIP_BIN_CHECK=1` the launcher sets.
+- *The criteria on the r-actions legs.* The quick profile's R CMD check,
+  pkgdown and the smoke jobs on this stage's pull request.
+
+Deviations (2026-12-24), neither changing scope or the API:
+
+- *The companion smoke runs through `fuzz_file(engine = "none")`.*
+  `fuzz_file()` cannot launch `"libfuzzer"`, and `engines()` reports it
+  unavailable, because zufuzz does not name the companion before declaring
+  it (design §4); the harness's own `fuzz()` hands the process over, as in
+  the Docker image. Declaring it in `Suggests`, which design §4 placed in
+  this stage, waits until the companion is installable from a repository.
+- *Exporting `sanitizer_options()` and `sanitizer_status()`* is a public
+  API change, so the vignette was made true without them; whether to
+  export them stays open in [#120][i120].
 
 ## Stage 12 — Benchmarks
 
@@ -1907,6 +1944,7 @@ Each is covered by deterministic automated tests, and items 1, 2, 4, 5, 9, and
 [i91]: https://github.com/pedrobtz/zufuzz/issues/91
 [i92]: https://github.com/pedrobtz/zufuzz/issues/92
 [i116]: https://github.com/pedrobtz/zufuzz/issues/116
+[i120]: https://github.com/pedrobtz/zufuzz/issues/120
 [i94]: https://github.com/pedrobtz/zufuzz/issues/94
 [i96]: https://github.com/pedrobtz/zufuzz/issues/96
 [i99]: https://github.com/pedrobtz/zufuzz/pull/99

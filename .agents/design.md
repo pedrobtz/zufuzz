@@ -519,6 +519,9 @@ internals. zufuzz names the companion only in that lookup, and declares it
 in `Suggests` once it is installable (roadmap Stage 11); until then a
 missing companion is a `zufuzz_engine_unavailable` error. `engine = "auto"`
 and `fuzz_file(engine = "libfuzzer")` still resolve without it until then.
+Still so on 2026-12-24 (Stage 11): the companion is on no repository yet, so
+an `Additional_repositories:` entry would point at nothing; the declaration
+moves to when it is on r-universe.
 
 ### Signals: the R-specific trap
 

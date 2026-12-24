@@ -53,8 +53,9 @@ alternative. There is no RFC in `pedrobtz/packages`; the design began here.
 
 Stage 9 (comparison tracing) is done (2026-12-10), and with it Gate B's
 engine half, recorded with a named deviation (roadmap). Stage 10 (sanitizer
-configurations and the Docker image) is done (2026-12-23). Next, in order:
-finish 11, 12, 17, Gate C, 18, 19, 20 (with companion E6), 21.
+configurations and the Docker image) is done (2026-12-23), and so is Stage
+11 (documentation and the smoke campaign under both engines, 2026-12-24).
+Next, in order: finish 12, 17, Gate C, 18, 19, 20 (with companion E6), 21.
 
 Verified 2026-12-08. The tool works end to end: it instruments R code, runs
 campaigns under AFL++ or run-once anywhere, writes crash artifacts with JSON
@@ -430,8 +431,10 @@ The shared workflows this package calls:
 
 The package's own, each gated by `changes.yml`:
 
-- `fuzz-smoke.yaml`: a real bounded AFL++ campaign
-  (`inst/smoke/run-smoke.R`), because `R CMD check` must never start one.
+- `fuzz-smoke.yaml`: a real bounded campaign (`inst/smoke/run-smoke.R`)
+  under AFL++ and under the companion, built at `docker/Dockerfile`'s
+  `COMPANION_REF` (macOS in the full profile only), because `R CMD check`
+  must never start one.
 - `sanitizer.yaml`: the sanitized worker path end to end
   (`docker/verify-sanitizer-path.R`, strict), Linux only: macOS's System
   Integrity Protection strips `DYLD_INSERT_LIBRARIES`. r-actions'
