@@ -1,5 +1,18 @@
 # zufuzz 0.0.0.9000
 
+* Instrumentation reaches every copy of a package's closures that loading
+  and attaching make (#135, #138):
+  * After `library(pkg)`, `instrument_package("pkg")` instruments the
+    attached exports too, so an unqualified call is counted.
+    `uninstrument()` restores them, including copies `library()` took
+    after instrumenting, which used to stay instrumented and write another
+    plan's counters.
+  * An S3 method registered on another package's generic is counted even
+    when it was dispatched before instrumenting.
+  * `instrumentation_report()$aliases` names an attached export someone
+    reassigned, which is left alone, and any copy of an original elsewhere
+    on the search path.
+
 * Assurance (roadmap Stage 18):
   * `minimize(accelerate = TRUE)` no longer leaves a `.zufuzz/` directory
     in the working directory when it runs `afl-tmin`, and its `stats` name

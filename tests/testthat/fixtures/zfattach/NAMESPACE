@@ -1,0 +1,2 @@
+export(classify)
+S3method(print, zfattach_obj)

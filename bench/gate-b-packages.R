@@ -113,27 +113,17 @@ control <- run_examples(pkg, tops)
 
 report <- instrument_package(pkg)
 
-# instrument_package() replaces the namespace's bindings, and the examples
-# call the attached package's copies of the exports, which it leaves alone
-# (#135). Until that is decided, point those copies at the instrumented
-# closures here, so the examples run the exports' own bodies instrumented.
+# instrument_package() rebinds the attached package's copies of the exports
+# too (#135), and the S3 methods the control arm already dispatched (#138),
+# so the examples run the exports' own bodies instrumented.
 replace_binding <- getFromNamespace("replace_binding", "zufuzz")
 replaced <- getFromNamespace("state", "zufuzz")$replaced
 attached <- as.environment(paste0("package:", pkg))
-exports <- character(0)
-for (r in replaced) {
-  if (!identical(r$env, asNamespace(pkg))) {
-    next
-  }
-  if (
-    exists(r$binding, envir = attached, inherits = FALSE) &&
-      identical(get(r$binding, envir = attached), r$original)
-  ) {
-    replace_binding(attached, r$binding, get(r$binding, envir = r$env))
-    exports <- c(exports, r$binding)
-  }
-}
 
+# The planted closures replace the instrumented ones in the namespace and in
+# the attached env, and are taken out again before uninstrument(), which
+# restores only what still holds the instrumented closure.
+planted_exports <- character(0)
 if (identical(opts$plant, "invisible")) {
   for (r in replaced) {
     now <- get(r$binding, envir = r$env)
@@ -144,6 +134,7 @@ if (identical(opts$plant, "invisible")) {
         identical(get(r$binding, envir = attached), now)
     ) {
       replace_binding(attached, r$binding, planted)
+      planted_exports <- c(planted_exports, r$name)
     }
   }
 }
@@ -155,8 +146,8 @@ reached <- sum(getFromNamespace("coverage_sites", "zufuzz")()$hits > 0L)
 
 # The closing control run, on the original closures.
 for (r in replaced) {
-  if (r$binding %in% exports) {
-    replace_binding(attached, r$binding, r$original)
+  if (r$name %in% planted_exports) {
+    replace_binding(attached, r$binding, r$instrumented)
   }
 }
 uninstrument()
