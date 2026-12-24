@@ -50,9 +50,13 @@ jobs:
       quick-runners: '[{"os": "ubuntu-latest", "r": "release"}]'
       containers: '[]'
       quick-containers: '[]'
-      pre-install: tools/ci/install-afl.sh
+      # AFL++ from apt, and an afl-showmap built with POSIX shared memory
+      # for the edge-map test (#56).
+      pre-install: tools/ci/install-afl-engine.sh
       # AFL refuses to start where it cannot check the cpufreq governor; on
-      # a CI runner there is nothing to tune.
+      # a CI runner there is nothing to tune. ZUFUZZ_AFL_SHOWMAP_POSIX makes
+      # the POSIX edge-map test run, and fail if the build is missing.
       env: |
         AFL_SKIP_CPUFREQ=1
+        ZUFUZZ_AFL_SHOWMAP_POSIX=/usr/local/bin/afl-showmap-posix
       profile: auto

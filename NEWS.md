@@ -1,5 +1,14 @@
 # zufuzz 0.0.0.9000
 
+* Assurance (roadmap Stage 18):
+  * `minimize(accelerate = TRUE)` no longer leaves a `.zufuzz/` directory
+    in the working directory when it runs `afl-tmin`, and its `stats` name
+    the accelerator whose candidate it kept (`accelerator`, `NA` for none)
+    (#66).
+  * The AFL edge map and both kinds of shared memory are checked against
+    `afl-showmap`, and `dict`, `memory` and `power` against what `afl-fuzz`
+    reports reading (#56, #65).
+
 * Documentation and the smoke campaign (roadmap Stage 11):
   * `fuzz-smoke.yaml` runs the toy harness under the zufuzz.libfuzzer
     companion as well as AFL++, and fails when the finding came from any

@@ -730,3 +730,115 @@ test_that("issue #81: an AFL timeout in seconds lets a slow target run", {
   expect_identical(result$stop_reason, "budget")
   expect_length(result$findings, 0L)
 })
+
+# -- the edge map against afl-showmap (#56) ---------------------------------
+#
+# afl-showmap is AFL's own reader of the map: it creates the segment, starts
+# the target through the fork server, and prints what the segment holds after
+# each input. The expected map comes from the counters' report of the same
+# input under run-once and AFL's documented edge formula; the fixture runs
+# its sites once each, in the order of their ids.
+
+test_that("the edge-map helpers follow AFL's formula on a hand-worked run", {
+  # Sites 0, 1, 2, 3, 4, 5, 8: indexes 0, 1, 2, 3 ^ 1, 4 ^ 1, 5 ^ 2, 8 ^ 2,
+  # so 2 is hit twice (the edges 1 -> 2 and 2 -> 3 collide).
+  expect_identical(
+    afl_edge_map(c(0L, 1L, 2L, 3L, 4L, 5L, 8L)),
+    c(`0` = 1L, `1` = 1L, `2` = 2L, `5` = 1L, `7` = 1L, `10` = 1L)
+  )
+  # The index wraps at the map size, and prev is the last site shifted.
+  expect_identical(
+    afl_edge_map(c(70000L, 3L), 65536L),
+    c(`4464` = 1L, `35003` = 1L)
+  )
+  path <- withr::local_tempfile()
+  writeLines(c("000010:1", "000002:2", "000000:255"), path)
+  expect_identical(read_showmap(path), c(`0` = 255L, `2` = 2L, `10` = 1L))
+  # afl-showmap prints map[0] less one, AFL++'s sign of life.
+  expect_identical(
+    afl_showmap_view(c(`0` = 1L, `2` = 2L)),
+    c(`2` = 2L)
+  )
+  expect_identical(afl_showmap_view(c(`0` = 3L)), c(`0` = 2L))
+  expect_identical(afl_showmap_view(c(`5` = 1L)), c(`5` = 1L))
+})
+
+expect_showmap_matches_counters <- function(showmap) {
+  h <- harness("harness-afl-showmap.R")
+  inputs <- list(long = charToRaw("abc"), short = charToRaw("a"))
+  shown <- run_showmap(showmap, h, inputs)
+  for (name in names(inputs)) {
+    sites <- reached_sites(h, inputs[[name]])
+    # The fixture's premise: each site once, so the ids are the order.
+    expect_true(nrow(sites) >= 5L, info = name)
+    expect_true(all(sites$hits == 1L), info = name)
+    expect_identical(
+      shown$maps[[name]],
+      afl_showmap_view(afl_edge_map(sort(sites$id))),
+      info = paste(name, shown$run$stdout, shown$run$stderr)
+    )
+  }
+  # Two inputs down two branches give two different maps, so neither match
+  # is a map that ignores its input.
+  expect_false(identical(shown$maps$long, shown$maps$short))
+  shown$shm_id
+}
+
+test_that("issue #56: afl-showmap reads AFL's edges from a System V map", {
+  skip_without_afl()
+  skip_if(is.na(installed_zufuzz_lib()), "zufuzz is not installed")
+  showmap <- Sys.which("afl-showmap")
+  skip_if_not(nzchar(showmap), "afl-showmap is not installed")
+  id <- expect_showmap_matches_counters(unname(showmap))
+  # The apt build uses System V shared memory: a decimal segment id.
+  expect_match(id, "^[0-9]+$")
+})
+
+test_that("issue #56: afl-showmap reads AFL's edges from a POSIX map", {
+  skip_without_afl()
+  skip_if(is.na(installed_zufuzz_lib()), "zufuzz is not installed")
+  id <- expect_showmap_matches_counters(posix_showmap())
+  # USEMMAP: a shared-memory object's name, which the attach opens with
+  # shm_open() after the integer form fails.
+  expect_match(id, "^/")
+})
+
+# -- afl-fuzz reads back the flags it was given (#65) ------------------------
+
+test_that("issue #65: afl-fuzz loads the dictionary, applies the memory limit and uses the schedule", {
+  skip_without_afl()
+  skip_if(is.na(installed_zufuzz_lib()), "zufuzz is not installed")
+  skip_if_not(file.exists("/proc/self/limits"), "no /proc/self/limits")
+  dict <- withr::local_tempfile(fileext = ".dict")
+  writeLines(c('"zf"', 'kw="abc"', '"\\x01\\x02q"'), dict)
+  limits <- withr::local_tempfile()
+  result <- fuzz_file(
+    harness("harness-afl-limits.R"),
+    corpus = corpus_with(charToRaw("aa")),
+    engine = "afl",
+    runs = 300,
+    dict = dict,
+    memory = 4096,
+    power = "explore",
+    env = c(ZUFUZZ_TEST_LIMITS = limits),
+    quiet = TRUE
+  )
+  expect_identical(result$stop_reason, "budget")
+  said <- paste(result$stdout, result$stderr)
+  # afl-fuzz's own reading of -x and -p: the tokens it parsed out of the
+  # file, and the schedule it chose (FAST when -p is not given).
+  expect_match(said, "Loaded 3 extra tokens", fixed = TRUE)
+  expect_match(said, "power schedule (EXPLORE)", fixed = TRUE)
+  # -m as the target received it: afl-fuzz sets RLIMIT_AS, in bytes, from
+  # megabytes, before it starts the target.
+  line <- grep("^Max address space", readLines(limits), value = TRUE)
+  expect_length(line, 1L)
+  fields <- strsplit(
+    trimws(sub("^Max address space", "", line)),
+    "[[:space:]]+"
+  )
+  expect_identical(
+    fields[[1L]][1:3],
+    c(rep(format(4096 * 2^20, scientific = FALSE), 2L), "bytes")
+  )
+})

@@ -567,3 +567,98 @@ parse_seeds <- function(x) {
   }
   as.integer(strsplit(x, ",", fixed = TRUE)[[1L]])
 }
+
+# -- Gate B (bench/gate-b-packages.R, gate-b.yaml) -----------------------
+
+gate_b_fields <- c(
+  "package",
+  "functions",
+  "sites",
+  "topics",
+  "unstable",
+  "mismatches",
+  "plain_seconds",
+  "instrumented_seconds",
+  "reached"
+)
+
+# One line of gate-b-packages.R's TSV as a named list; NA where the script
+# could not count.
+gate_b_row <- function(line) {
+  values <- strsplit(line, "\t", fixed = TRUE)[[1L]]
+  if (length(values) != length(gate_b_fields)) {
+    bench_abort(
+      sprintf("bench: a Gate B line has %d fields, not 9", length(values)),
+      "bench_parse"
+    )
+  }
+  row <- stats::setNames(as.list(values), gate_b_fields)
+  number <- function(x) suppressWarnings(as.integer(x))
+  for (f in c(
+    "functions",
+    "sites",
+    "topics",
+    "unstable",
+    "mismatches",
+    "reached"
+  )) {
+    row[[f]] <- number(row[[f]])
+  }
+  for (f in c("plain_seconds", "instrumented_seconds")) {
+    row[[f]] <- suppressWarnings(as.numeric(row[[f]]))
+  }
+  row
+}
+
+# What is wrong with a Gate B result, given whether instrumenting should
+# have changed nothing ("same") or, with a planted defect, something
+# ("different"). Empty when it holds. A run that compared no topic, or in
+# which no instrumented site ran, answers neither question.
+gate_b_verdict <- function(row, expect) {
+  if (!expect %in% c("same", "different")) {
+    bench_abort("bench: --expect is same or different", "bench_usage")
+  }
+  if (is.na(row$topics) || row$topics == 0L) {
+    return(sprintf("%s has no documented examples to compare", row$package))
+  }
+  compared <- row$topics - row$unstable
+  if (compared < 1L) {
+    return(sprintf(
+      "none of %s's %d topics is reproducible uninstrumented",
+      row$package,
+      row$topics
+    ))
+  }
+  if (is.na(row$reached) || row$reached < 1L) {
+    return(sprintf(
+      "%s's examples ran no instrumented site, so nothing was compared",
+      row$package
+    ))
+  }
+  if (identical(expect, "same") && row$mismatches > 0L) {
+    return(sprintf(
+      "instrumenting %s changed %d of %d reproducible topics",
+      row$package,
+      row$mismatches,
+      compared
+    ))
+  }
+  if (identical(expect, "different") && row$mismatches == 0L) {
+    return(sprintf(
+      "the planted defect made no difference to %s's %d reproducible topics",
+      row$package,
+      compared
+    ))
+  }
+  character(0)
+}
+
+# The defect gate-b.yaml plants to show the differential can fail (#64):
+# the closure with its body wrapped in invisible(), the visibility a
+# careless rewrite loses (design section 5 keeps it: a synthesized `else`
+# returns an invisible NULL). An example that auto-prints the result then
+# prints nothing.
+make_invisible <- function(fn) {
+  body(fn) <- call("invisible", body(fn))
+  fn
+}

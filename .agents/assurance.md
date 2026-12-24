@@ -7,8 +7,8 @@ columns as they are.
 - **Statuses:** a cell is a fact, `gap #<issue>` or `n/a: <reason>`.
 - **Written:** 2026-12-08, from the code, by reading each test's
   assertion. Stage 13's to 16's rows updated 2026-12-09, Stage 10's
-  2026-12-23. A row says what a test compares, not what the design
-  promises.
+  2026-12-23, Stage 18's 2026-12-24. A row says what a test compares,
+  not what the design promises.
 
 ## Kinds
 
@@ -49,7 +49,22 @@ r-actions `fuzz.yml`, with its reach floor), runs the differential
 driver at 10^6 inputs per method, and runs zufuzz on itself under AFL++
 over three R harnesses with oracles (`tools/fuzz/`, design §14).
 `mutation.yaml` mutates `src/fdp.c` and `src/counters.c` against that
-driver; `alloc-failure.yaml` fails each allocation of
+driver. Its first run (51619935658, 2026-12-24) killed 167 of 178; of the
+11 survivors, two were missing oracles in the driver, now fixed (#133, a
+tolerance that was infinite on a split double range; #134, a read of one
+lead byte past the input), and nine are equivalent mutants: `>` against
+`>=` or `<` against `<=` where both sides give the same value (a swap of
+equal bounds, a clamp to the value it already has, a mask of 32 bits on a
+32-bit read, an empty copy). The fuzz reach report's lines no input reaches
+are the allocation-failure exits, which the driver and `alloc-failure.yaml`
+fail on purpose, and two rounding clamps no input has reached. Of the
+native coverage job's functions no test enters, five run in a forked AFL
+child or on unload, where gcov records nothing (the `afl-engine` job and
+`tests/testthat/test-instrument.R`'s unload test reach them), and
+`zf_hint_error()` is the C backstop behind `cmp_hint()`'s own `tryCatch()`,
+whose promise, that a hint never signals, `tests/testthat/test-compare.R`
+checks. None of these is a missing oracle.
+`alloc-failure.yaml` fails each allocation of
 `tools/alloc-exercise.R`, and the driver fails each core allocation and
 counts the blocks left.
 
@@ -83,11 +98,11 @@ One row per boundary the package crosses. An oracle knows the answer:
 | AFL++ fork server, fds 198/199 (hello, go, pid, status) | real AFL++ is the other side: a campaign must end in `finding` or `budget` | tests/testthat/test-afl.R (`afl-engine` job); fuzz-smoke.yaml |
 | In-process libFuzzer (the companion's `libfuzzer_engine()` handoff) | real libFuzzer is the other side: a seeded campaign with a fixed `-runs` must end in `finding`, the finding's sidecar must name `libfuzzer`, not run-once, and a fresh uninstrumented replay must confirm it | inst/smoke/run-smoke.R (fuzz-smoke.yaml `smoke-libfuzzer`); the companion's own tests |
 | AFL fork server, short or partial 4-byte words | the bytes the other side received: a mock supervisor (fixtures/mock-afl.R, a subprocess) sends 3+1, 3, 4 and 5 bytes and closes early, and records every word the worker writes and its exit | tests/testthat/test-afl.R |
-| AFL shared-memory attach (SysV id, POSIX name) | partial: a `budget` run implies AFL saw a non-empty map; the POSIX branch never runs | gap #56 |
-| AFL edge map `map[id ^ prev]`, `prev = id >> 1` | none: test-counters.R checks values worked out from the code's own formula | gap #56 |
+| AFL shared-memory attach (SysV id, POSIX name) | real AFL++ is the other side: afl-showmap creates the segment, hands the target its id and reads the map back, from the apt build (a System V id) and from the same release built with USEMMAP (a POSIX name), and the id the target received is recorded and checked for its kind | tests/testthat/test-afl.R (`afl-engine` job; tools/ci/install-afl-engine.sh builds afl-showmap-posix) |
+| AFL edge map `map[id ^ prev]`, `prev = id >> 1` | real AFL++ reads the map: afl-showmap's raw counts for two inputs down two branches equal AFL's documented edge formula over the sites the counters report for the same inputs under run-once, collisions included; the formula helper against a hand-worked run | tests/testthat/test-afl.R (`afl-engine` job) |
 | AFL `crashes/` and `hangs/id:*` import | real AFL output imported in the campaign test; layout also from a hand-made tree | tests/testthat/test-afl.R |
-| afl-fuzz argv (`-x -t -m -s -p -V -E`) | partial: `-i -o -V -s` reach real afl-fuzz; `-x -m -p` are checked as strings only | gap #65 |
-| afl-tmin accelerator (`minimize(accelerate = TRUE)`) | none: never run | gap #66 |
+| afl-fuzz argv (`-x -t -m -s -p -V -E`) | real afl-fuzz reads them back: the number of tokens it loaded from the `dict` file, the power schedule it reports for `power`, and, read by the target from `/proc/self/limits`, the address-space limit `memory` set, in bytes from megabytes; `-t` by a slow target that must not time out (#81); `-i -o -V -E -s` by the campaigns. `fuzzer_stats` records none of `-x -m -p` but the command line | tests/testthat/test-afl.R (`afl-engine` job) |
+| afl-tmin accelerator (`minimize(accelerate = TRUE)`) | real afl-tmin under the fingerprint gate: its candidate is smaller than the planted crash, and a fresh replay gives the crash's fingerprint; through `minimize()`, the kept answer is afl-tmin's (`stats$accelerator`), has the fingerprint and is no larger than the pure-R reducer's, and nothing is written to the caller's directory | tests/testthat/test-minimize.R (`afl-engine` job) |
 | Sanitizer report text (ASan, UBSan, LSan) | vectors: captured logs, and an end-to-end planted overflow that must give asan, heap-buffer-overflow, SIGABRT and a stable fingerprint; real Linux reports from gcc and clang under ASan and UBSan, inside R, each read to its known kind, category, location, function and frames; a report built from fuzzed fields parses back to those fields | tests/testthat/test-sanitizer.R (fixtures/sanitizer/linux-*.log, linux-captured.PROVENANCE); docker/capture-sanitizer-logs.R and docker/verify-sanitizer-path.R (sanitizer.yaml); tools/fuzz/harness-sanitizer.R (fuzz.yaml) |
 | Native finding sidecar (schema 3, from the log) | the process that died knows what killed it: a fixture that raises a real SIGSEGV with no report is recorded as a bare SIGSEGV with no fingerprint, under run-once with libFuzzer's marker and under real AFL++; in the image, a real ASan heap overflow under the worker path and both companion configurations gives a sidecar whose `SUMMARY:` line equals its `.log`'s and its replay's, and the replay confirms the fingerprint; the campaign log captured there, with its crashing input, is described from the log, not by a re-run (fixtures/sanitizer/image-captured.PROVENANCE); round trip: every `sanitizer` field reads back as written, absent ones as null | tests/testthat/test-native-findings.R; tests/testthat/test-afl.R (`afl-engine` job); docker/verify-image.R (sanitizer.yaml `docker-image`, full profile) |
 | Replay under the recorded sanitizer options | the child itself: the fixture writes the `ASAN_OPTIONS`, `UBSAN_OPTIONS`, `LD_PRELOAD` and `HOME` it ran under; the recorded options arrive, a recorded `HOME` does not, and a recorded preload that is missing is left out and reported | tests/testthat/test-native-findings.R |
@@ -103,7 +118,7 @@ One row per boundary the package crosses. An oracle knows the answer:
 | FuzzedDataProvider bytes to values (claimed LLVM-compatible) | reference implementation: LLVM 18.1.8's FuzzedDataProvider.h (vendored, tools/fdp/PROVENANCE) on the same bytes, 10^6 random inputs per method and call sequences, no difference outside deviations D1 to D7 (design §11); the R face's refusals and ranges under AFL++ | tools/fdp/driver.cpp and tools/fdp/harness.cpp (fuzz.yaml); tools/fuzz/harness-provider.R (fuzz.yaml); tests/testthat/test-fdp.R |
 | UTF-8 filter (RFC 3629) | round trip: random code points through `intToUtf8()` kept byte for byte; vectors: Markus Kuhn's stress file (vendored, CC BY 4.0) filtered as an independent `validUTF8()` reference filters it; reference implementation: every input of one to three bytes against an RFC 3629 decoder | tests/testthat/test-fdp.R; tools/fdp/driver.cpp (fuzz.yaml) |
 | Object generator (`r_object()`, `draw()`) | round trip: `as_seed()` to bytes to `draw()` gives an identical object, also under AFL++ over fuzzed specs, with the seed named by its SHA-1 and the spec's limits held; specs that can generate `NULL` are skipped, gap #98 | tests/testthat/test-objects.R; tools/fuzz/harness-draw.R (fuzz.yaml) |
-| AST rewrite keeps semantics | reference implementation: the original closure (`expect_same`); Gate B diffs real packages' examples, in bench only | tests/testthat/test-transform.R; gap #64 |
+| AST rewrite keeps semantics | reference implementation: the original closure (`expect_same`); on real code, digest's, withr's, glue's and vctrs' documented examples, auto-printed values included, give the same output instrumented as in two uninstrumented runs either side, with instrumented sites reached; a planted defect (every value made invisible) must show a difference in withr and digest. The attached package's exports are pointed at the instrumented closures by the script, which `instrument_package()` does not do (#135) | tests/testthat/test-transform.R; bench/gate-b-packages.R (gate-b.yaml (own), full profile); bench/tests/test-gate-b.R (bench.yaml) |
 | Comparison sites keep semantics (`C_zufuzz_cmp`, design §5) | reference implementation: the original closure, on value, visibility, conditions (after `unrewrite()`), evaluation count and order, `return`/`break`/`next`, S4 and S3 dispatch, `sys.call()`, `substitute()` and the stack; fingerprints of instrumented and uninstrumented runs equal | tests/testthat/test-compare.R |
 | Comparison hints (hook ABI, design §6) | known answer: the hints a recording hook receives equal the operands' bytes, per kind, and none for the excluded operands; libFuzzer's own tables (TORCW, MMT, TORC8) hold the forwarded pair | tests/testthat/test-compare.R; tools/fdp/check.h C_HOOK; the companion's tools/bridge/driver.cpp "compare" and tests/testthat/test-compare.R (the fixtures solved, the baselines not) |
 | Generated harness (`fuzz_function()`) | the counter region: after one input through the generated harness the target's own sites have hits; real AFL++ runs it to `budget` | tests/testthat/test-fuzz-function.R; tests/testthat/test-afl.R (`afl-engine` job) |

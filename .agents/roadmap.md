@@ -166,7 +166,7 @@ Stages 13–16 need no companion and are the work to do now; 9, 10, 12 and
 | 15 | [Native checks: alloc-failure, mutation and fuzzing zufuzz](#stage-15--native-checks-alloc-failure-mutation-and-fuzzing-zufuzz) | quick | [#86][i86] | [#99][i99] | 2026-12-09 |
 | 16 | [First real target: zutoml under AFL++](#stage-16--first-real-target-zutoml-under-afl) | quick | [#87][i87] | [#100][i100] | 2026-12-09 |
 | 17 | [zutoml under the companion](#stage-17--zutoml-under-the-companion) | quick | [#88][i88] | [#126][i126] | 2026-12-24 |
-| 18 | [Assurance](#stage-18--assurance) | quick | [#89][i89] | |  |
+| 18 | [Assurance](#stage-18--assurance) | quick | [#89][i89] | [#137][i137] | 2026-12-24 |
 | 19 | [Full CI](#stage-19--full-ci) | full | [#90][i90] | |  |
 | 20 | [v0.1.0 readiness](#stage-20--v010-readiness) | full | [#30][i30] | |  |
 | 21 | [Review](#stage-21--review) | full | [#91][i91] | |  |
@@ -1712,7 +1712,12 @@ reason.
   counters report for a fixture harness, under SysV and POSIX shared
   memory; `test-afl.R`.
 - afl-fuzz flags ([#65][i65]): `fuzzer_stats` records the dictionary,
-  memory limit and power schedule passed; `test-afl.R`.
+  memory limit and power schedule passed; `test-afl.R`. *Amended
+  2026-12-24:* `fuzzer_stats` records none of the three except in
+  `command_line`, the argv echoed back, so afl-fuzz's own reading is the
+  oracle instead: the number of tokens it reports loading, the schedule it
+  reports using, and the address-space limit the target reads from
+  `/proc/self/limits`.
 - afl-tmin ([#66][i66]): the accelerated result has the planted
   crash's fingerprint and is no larger than the pure-R minimiser's;
   `test-minimize.R`.
@@ -1725,6 +1730,36 @@ reason.
   under "After 0.1.0" with a reason.
 
 **Design.** [§14](design.md#14-validation-and-gates).
+
+**Done (2026-12-24).** What was settled and found:
+
+- *Edge map.* afl-showmap's raw map equals AFL's edge formula over the
+  sites the counters report, under the apt AFL++ (System V) and the same
+  release built with `TEST_MMAP=1` (POSIX), which
+  `tools/ci/install-afl-engine.sh` builds for the `afl-engine` job.
+- *afl-tmin.* It had never run: `minimize()` gives it the gate, and every
+  step that still failed wrote its artifact to `.zufuzz/` in the caller's
+  working directory. It now writes to a directory of its own, and
+  `minimize()` reports whose candidate it kept (`stats$accelerator`).
+- *Gate B in CI.* `gate-b.yaml`, full profile. Wiring it in found three
+  weaknesses in `bench/gate-b-packages.R`, each of which let a difference
+  through: `utils::example(echo = FALSE)` prints no auto-printed value, and
+  found nothing for a topic whose Rd file name is not an alias, so both
+  arms printed the same nothing; a time printed by an example could fall in
+  one second for both control runs and in the next for the instrumented
+  one; and `instrument_package()` leaves the attached package's copies of
+  the exports alone ([#135][i135]), so an example never ran an export's
+  body instrumented. The script now sources each topic's extracted examples
+  with `print.eval = TRUE`, runs the control arm on both sides of the
+  instrumented one, and points the attached exports at the instrumented
+  closures until #135 is decided. A planted defect (every value made
+  invisible) is caught in withr and digest.
+- *Mutation, reach and coverage.* Read in `.agents/assurance.md`. Two
+  survivors were missing oracles in the driver, fixed here
+  ([#133][i133], [#134][i134]); the rest are equivalent mutants or code
+  only a forked child or an injected allocation failure runs.
+- *Moved after 0.1.0:* [#95][i95] and [#98][i98], with their reasons under
+  [After 0.1.0](#after-010).
 
 ## Stage 19 — Full CI
 
@@ -1821,6 +1856,22 @@ Stage 9, which this stage waits for, will not land before zufuzz 0.1.0.
 zufuzz 0.1.0 ships on processx, with the `ps` handle-leak suppression in
 `tools/valgrind.supp` (#115) kept. [#116][i116] was removed from
 [v0.1.0][i16]'s sub-issues and stays open for the next version.
+
+**2026-12-24: two assurance gaps moved here (Stage 18).**
+
+- [#95][i95], a killed afl-fuzz's System V segment. AFL++ marks its map
+  `IPC_RMID` only in its exit handler, so a campaign the launcher kills
+  (interrupted, or past the launcher's own timeout) leaves its 64 KiB
+  segment behind; one that ends by `-V` or `-E` does not. Removing it needs
+  the launcher to stop afl-fuzz with SIGTERM before the tree kill, which is
+  the process handling Stage 22 replaces, and a leaked segment is
+  recoverable with `ipcrm`. Nothing reads a wrong answer from it.
+- [#98][i98], `draw()` and `object_from()` on a spec that can generate
+  `NULL`. They fail with R's "attempt to set an attribute on NULL", never a
+  wrong object, and the fix is a design §11 decision (refuse `"NULL"`, a
+  wrapper, or the bytes kept beside the objects) that changes what
+  `draw()` returns. `tools/fuzz/harness-draw.R` skips such specs, citing
+  it.
 
 ### Stage 22 — Move from processx to zuproc
 
@@ -2135,3 +2186,9 @@ Each is covered by deterministic automated tests, and items 1, 2, 4, 5, 9, and
 [i129]: https://github.com/pedrobtz/zufuzz/issues/129
 [i130]: https://github.com/pedrobtz/zufuzz/issues/130
 [zt58]: https://github.com/pedrobtz/zutoml/issues/58
+[i95]: https://github.com/pedrobtz/zufuzz/issues/95
+[i98]: https://github.com/pedrobtz/zufuzz/issues/98
+[i133]: https://github.com/pedrobtz/zufuzz/issues/133
+[i134]: https://github.com/pedrobtz/zufuzz/issues/134
+[i135]: https://github.com/pedrobtz/zufuzz/issues/135
+[i137]: https://github.com/pedrobtz/zufuzz/pull/137
