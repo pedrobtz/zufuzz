@@ -42,31 +42,6 @@ rss_growth <- function(series) {
   warm$rss_mb[[nrow(warm)]] - warm$rss_mb[[1L]]
 }
 
-md_table <- function(df, digits = 3) {
-  fmt <- function(x) {
-    if (is.numeric(x)) {
-      ifelse(
-        is.infinite(x),
-        "> budget",
-        formatC(signif(x, digits), format = "fg", big.mark = " ")
-      )
-    } else {
-      as.character(x)
-    }
-  }
-  cells <- vapply(df, fmt, character(nrow(df)))
-  if (is.null(dim(cells))) {
-    cells <- matrix(cells, nrow = 1L)
-  }
-  lines <- c(
-    paste("|", paste(names(df), collapse = " | "), "|"),
-    paste("|", paste(rep("---", ncol(df)), collapse = " | "), "|"),
-    apply(cells, 1L, function(r) paste("|", paste(r, collapse = " | "), "|"))
-  )
-  cat(lines, sep = "\n")
-  cat("\n")
-}
-
 metrics_of <- function(dir) {
   out <- list()
   add <- function(metric, value) {

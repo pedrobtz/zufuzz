@@ -1,0 +1,21 @@
+INFO: zufuzz: reset to SIG_DFL: SIGSEGV SIGILL SIGBUS SIGINT SIGUSR1 SIGUSR2; had a handler: SIGINT SIGUSR1 SIGUSR2
+WARNING: Failed to find function "__sanitizer_acquire_crash_state". Reason dlsym(RTLD_DEFAULT, __sanitizer_acquire_crash_state): symbol not found.
+WARNING: Failed to find function "__sanitizer_print_stack_trace". Reason dlsym(RTLD_DEFAULT, __sanitizer_print_stack_trace): symbol not found.
+WARNING: Failed to find function "__sanitizer_set_death_callback". Reason dlsym(RTLD_DEFAULT, __sanitizer_set_death_callback): symbol not found.
+Dictionary: 43 entries
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 1
+INFO: Loaded 1 modules   (1 inline 8-bit counters): 1 [0x76e2d01720, 0x76e2d01721), 
+INFO: Loaded 1 PC tables (1 PCs): 1 [0x76e3444060,0x76e3444070), 
+INFO:        1 files found in c1
+INFO: -max_len is not provided; libFuzzer will not generate inputs larger than 4096 bytes
+INFO: seed corpus: files: 1 min: 6b max: 6b total: 6b rss: 104Mb
+#2	INITED cov: 1 ft: 1 corp: 1/6b exec/s: 0 rss: 104Mb
+#5	REDUCE cov: 1 ft: 1 corp: 1/1b lim: 6 exec/s: 0 rss: 105Mb L: 1/1 MS: 3 ChangeBinInt-ShuffleBytes-CrossOver-
+#3000	DONE   cov: 1 ft: 1 corp: 1/1b lim: 33 exec/s: 0 rss: 107Mb
+Done 3000 runs in 0 second(s)
+stat::number_of_executed_units: 3000
+stat::average_exec_per_sec:     0
+stat::new_units_added:          1
+stat::slowest_unit_time_sec:    0
+stat::peak_rss_mb:              107
