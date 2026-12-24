@@ -1,0 +1,99 @@
+# Gate B's differential (roadmap Gate B, Stage 18, #64): does instrumenting
+# a real package change what it does? bench/gate-b-packages.R runs each
+# package's documented examples uninstrumented, instrumented, and
+# uninstrumented again, and fails on any difference in a topic both
+# uninstrumented runs agree on, or when the examples reached no
+# instrumented site.
+#
+# clean: the four packages of Gate B's table, one style each (a thin .Call
+#   wrapper, closure-heavy pure R, native code with NSE, S3-heavy), each of
+#   which must show no difference.
+# planted: two of them with every instrumented closure's value made
+#   invisible (--plant=invisible), each of which must show a difference:
+#   what shows the differential is not vacuous.
+#
+# The packages are CRAN's current releases, so a new release can move the
+# topic counts; the verdict is about differences, not counts. On dispatch,
+# on the weekly run in zufuzz's Saturday slot and in the full profile only
+# (a pull request labelled full-ci): `gh workflow run gate-b.yaml --ref
+# <branch>`.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  schedule:
+    - cron: "47 14 * * 6"
+  workflow_dispatch:
+
+name: gate-b
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # ci.md: a documentation-only pull request skips the jobs below.
+  changes:
+    # Labels are decided here, without a runner (ci.md, Labels).
+    if: >-
+      github.event_name != 'pull_request'
+      || contains(github.event.pull_request.labels.*.name, 'full-ci')
+      || !(contains(github.event.pull_request.labels.*.name, 'ci:docs')
+        || contains(github.event.pull_request.labels.*.name, 'ci:minimal')
+        || contains(github.event.pull_request.labels.*.name, 'skip-ci:gate-b'))
+    uses: pedrobtz/r-actions/.github/workflows/changes.yml@v1
+    with:
+      name: gate-b
+      profile: auto
+
+  differential:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.profile == 'full' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [digest, withr, glue, vctrs]
+        plant: [none]
+        expect: [same]
+        include:
+          - package: withr
+            plant: invisible
+            expect: different
+          - package: digest
+            plant: invisible
+            expect: different
+    runs-on: ubuntu-latest
+    name: ${{ matrix.package }} (${{ matrix.plant == 'none' && 'clean' || format('planted {0}', matrix.plant) }})
+    timeout-minutes: 30
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::${{ matrix.package }}
+          needs: check
+
+      - name: Install zufuzz
+        run: R CMD INSTALL --no-docs .
+
+      - name: Gate B
+        run: |
+          # The step's shell is bash -e without pipefail: without this, tee
+          # would turn a failed verdict into a green step.
+          set -o pipefail
+          echo "| package | functions | sites | topics | unstable | mismatches | plain s | instrumented s | reached |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| --- | --- | --- | --- | --- | --- | --- | --- | --- |" >> "$GITHUB_STEP_SUMMARY"
+          Rscript bench/gate-b-packages.R ${{ matrix.package }} \
+            --expect=${{ matrix.expect }} --plant=${{ matrix.plant }} \
+            | tee gate-b.tsv
+          sed 's/\t/ | /g; s/^/| /; s/$/ |/' gate-b.tsv >> "$GITHUB_STEP_SUMMARY"
