@@ -64,14 +64,18 @@
 <div class="section level2">
 <h2 id="installation">Installation<a class="anchor" aria-label="anchor" href="#installation"></a>
 </h2>
+<p>zufuzz is not on CRAN or r-universe yet. Install it from GitHub:</p>
 <div class="sourceCode" id="cb1"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/utils/install.packages.html" class="external-link">install.packages</a></span><span class="op">(</span><span class="st">"zufuzz"</span><span class="op">)</span></span></code></pre></div>
+<code class="sourceCode R"><span><span class="fu">pak</span><span class="fu">::</span><span class="fu"><a href="https://pak.r-lib.org/reference/pak.html" class="external-link">pak</a></span><span class="op">(</span><span class="st">"pedrobtz/zufuzz"</span><span class="op">)</span></span></code></pre></div>
+<p>The in-process libFuzzer engine is a separate package, for Linux and macOS:</p>
+<div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="fu">pak</span><span class="fu">::</span><span class="fu"><a href="https://pak.r-lib.org/reference/pak.html" class="external-link">pak</a></span><span class="op">(</span><span class="st">"pedrobtz/zufuzz.libfuzzer"</span><span class="op">)</span></span></code></pre></div>
 </div>
 <div class="section level2">
 <h2 id="a-harness">A harness<a class="anchor" aria-label="anchor" href="#a-harness"></a>
 </h2>
 <p>A harness is an ordinary R script.</p>
-<div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://github.com/pedrobtz/zufuzz" class="external-link">zufuzz</a></span><span class="op">)</span></span>
 <span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://github.com/pedrobtz/zujson" class="external-link">zujson</a></span><span class="op">)</span></span>
 <span></span>
@@ -101,20 +105,21 @@
 <h2 id="running-it">Running it<a class="anchor" aria-label="anchor" href="#running-it"></a>
 </h2>
 <p>The same file runs three ways, unchanged.</p>
-<div class="sourceCode" id="cb3"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" tabindex="-1"></a><span class="co"># Run specific inputs once. No engine needed, works everywhere.</span></span>
-<span id="cb3-2"><a href="#cb3-2" tabindex="-1"></a><span class="ex">Rscript</span> harness.R corpus/seed-01 crash-3f2a...</span>
-<span id="cb3-3"><a href="#cb3-3" tabindex="-1"></a></span>
-<span id="cb3-4"><a href="#cb3-4" tabindex="-1"></a><span class="co"># A campaign under AFL++.</span></span>
-<span id="cb3-5"><a href="#cb3-5" tabindex="-1"></a><span class="ex">afl-fuzz</span> <span class="at">-i</span> corpus <span class="at">-o</span> out <span class="at">--</span> Rscript harness.R</span></code></pre></div>
-<div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb4"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" tabindex="-1"></a><span class="co"># Run specific inputs once. No engine needed, works everywhere.</span></span>
+<span id="cb4-2"><a href="#cb4-2" tabindex="-1"></a><span class="ex">Rscript</span> harness.R corpus/seed-01 crash-3f2a...</span>
+<span id="cb4-3"><a href="#cb4-3" tabindex="-1"></a></span>
+<span id="cb4-4"><a href="#cb4-4" tabindex="-1"></a><span class="co"># A campaign under AFL++. The target is Rscript, not an afl-cc binary.</span></span>
+<span id="cb4-5"><a href="#cb4-5" tabindex="-1"></a><span class="va">AFL_SKIP_BIN_CHECK</span><span class="op">=</span>1 <span class="ex">afl-fuzz</span> <span class="at">-i</span> corpus <span class="at">-o</span> out <span class="at">--</span> Rscript harness.R</span></code></pre></div>
+<div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="co"># Or from R, in a child process, so a finding does not end your session.</span></span>
 <span><span class="fu"><a href="reference/fuzz_file.html">fuzz_file</a></span><span class="op">(</span><span class="st">"harness.R"</span>, corpus <span class="op">=</span> <span class="st">"corpus"</span>, time_limit <span class="op">=</span> <span class="fl">60</span><span class="op">)</span></span></code></pre></div>
 <p><code>engine = "auto"</code> picks the best available: an attached supervisor if there is one, otherwise run-once.</p>
+<p>The zufuzz.libfuzzer companion is asked for by name: with <code>fuzz(test_one_input, engine = "libfuzzer")</code> in the harness, <code>Rscript harness.R corpus -seed=1 -runs=100000</code> runs libFuzzer in the R process and passes it libFuzzer’s own flags. It is the engine that also traces comparisons, so a guard such as <code>x == "magic"</code> hands libFuzzer the string it is looking for.</p>
 </div>
 <div class="section level2">
 <h2 id="what-you-get">What you get<a class="anchor" aria-label="anchor" href="#what-you-get"></a>
 </h2>
-<div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">res</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/fuzz_file.html">fuzz_file</a></span><span class="op">(</span><span class="st">"harness.R"</span>, corpus <span class="op">=</span> <span class="st">"corpus"</span>, time_limit <span class="op">=</span> <span class="fl">60</span><span class="op">)</span></span>
 <span><span class="va">res</span><span class="op">$</span><span class="va">stop_reason</span></span>
 <span><span class="co">#&gt; [1] "finding"</span></span>
@@ -123,13 +128,13 @@
 <span><span class="co">#&gt; [1] ".zufuzz/artifacts/crash-9c1185a5c5e9fc54612808977ee8f548b2258d31"</span></span></code></pre></div>
 <p>Every finding is bytes on disk plus a JSON sidecar recording the condition, a fingerprint, a bounded traceback, the instrumentation digest and the versions in play — but never your environment variables, because corpora get committed and shared.</p>
 <p>Then confirm it in a fresh, uninstrumented process:</p>
-<div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="reference/replay.html">replay</a></span><span class="op">(</span><span class="st">"harness.R"</span>, <span class="va">res</span><span class="op">$</span><span class="va">finding</span><span class="op">$</span><span class="va">artifact</span><span class="op">)</span></span>
 <span><span class="co">#&gt; &lt;zufuzz replay&gt; error</span></span>
 <span><span class="co">#&gt;   fingerprint 4a7d1ed414</span></span>
 <span><span class="co">#&gt;   confirms the recorded finding</span></span></code></pre></div>
 <p>and shrink it without changing which bug it is:</p>
-<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="reference/minimize.html">minimize</a></span><span class="op">(</span><span class="st">"harness.R"</span>, <span class="va">res</span><span class="op">$</span><span class="va">finding</span><span class="op">$</span><span class="va">artifact</span><span class="op">)</span></span>
 <span><span class="co">#&gt; &lt;zufuzz minimize&gt; 4096 -&gt; 12 bytes in 141 run(s)</span></span>
 <span><span class="co">#&gt;   fingerprint 4a7d1ed414 (unchanged)</span></span></code></pre></div>
@@ -139,7 +144,7 @@
 <h2 id="structured-input">Structured input<a class="anchor" aria-label="anchor" href="#structured-input"></a>
 </h2>
 <p>Most R functions take objects, not bytes.</p>
-<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">spec</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/r_object.html">r_object</a></span><span class="op">(</span>types <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"integer"</span>, <span class="st">"character"</span>, <span class="st">"list"</span><span class="op">)</span>, max_len <span class="op">=</span> <span class="fl">8</span><span class="op">)</span></span>
 <span></span>
 <span><span class="va">test_one_input</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">data</span><span class="op">)</span> <span class="op">{</span></span>
@@ -147,7 +152,7 @@
 <span>  <span class="fu"><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary</a></span><span class="op">(</span><span class="va">x</span><span class="op">)</span></span>
 <span><span class="op">}</span></span></code></pre></div>
 <p>An object is a pure, deterministic function of the bytes — no RNG, no clock. That is what lets the engine’s mutations edit <em>structure</em>, lets <code><a href="reference/minimize.html">minimize()</a></code> shrink an object by shrinking its bytes, and lets you explore a spec by hand with no engine at all:</p>
-<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">xs</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/draw.html">draw</a></span><span class="op">(</span><span class="va">spec</span>, n <span class="op">=</span> <span class="fl">20</span>, seed <span class="op">=</span> <span class="fl">42</span><span class="op">)</span></span>
 <span><span class="fu"><a href="reference/as_seed.html">as_seed</a></span><span class="op">(</span><span class="va">xs</span><span class="op">[[</span><span class="fl">7</span><span class="op">]</span><span class="op">]</span>, <span class="st">"corpus"</span><span class="op">)</span>            <span class="co"># keep an interesting shape</span></span>
 <span><span class="fu"><a href="reference/object_from.html">object_from</a></span><span class="op">(</span><span class="st">"crash-3f2a..."</span>, <span class="va">spec</span><span class="op">)</span>    <span class="co"># see the object behind a crash</span></span></code></pre></div>
@@ -155,7 +160,7 @@
 <div class="section level2">
 <h2 id="engines">Engines<a class="anchor" aria-label="anchor" href="#engines"></a>
 </h2>
-<div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb11"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="reference/engines.html">engines</a></span><span class="op">(</span><span class="op">)</span></span>
 <span><span class="co">#&gt; &lt;zufuzz engines&gt;</span></span>
 <span><span class="co">#&gt;   none       yes   built in</span></span>
@@ -195,6 +200,8 @@
 </tr>
 </tbody>
 </table>
+<p><code><a href="reference/engines.html">engines()</a></code> does not look for the companion yet, so it reports <code>libfuzzer</code> as unavailable even when it is installed; <code>fuzz(engine = "libfuzzer")</code> uses it all the same.</p>
+<p>Native code is best fuzzed under a sanitized R build; <code><a href="articles/sanitizers.html">vignette("sanitizers")</a></code> has the configurations and what a native finding looks like.</p>
 <p>On Windows everything except a campaign works. No fuzzing engine runs under Rtools, so campaigns need WSL or a container — but you can still instrument, generate objects, replay an artifact someone else found, and minimize it.</p>
 </div>
 <div class="section level2">

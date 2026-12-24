@@ -145,11 +145,14 @@ usual:</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" tabindex="-1"></a><span class="va">ASAN_OPTIONS</span><span class="op">=</span>detect_leaks=0:alloc_dealloc_mismatch=0:allocator_may_return_null=1:abort_on_error=1:symbolize=0 <span class="dt">\</span></span>
 <span id="cb1-2"><a href="#cb1-2" tabindex="-1"></a><span class="va">UBSAN_OPTIONS</span><span class="op">=</span>print_stacktrace=1:halt_on_error=1:abort_on_error=1 <span class="dt">\</span></span>
 <span id="cb1-3"><a href="#cb1-3" tabindex="-1"></a><span class="ex">afl-fuzz</span> <span class="at">-i</span> corpus <span class="at">-o</span> out <span class="at">--</span> Rscript harness.R</span></code></pre></div>
-<p><code>sanitizer_options()</code> returns the documented set, so you
-can pass it to a child rather than retyping it:</p>
+<p>From R, pass the same options to the child through
+<code>fuzz_file(env =)</code>:</p>
 <div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="fu"><a href="../reference/fuzz_file.html">fuzz_file</a></span><span class="op">(</span><span class="st">"harness.R"</span>, corpus <span class="op">=</span> <span class="st">"corpus"</span>, engine <span class="op">=</span> <span class="st">"afl"</span>,</span>
-<span>          env <span class="op">=</span> <span class="fu">sanitizer_options</span><span class="op">(</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
+<code class="sourceCode R"><span><span class="va">san</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span></span>
+<span>  ASAN_OPTIONS <span class="op">=</span> <span class="st">"detect_leaks=0:alloc_dealloc_mismatch=0:allocator_may_return_null=1:abort_on_error=1"</span>,</span>
+<span>  UBSAN_OPTIONS <span class="op">=</span> <span class="st">"print_stacktrace=1:halt_on_error=1"</span></span>
+<span><span class="op">)</span></span>
+<span><span class="fu"><a href="../reference/fuzz_file.html">fuzz_file</a></span><span class="op">(</span><span class="st">"harness.R"</span>, corpus <span class="op">=</span> <span class="st">"corpus"</span>, engine <span class="op">=</span> <span class="st">"afl"</span>, env <span class="op">=</span> <span class="va">san</span><span class="op">)</span></span></code></pre></div>
 <p>The two additions in the shell line are AFL++’s.
 <code>afl-fuzz</code> refuses to start when <code>ASAN_OPTIONS</code>
 lacks <code>symbolize=0</code>, and records nothing when UBSan exits
@@ -195,22 +198,28 @@ time anything notices.</li>
 <p>The failure worth designing against is a sanitized campaign that
 quietly was not one: it finds fewer bugs, exits zero, and looks exactly
 like a clean run.</p>
+<p>So <code><a href="../reference/fuzz_file.html">fuzz_file()</a></code> checks. When <code>env</code> asks for
+<code>ASAN_OPTIONS</code> or <code>UBSAN_OPTIONS</code> and no sanitizer
+runtime is in the process that will run the target, it warns before the
+campaign starts:</p>
 <div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="fu">sanitizer_status</span><span class="op">(</span><span class="op">)</span></span>
-<span><span class="co">#&gt; &lt;zufuzz sanitizer status&gt;</span></span>
-<span><span class="co">#&gt;   sanitized (asan)</span></span>
-<span><span class="co">#&gt;    - runtime mapped into this process: asan</span></span></code></pre></div>
-<p><code>sanitized</code> is <code>TRUE</code> only when the runtime is
-actually in the process: mapped as a library, read from
-<code>/proc/self/maps</code>, or linked into the R executable that is
-mapped there. Clang links its runtime into the program, so a clang-built
-sanitized R maps no <code>libasan</code>; its executable names the
-runtime’s entry points instead, and the status says
-<code>runtime linked into the R executable</code>. Build flags and
-<code>LD_PRELOAD</code> are reported as evidence but never counted as
-proof: they say what was asked for, not what happened. On platforms with
-no <code>/proc</code>, the status says <code>unknown</code> rather than
-guessing in either direction.</p>
+<code class="sourceCode R"><span><span class="fu"><a href="../reference/fuzz_file.html">fuzz_file</a></span><span class="op">(</span><span class="st">"harness.R"</span>, corpus <span class="op">=</span> <span class="st">"corpus"</span>, engine <span class="op">=</span> <span class="st">"afl"</span>, env <span class="op">=</span> <span class="va">san</span><span class="op">)</span></span>
+<span><span class="co">#&gt; Warning message:</span></span>
+<span><span class="co">#&gt; zufuzz: sanitizer options were given, but no sanitizer runtime is loaded in</span></span>
+<span><span class="co">#&gt; this R. The campaign will run unsanitized: memory errors that do not crash</span></span>
+<span><span class="co">#&gt; outright will go unnoticed. See vignette("sanitizers", package = "zufuzz").</span></span></code></pre></div>
+<p>The runtime counts as present only when it is actually in the
+process: mapped as a library, read from <code>/proc/self/maps</code>, or
+linked into the R executable that is mapped there. Clang links its
+runtime into the program, so a clang-built sanitized R maps no
+<code>libasan</code>; its executable names the runtime’s entry points
+instead, and that counts as present too. Build flags and
+<code>LD_PRELOAD</code> are never counted as proof: they say what was
+asked for, not what happened. When <code>env</code> preloads something,
+a fresh R started with that environment is what is asked. On platforms
+with no <code>/proc</code> nothing can be told, and
+<code><a href="../reference/fuzz_file.html">fuzz_file()</a></code> stays silent rather than guessing in either
+direction.</p>
 </div>
 <div class="section level2">
 <h2 id="what-a-native-finding-looks-like">What a native finding looks like<a class="anchor" aria-label="anchor" href="#what-a-native-finding-looks-like"></a>
@@ -306,6 +315,12 @@ ordinary R error — already a finding.</li>
 <h2 id="platforms">Platforms<a class="anchor" aria-label="anchor" href="#platforms"></a>
 </h2>
 <table class="table">
+<colgroup>
+<col width="25%">
+<col width="25%">
+<col width="25%">
+<col width="25%">
+</colgroup>
 <thead><tr class="header">
 <th></th>
 <th>Linux</th>
@@ -320,12 +335,10 @@ ordinary R error — already a finding.</li>
 <td>no</td>
 </tr>
 <tr class="even">
-<td>Runtime detection</td>
+<td>Warning for an unsanitized campaign</td>
 <td>yes</td>
-<td>reports <code>unknown</code>
-</td>
-<td>reports <code>unknown</code>
-</td>
+<td>no, nothing to read</td>
+<td>no, nothing to read</td>
 </tr>
 <tr class="odd">
 <td>Reading a report someone else captured</td>
@@ -352,7 +365,7 @@ companion, zufuzz.libfuzzer, whose <code>preload_path()</code> is the
 libFuzzer to put in front of the runtime, on Linux:</p>
 <div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">runtime</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/system.html" class="external-link">system</a></span><span class="op">(</span><span class="st">"gcc -print-file-name=libasan.so"</span>, intern <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
-<span><span class="va">env</span> <span class="op">&lt;-</span> <span class="fu">sanitizer_options</span><span class="op">(</span><span class="op">)</span></span>
+<span><span class="va">env</span> <span class="op">&lt;-</span> <span class="va">san</span></span>
 <span><span class="va">env</span><span class="op">[[</span><span class="st">"ASAN_OPTIONS"</span><span class="op">]</span><span class="op">]</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/paste.html" class="external-link">paste0</a></span><span class="op">(</span><span class="va">env</span><span class="op">[[</span><span class="st">"ASAN_OPTIONS"</span><span class="op">]</span><span class="op">]</span>, <span class="st">":verify_asan_link_order=0"</span><span class="op">)</span></span>
 <span><span class="va">env</span><span class="op">[[</span><span class="st">"LD_PRELOAD"</span><span class="op">]</span><span class="op">]</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/paste.html" class="external-link">paste</a></span><span class="op">(</span><span class="fu">zufuzz.libfuzzer</span><span class="fu">::</span><span class="fu">preload_path</span><span class="op">(</span><span class="op">)</span>, <span class="va">runtime</span>, sep <span class="op">=</span> <span class="st">":"</span><span class="op">)</span></span>
 <span><span class="fu"><a href="../reference/fuzz_file.html">fuzz_file</a></span><span class="op">(</span><span class="st">"harness.R"</span>, corpus <span class="op">=</span> <span class="st">"corpus"</span>, env <span class="op">=</span> <span class="va">env</span><span class="op">)</span></span></code></pre></div>

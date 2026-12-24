@@ -2,6 +2,23 @@
 
 ## zufuzz 0.0.0.9000
 
+- Documentation and the smoke campaign (roadmap Stage 11):
+
+  - `fuzz-smoke.yaml` runs the toy harness under the zufuzz.libfuzzer
+    companion as well as AFL++, and fails when the finding came from any
+    engine but the one asked for, which is what a harness that fell back
+    to run-once looks like.
+  - The README and the Getting started vignette show how to run a
+    harness under the companion, what comparison tracing does there, and
+    that
+    [`engines()`](https://pedrobtz.github.io/zufuzz/reference/engines.md)
+    does not look for the companion yet.
+  - [`vignette("sanitizers")`](https://pedrobtz.github.io/zufuzz/articles/sanitizers.md)
+    no longer calls `sanitizer_options()` and `sanitizer_status()`,
+    which are internal; it gives the options as a vector and says what
+    [`fuzz_file()`](https://pedrobtz.github.io/zufuzz/reference/fuzz_file.md)
+    checks.
+
 - Sanitizer configurations (roadmap Stage 10):
 
   - A native finding gets a sidecar (schema 3): the `sanitizer` field

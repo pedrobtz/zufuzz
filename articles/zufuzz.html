@@ -228,6 +228,27 @@ inputs and exit without ever speaking the fork-server protocol. Use
 and AFL aborts with “no instrumentation detected”. The campaign never
 starts.</li>
 </ul>
+<p><code>"libfuzzer"</code> is the in-process engine of the
+zufuzz.libfuzzer companion package, on Linux and macOS.
+<code><a href="../reference/engines.html">engines()</a></code> does not look for it yet, so it says
+<code>no</code> even when the companion is installed, and
+<code>engine = "auto"</code> never picks it: write
+<code>fuzz(test_one_input, engine = "libfuzzer")</code> in the harness
+and run it with <code>Rscript harness.R corpus</code>, adding
+libFuzzer’s own flags such as <code>-seed=1 -runs=100000</code>. Its
+findings get the same <code>crash-&lt;sha1&gt;</code> artifacts and
+sidecars as every other engine’s, and <code><a href="../reference/replay.html">replay()</a></code> and
+<code><a href="../reference/minimize.html">minimize()</a></code> treat them the same way.</p>
+<p>It is also the engine that uses the comparisons instrumentation
+rewrites. In a condition, <code>==</code>, <code>!=</code>,
+<code><a href="https://rdrr.io/r/base/identical.html" class="external-link">identical()</a></code>, <code>%in%</code>, <code><a href="https://rdrr.io/r/base/startsWith.html" class="external-link">startsWith()</a></code>,
+<code><a href="https://rdrr.io/r/base/startsWith.html" class="external-link">endsWith()</a></code>, a fixed <code><a href="https://rdrr.io/r/base/grep.html" class="external-link">grepl()</a></code> or
+<code><a href="https://rdrr.io/r/base/grep.html" class="external-link">regexpr()</a></code>, and a string <code><a href="https://rdrr.io/r/base/switch.html" class="external-link">switch()</a></code> each report
+their operands to libFuzzer, so a guard such as
+<code>x == "zufuzz-secret"</code> is solved from the string it compares
+with rather than by luck. Under AFL++ and run-once the same sites change
+nothing but speed; <code>instrument(compare = FALSE)</code> leaves them
+out.</p>
 </div>
 <div class="section level2">
 <h2 id="structured-input">Structured input<a class="anchor" aria-label="anchor" href="#structured-input"></a>
@@ -263,15 +284,13 @@ produce.</p>
 </h2>
 <p>zufuzz never owns a sanitizer; it arranges for one to be present.</p>
 <p>The simplest configuration is a sanitized R build
-(<code>rocker/r-devel-san</code>, <code>wch1/r-debug</code>) running as
-an AFL worker. Nothing is preloaded, because zufuzz’s own compiled code
-references no sanitizer symbol at all.</p>
-<div class="sourceCode" id="cb8"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb8-1"><a href="#cb8-1" tabindex="-1"></a><span class="va">ASAN_OPTIONS</span><span class="op">=</span>detect_leaks=0:allocator_may_return_null=1:abort_on_error=1 <span class="dt">\</span></span>
-<span id="cb8-2"><a href="#cb8-2" tabindex="-1"></a>  <span class="ex">afl-fuzz</span> <span class="at">-i</span> corpus <span class="at">-o</span> out <span class="at">--</span> Rscript harness.R</span></code></pre></div>
-<p><code>detect_leaks=0</code> because R leaves allocations for the OS
-at exit and the reports are noise;
-<code>allocator_may_return_null=1</code> so R’s own out-of-memory path
-is reached rather than an abort.</p>
+(<code>rocker/r-devel-san</code>,
+<code>rocker/r-devel-ubsan-clang</code>, <code>wch1/r-debug</code>)
+running as an AFL worker. Nothing is preloaded, because zufuzz’s own
+compiled code references no sanitizer symbol at all.
+<code><a href="../articles/sanitizers.html">vignette("sanitizers")</a></code> gives the options each sanitizer
+needs and why, the configurations under the companion, and what a native
+finding’s sidecar holds.</p>
 <p>For the R-specific bug class no sanitizer sees — a missing
 <code>PROTECT</code> — use <code>fuzz(gc_torture = TRUE)</code>. Expect
 a large slowdown, and pair it with ASan rather than choosing between
@@ -284,7 +303,7 @@ them.</p>
 replay an artifact a colleague found, minimize it, and report coverage.
 No fuzzing engine runs under Rtools, so campaigns want WSL or a
 container.</p>
-<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/engines.html">engine_available</a></span><span class="op">(</span><span class="st">"none"</span><span class="op">)</span></span>
 <span><span class="co">#&gt; [1] TRUE</span></span></code></pre></div>
 </div>

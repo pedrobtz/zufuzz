@@ -57,13 +57,15 @@ UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:abort_on_error=1 \
 afl-fuzz -i corpus -o out -- Rscript harness.R
 ```
 
-`sanitizer_options()` returns the documented set, so you can pass it to
-a child rather than retyping it:
+From R, pass the same options to the child through `fuzz_file(env =)`:
 
 ``` r
 
-fuzz_file("harness.R", corpus = "corpus", engine = "afl",
-          env = sanitizer_options())
+san <- c(
+  ASAN_OPTIONS = "detect_leaks=0:alloc_dealloc_mismatch=0:allocator_may_return_null=1:abort_on_error=1",
+  UBSAN_OPTIONS = "print_stacktrace=1:halt_on_error=1"
+)
+fuzz_file("harness.R", corpus = "corpus", engine = "afl", env = san)
 ```
 
 The two additions in the shell line are AFL++’s. `afl-fuzz` refuses to
@@ -105,23 +107,32 @@ The failure worth designing against is a sanitized campaign that quietly
 was not one: it finds fewer bugs, exits zero, and looks exactly like a
 clean run.
 
+So
+[`fuzz_file()`](https://pedrobtz.github.io/zufuzz/reference/fuzz_file.md)
+checks. When `env` asks for `ASAN_OPTIONS` or `UBSAN_OPTIONS` and no
+sanitizer runtime is in the process that will run the target, it warns
+before the campaign starts:
+
 ``` r
 
-sanitizer_status()
-#> <zufuzz sanitizer status>
-#>   sanitized (asan)
-#>    - runtime mapped into this process: asan
+fuzz_file("harness.R", corpus = "corpus", engine = "afl", env = san)
+#> Warning message:
+#> zufuzz: sanitizer options were given, but no sanitizer runtime is loaded in
+#> this R. The campaign will run unsanitized: memory errors that do not crash
+#> outright will go unnoticed. See vignette("sanitizers", package = "zufuzz").
 ```
 
-`sanitized` is `TRUE` only when the runtime is actually in the process:
+The runtime counts as present only when it is actually in the process:
 mapped as a library, read from `/proc/self/maps`, or linked into the R
 executable that is mapped there. Clang links its runtime into the
 program, so a clang-built sanitized R maps no `libasan`; its executable
-names the runtime’s entry points instead, and the status says
-`runtime linked into the R executable`. Build flags and `LD_PRELOAD` are
-reported as evidence but never counted as proof: they say what was asked
-for, not what happened. On platforms with no `/proc`, the status says
-`unknown` rather than guessing in either direction.
+names the runtime’s entry points instead, and that counts as present
+too. Build flags and `LD_PRELOAD` are never counted as proof: they say
+what was asked for, not what happened. When `env` preloads something, a
+fresh R started with that environment is what is asked. On platforms
+with no `/proc` nothing can be told, and
+[`fuzz_file()`](https://pedrobtz.github.io/zufuzz/reference/fuzz_file.md)
+stays silent rather than guessing in either direction.
 
 ## What a native finding looks like
 
@@ -206,7 +217,7 @@ with no report, with `use_sigaltstack=0`. Leave it out.
 |  | Linux | macOS | Windows |
 |----|----|----|----|
 | Sanitized R build + AFL++ | yes, recommended | untested | no |
-| Runtime detection | yes | reports `unknown` | reports `unknown` |
+| Warning for an unsanitized campaign | yes | no, nothing to read | no, nothing to read |
 | Reading a report someone else captured | yes | yes | yes |
 
 Parsing, fingerprinting and refusing to minimize are pure R and work
@@ -230,7 +241,7 @@ front of the runtime, on Linux:
 ``` r
 
 runtime <- system("gcc -print-file-name=libasan.so", intern = TRUE)
-env <- sanitizer_options()
+env <- san
 env[["ASAN_OPTIONS"]] <- paste0(env[["ASAN_OPTIONS"]], ":verify_asan_link_order=0")
 env[["LD_PRELOAD"]] <- paste(zufuzz.libfuzzer::preload_path(), runtime, sep = ":")
 fuzz_file("harness.R", corpus = "corpus", env = env)

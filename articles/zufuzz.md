@@ -163,6 +163,32 @@ zufuzz warns about both rather than letting them look like success:
   and AFL aborts with “no instrumentation detected”. The campaign never
   starts.
 
+`"libfuzzer"` is the in-process engine of the zufuzz.libfuzzer companion
+package, on Linux and macOS.
+[`engines()`](https://pedrobtz.github.io/zufuzz/reference/engines.md)
+does not look for it yet, so it says `no` even when the companion is
+installed, and `engine = "auto"` never picks it: write
+`fuzz(test_one_input, engine = "libfuzzer")` in the harness and run it
+with `Rscript harness.R corpus`, adding libFuzzer’s own flags such as
+`-seed=1 -runs=100000`. Its findings get the same `crash-<sha1>`
+artifacts and sidecars as every other engine’s, and
+[`replay()`](https://pedrobtz.github.io/zufuzz/reference/replay.md) and
+[`minimize()`](https://pedrobtz.github.io/zufuzz/reference/minimize.md)
+treat them the same way.
+
+It is also the engine that uses the comparisons instrumentation
+rewrites. In a condition, `==`, `!=`,
+[`identical()`](https://rdrr.io/r/base/identical.html), `%in%`,
+[`startsWith()`](https://rdrr.io/r/base/startsWith.html),
+[`endsWith()`](https://rdrr.io/r/base/startsWith.html), a fixed
+[`grepl()`](https://rdrr.io/r/base/grep.html) or
+[`regexpr()`](https://rdrr.io/r/base/grep.html), and a string
+[`switch()`](https://rdrr.io/r/base/switch.html) each report their
+operands to libFuzzer, so a guard such as `x == "zufuzz-secret"` is
+solved from the string it compares with rather than by luck. Under AFL++
+and run-once the same sites change nothing but speed;
+`instrument(compare = FALSE)` leaves them out.
+
 ## Structured input
 
 ``` r
@@ -199,17 +225,12 @@ generation to what base constructors produce.
 zufuzz never owns a sanitizer; it arranges for one to be present.
 
 The simplest configuration is a sanitized R build (`rocker/r-devel-san`,
-`wch1/r-debug`) running as an AFL worker. Nothing is preloaded, because
-zufuzz’s own compiled code references no sanitizer symbol at all.
-
-``` sh
-ASAN_OPTIONS=detect_leaks=0:allocator_may_return_null=1:abort_on_error=1 \
-  afl-fuzz -i corpus -o out -- Rscript harness.R
-```
-
-`detect_leaks=0` because R leaves allocations for the OS at exit and the
-reports are noise; `allocator_may_return_null=1` so R’s own
-out-of-memory path is reached rather than an abort.
+`rocker/r-devel-ubsan-clang`, `wch1/r-debug`) running as an AFL worker.
+Nothing is preloaded, because zufuzz’s own compiled code references no
+sanitizer symbol at all.
+[`vignette("sanitizers")`](https://pedrobtz.github.io/zufuzz/articles/sanitizers.md)
+gives the options each sanitizer needs and why, the configurations under
+the companion, and what a native finding’s sidecar holds.
 
 For the R-specific bug class no sanitizer sees — a missing `PROTECT` —
 use `fuzz(gc_torture = TRUE)`. Expect a large slowdown, and pair it with

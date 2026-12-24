@@ -41,6 +41,14 @@
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.0.0.9000" id="zufuzz-0009000">zufuzz 0.0.0.9000<a class="anchor" aria-label="anchor" href="#zufuzz-0009000"></a></h2>
 <ul><li>
+<p>Documentation and the smoke campaign (roadmap Stage 11):</p>
+<ul><li>
+<code>fuzz-smoke.yaml</code> runs the toy harness under the zufuzz.libfuzzer companion as well as AFL++, and fails when the finding came from any engine but the one asked for, which is what a harness that fell back to run-once looks like.</li>
+<li>The README and the Getting started vignette show how to run a harness under the companion, what comparison tracing does there, and that <code><a href="../reference/engines.html">engines()</a></code> does not look for the companion yet.</li>
+<li>
+<code><a href="../articles/sanitizers.html">vignette("sanitizers")</a></code> no longer calls <code>sanitizer_options()</code> and <code>sanitizer_status()</code>, which are internal; it gives the options as a vector and says what <code><a href="../reference/fuzz_file.html">fuzz_file()</a></code> checks.</li>
+</ul></li>
+<li>
 <p>Sanitizer configurations (roadmap Stage 10):</p>
 <ul><li>A native finding gets a sidecar (schema 3): the <code>sanitizer</code> field holds the report’s kind, category, <code>SUMMARY:</code> line and frames, the exit status and signal, and the sanitizer options and preload in effect, read from the campaign’s log under the in-process engine or from one re-run of the artifact under AFL++. The log is saved beside it as <code>crash-&lt;sha1&gt;.log</code>, and a bare signal has no fingerprint.</li>
 <li>
