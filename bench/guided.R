@@ -54,6 +54,7 @@ write_manifest(
     seeds = seeds,
     budget_execs = budget$execs,
     budget_seconds = budget$seconds,
+    afl_timeout_ms = if (identical(engine, "afl")) bench_config$afl_timeout_ms,
     seed_input = "aaaa"
   ))
 )
@@ -62,9 +63,17 @@ run_one <- function(arm, seed) {
   if (identical(engine, "libfuzzer")) {
     r <- run_libfuzzer_campaign(harness, seed, arm, seconds = budget$seconds)
     peak <- r$parsed$peak_rss_mb
+    timeouts <- NA_real_
   } else {
-    r <- run_afl_campaign(harness, seed, arm, seconds = budget$seconds)
+    r <- run_afl_campaign(
+      harness,
+      seed,
+      arm,
+      seconds = budget$seconds,
+      timeout_ms = bench_config$afl_timeout_ms
+    )
     peak <- r$stats$peak_rss_mb %||% NA_real_
+    timeouts <- r$timeouts
   }
   writeLines(
     r$log,
@@ -82,6 +91,7 @@ run_one <- function(arm, seed) {
     budget_execs = budget$execs,
     budget_seconds = budget$seconds,
     peak_rss_mb = peak,
+    timeouts = timeouts,
     stringsAsFactors = FALSE
   )
 }

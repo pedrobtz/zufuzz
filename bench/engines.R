@@ -52,6 +52,7 @@ write_manifest(
     execs = execs,
     max_len = cfg$max_len,
     rss_seconds = rss_seconds,
+    afl_timeout_ms = if (identical(engine, "afl")) bench_config$afl_timeout_ms,
     seed_input = "aaaa"
   ))
 )
@@ -76,10 +77,18 @@ for (h in cfg$harnesses) {
       )
       engine_rate <- r$parsed$exec_per_sec
       peak <- r$parsed$peak_rss_mb
+      timeouts <- NA_real_
     } else {
-      r <- run_afl_campaign(harness_path(h), seed = 1, arm = arm, runs = execs)
+      r <- run_afl_campaign(
+        harness_path(h),
+        seed = 1,
+        arm = arm,
+        runs = execs,
+        timeout_ms = bench_config$afl_timeout_ms
+      )
       engine_rate <- r$stats$execs_per_sec %||% NA_real_
       peak <- r$stats$peak_rss_mb %||% NA_real_
+      timeouts <- r$timeouts
     }
     writeLines(
       r$log,
@@ -95,6 +104,7 @@ for (h in cfg$harnesses) {
       exec_per_sec = round(r$execs / r$seconds, 1),
       engine_exec_per_sec = engine_rate,
       peak_rss_mb = peak,
+      timeouts = timeouts,
       status = r$status,
       solved = r$solved,
       stringsAsFactors = FALSE
@@ -163,19 +173,14 @@ if (identical(engine, "libfuzzer")) {
   child_env[["ZUFUZZ_BENCH_ENGINE"]] <- "auto"
   child_env[c("AFL_SKIP_BIN_CHECK", "AFL_NO_UI", "AFL_SKIP_CPUFREQ")] <- "1"
   cmd <- Sys.which("afl-fuzz")
-  args <- c(
-    "-i",
+  args <- afl_args(
     d$corpus,
-    "-o",
     file.path(d$wd, "afl"),
-    "-s",
-    "1",
-    "-V",
-    as.character(rss_seconds),
-    "--",
-    rscript(),
-    "--vanilla",
-    normalizePath(harness_path("package"))
+    seed = 1,
+    runs = NULL,
+    seconds = rss_seconds,
+    timeout_ms = bench_config$afl_timeout_ms,
+    target = c(rscript(), "--vanilla", normalizePath(harness_path("package")))
   )
 }
 proc <- processx::process$new(

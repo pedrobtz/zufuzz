@@ -18,6 +18,12 @@ bench_config <- list(
     afl = list(execs = 20000, seconds = 300)
   ),
 
+  # AFL++'s per-input timeout (-t), the same for every campaign and arm.
+  # afl-fuzz's own choice is 20 ms, which an R child overruns on nearly
+  # every input (bench/lib.R, afl_args()); 1000 ms is afl-fuzz's default
+  # ceiling, and nothing a bench harness does takes that long.
+  afl_timeout_ms = 1000,
+
   # Per-execution cost: each harness, under each engine, with and without
   # the target instrumented (`empty` has one arm), for a fixed number of
   # executions with seed 1.

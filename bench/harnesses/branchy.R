@@ -16,7 +16,8 @@ decode <- function(data) {
     } else {
       total <- total + 1L
     }
-    if (total > 1000L) {
+    # Both ways: unbounded below, `total * 2L` overflows to NA.
+    if (total > 1000L || total < -1000L) {
       total <- total %% 1000L
     }
   }

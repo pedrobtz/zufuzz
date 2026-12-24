@@ -152,6 +152,13 @@ summarise_arms <- function(runs) {
       median_execs = median_all(r$execs, v$by_execs),
       median_seconds = median_all(r$seconds, v$by_seconds),
       exec_per_sec = stats::median(r$execs / r$seconds),
+      # AFL++'s timed-out inputs (fuzzer_stats total_tmout): any at all
+      # means the -t of bench/config.R is too short for the target.
+      timeouts = if (is.null(r$timeouts) || all(is.na(r$timeouts))) {
+        NA_real_
+      } else {
+        sum(r$timeouts, na.rm = TRUE)
+      },
       stringsAsFactors = FALSE
     )
   })
@@ -349,6 +356,7 @@ run_afl_campaign <- function(
   runs = NULL,
   seconds = NULL,
   seed_inputs = list(charToRaw("aaaa")),
+  timeout_ms = 1000,
   env = character()
 ) {
   afl <- Sys.which("afl-fuzz")
@@ -357,19 +365,14 @@ run_afl_campaign <- function(
   }
   d <- campaign_dir(seed_inputs)
   out <- file.path(d$wd, "afl")
-  args <- c(
-    "-i",
+  args <- afl_args(
     d$corpus,
-    "-o",
     out,
-    "-s",
-    as.character(seed),
-    if (!is.null(runs)) c("-E", format(runs, scientific = FALSE)),
-    if (!is.null(seconds)) c("-V", as.character(seconds)),
-    "--",
-    rscript(),
-    "--vanilla",
-    normalizePath(harness)
+    seed,
+    runs,
+    seconds,
+    timeout_ms,
+    c(rscript(), "--vanilla", normalizePath(harness))
   )
   child_env <- c(
     Sys.getenv(),
@@ -397,7 +400,9 @@ run_afl_campaign <- function(
   stats <- read_afl_stats(file.path(out, "default", "fuzzer_stats"))
   crashes <- list.files(file.path(out, "default", "crashes"), pattern = "^id:")
   crash <- parse_afl_crash_name(crashes)
-  solved <- length(crashes) > 0L
+  # AFL++ saves any crash; only the planted one solves the campaign, as
+  # for the companion.
+  solved <- length(crashes) > 0L && bench_reached(d$artifacts)
   list(
     engine = "afl",
     status = run$status,
@@ -409,10 +414,50 @@ run_afl_campaign <- function(
     # waits. AFL++'s own clock at the finding starts after calibration.
     seconds = elapsed,
     finding_seconds = crash$time_ms / 1000,
+    timeouts = stats$total_tmout %||% NA_real_,
     stats = stats,
     log = paste(run$stdout, run$stderr, sep = "\n"),
     dir = d$wd
   )
+}
+
+# afl-fuzz's arguments. The per-input timeout is always explicit: left to
+# itself, afl-fuzz sets 20 ms from a 1 ms dry run, and an R child that
+# byte-compiles an instrumented closure (R's JIT, on its first call in
+# every child) overruns that on nearly every input, so a guided campaign
+# records timeouts and never coverage (bench.yaml run 51535463462).
+afl_args <- function(corpus, out, seed, runs, seconds, timeout_ms, target) {
+  c(
+    "-i",
+    corpus,
+    "-o",
+    out,
+    "-s",
+    as.character(seed),
+    "-t",
+    format(timeout_ms, scientific = FALSE),
+    if (!is.null(runs)) c("-E", format(runs, scientific = FALSE)),
+    if (!is.null(seconds)) c("-V", format(seconds, scientific = FALSE)),
+    "--",
+    target
+  )
+}
+
+# Whether the campaign reached the planted finding: a sidecar under the
+# artifact directory whose condition is the harness's own stop().
+bench_reached <- function(
+  artifact_dir,
+  message = "zufuzz bench: reached the nested prefix"
+) {
+  sidecars <- list.files(artifact_dir, pattern = "\\.json$", full.names = TRUE)
+  for (f in sidecars) {
+    s <- tryCatch(jsonlite::read_json(f), error = function(e) NULL)
+    m <- s$condition$message
+    if (is.character(m) && length(m) == 1L && grepl(message, m, fixed = TRUE)) {
+      return(TRUE)
+    }
+  }
+  FALSE
 }
 
 # What a result directory records about where it ran.

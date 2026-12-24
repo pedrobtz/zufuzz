@@ -82,3 +82,23 @@ test_that("summarise_arms gives one row per engine and arm", {
   expect_identical(af$solved_execs, 1L)
   expect_identical(af$median_execs, Inf)
 })
+
+test_that("summarise_arms counts AFL++ timeouts, and NA where none are known", {
+  runs <- data.frame(
+    engine = rep(c("libfuzzer", "afl"), each = 2),
+    arm = "guided",
+    seed = rep(1:2, 2),
+    solved = TRUE,
+    execs = c(10, 20, 30, 40),
+    seconds = 1,
+    budget_execs = 100,
+    budget_seconds = 30,
+    timeouts = c(NA, NA, 0, 3)
+  )
+  s <- summarise_arms(runs)
+  expect_identical(s$timeouts[s$engine == "afl"], 3)
+  expect_identical(s$timeouts[s$engine == "libfuzzer"], NA_real_)
+  # Results written before the column existed still summarise.
+  runs$timeouts <- NULL
+  expect_identical(summarise_arms(runs)$timeouts, c(NA_real_, NA_real_))
+})
