@@ -618,10 +618,28 @@ which `fuzz_file()` surfaces the same way.
   `ZUFUZZ_NO_INSTRUMENT=1`, under which `instrument*()` are no-ops.
 - Instrumentation must complete before `fuzz()`; `fuzz()` freezes the counter
   region. A later `instrument()` call is an error.
+- A namespace closure is bound in two more places binding replacement
+  must reach (decided 2026-12-24, #135, #138): the copy `library()` made in
+  `package:<name>`, and the entry for each S3 method the namespace
+  registered on another package's generic, in that generic's
+  `.__S3MethodsTable__.` (found through `getNamespaceInfo(ns,
+  "S3methods")`, as `assignInNamespace()` finds it). Each is rebound by
+  identity, as `trace()` and `assignInNamespace()` do: only while it is
+  `identical()` to the closure being replaced (the original, or the
+  previous call's instrumented copy), and in the same undo record as the
+  namespace binding (#45). `uninstrument()` restores every such copy that
+  still holds the instrumented closure, which includes one `library()`
+  took after instrumenting and one in a package attached again since; a
+  detached package is skipped. Base is never rebound this way. A copy that
+  is neither the original nor the instrumented closure (the user
+  reassigned it) is left alone and reported. Changing the closures in
+  place (`SET_BODY`, as covr does) was rejected: it is not in R's API (WRE
+  §6.23.5), and it would change objects shared with other environments.
 - Not updated by binding replacement, and reported as such by
   `instrumentation_report()`: closures captured in other closures, imported
-  copies in other namespaces, S4 generics/methods, R6/RC objects, active
-  bindings. Primitives and builtins cannot be selected.
+  copies in other namespaces, copies of an original elsewhere on the search
+  path, S4 generics/methods, R6/RC objects, active bindings. Primitives and
+  builtins cannot be selected.
 
 ### Transformation rules (unchanged, still conservative)
 

@@ -183,10 +183,15 @@ apply_instrumentation <- function(selections) {
   counter_alloc(plan$n_sites)
 
   replaced <- list()
+  s3_index <- new.env(parent = emptyenv())
   for (b in built) {
     target <- b$target
     had <- exists(target$binding, envir = target$env, inherits = FALSE)
     before <- if (had) get(target$binding, envir = target$env, inherits = FALSE)
+    # The copies are read before the namespace binding changes: reading an
+    # S3 entry forces its promise, which must give the closure as it was,
+    # so a rollback puts it back rather than leaving it instrumented.
+    copies <- read_copies(namespace_copies(target, s3_index))
     replace_binding(target$env, target$binding, b$instrumented)
     swapped[[length(swapped) + 1L]] <- list(
       env = target$env,
@@ -194,11 +199,36 @@ apply_instrumentation <- function(selections) {
       had = had,
       before = before
     )
+    # A copy is rebound only while it is still the closure being replaced,
+    # the original or the previous call's instrumented copy, as trace() and
+    # assignInNamespace() do. One the user reassigned is left alone, and
+    # find_aliases() reports it.
+    rebound <- 0L
+    for (copy in copies) {
+      if (
+        !identical(copy$value, target$fn) &&
+          !(had && identical(copy$value, before))
+      ) {
+        next
+      }
+      replace_binding(copy$env, copy$binding, b$instrumented)
+      swapped[[length(swapped) + 1L]] <- list(
+        env = copy$env,
+        binding = copy$binding,
+        had = TRUE,
+        before = copy$value
+      )
+      rebound <- rebound + 1L
+    }
     replaced[[b$fn_plan$name]] <- list(
       name = b$fn_plan$name,
       binding = target$binding,
       env = target$env,
+      source = target$source,
       original = target$fn,
+      instrumented = b$instrumented,
+      attached = any(vapply(copies, function(x) x$kind == "attached", NA)),
+      copies = rebound,
       sites = nrow(b$fn_plan$sites)
     )
   }
@@ -231,6 +261,133 @@ replace_binding <- function(env, name, value) {
   }
   assign(name, value, envir = env)
   invisible(NULL)
+}
+
+# The other places a namespace closure is bound, which replacing the
+# namespace binding does not reach: the export library() copied into
+# package:<name> (#135), and each S3 method the namespace registered on
+# another package's generic, in that generic's table (#138). Methods for the
+# namespace's own generics are in its own table, which select_package()
+# instruments as targets of their own. Base is skipped: package:base and
+# its namespace share their bindings.
+namespace_copies <- function(target, s3_index) {
+  ns <- target$env
+  if (
+    !identical(target$source, "namespace") ||
+      !isNamespace(ns) ||
+      isBaseNamespace(ns)
+  ) {
+    return(list())
+  }
+  name <- getNamespaceName(ns)
+  out <- list()
+  pe <- attached_package_env(name)
+  if (!is.null(pe) && exists(target$binding, envir = pe, inherits = FALSE)) {
+    out[[1L]] <- list(
+      kind = "attached",
+      env = pe,
+      binding = target$binding
+    )
+  }
+  if (is.null(s3_index[[name]])) {
+    s3_index[[name]] <- s3_registrations(ns)
+  }
+  for (reg in s3_index[[name]][[target$binding]]) {
+    out[[length(out) + 1L]] <- list(
+      kind = "s3",
+      env = reg$table,
+      binding = reg$entry
+    )
+  }
+  out
+}
+
+attached_package_env <- function(name) {
+  pos <- match(paste0("package:", name), search())
+  if (is.na(pos)) {
+    return(NULL)
+  }
+  env <- as.environment(pos)
+  if (identical(env, baseenv())) NULL else env
+}
+
+# Each copy's current value; one that cannot be read is dropped.
+read_copies <- function(copies) {
+  out <- list()
+  for (copy in copies) {
+    value <- tryCatch(
+      get(copy$binding, envir = copy$env, inherits = FALSE),
+      error = function(e) NULL
+    )
+    if (is.function(value)) {
+      copy$value <- value
+      out[[length(out) + 1L]] <- copy
+    }
+  }
+  out
+}
+
+# The S3 tables outside the namespace that hold its methods, by the name of
+# the namespace binding each entry came from. The generic's home is found as
+# registerS3methods() finds it when the namespace loads, which is what
+# assignInNamespace() relies on too.
+s3_registrations <- function(ns) {
+  info <- tryCatch(
+    getNamespaceInfo(ns, "S3methods"),
+    error = function(e) NULL
+  )
+  if (!is.matrix(info) || !nrow(info)) {
+    return(list())
+  }
+  own <- get0(".__S3MethodsTable__.", envir = ns, inherits = FALSE)
+  out <- list()
+  for (i in seq_len(nrow(info))) {
+    generic <- info[i, 1L]
+    entry <- paste(generic, info[i, 2L], sep = ".")
+    fun <- if (is.na(info[i, 3L])) entry else info[i, 3L]
+    delayed <- if (ncol(info) >= 4L) info[i, 4L] else NA_character_
+    home <- tryCatch(
+      s3_generic_home(generic, delayed, ns),
+      error = function(e) NULL
+    )
+    if (!is.environment(home)) {
+      next
+    }
+    table <- get0(".__S3MethodsTable__.", envir = home, inherits = FALSE)
+    if (
+      !is.environment(table) ||
+        identical(table, own) ||
+        !exists(entry, envir = table, inherits = FALSE)
+    ) {
+      next
+    }
+    out[[fun]] <- c(out[[fun]], list(list(table = table, entry = entry)))
+  }
+  out
+}
+
+s3_generic_home <- function(generic, delayed, ns) {
+  if (!is.na(delayed)) {
+    if (!isNamespaceLoaded(delayed)) {
+      return(NULL)
+    }
+    where <- asNamespace(delayed)
+  } else {
+    known <- .knownS3Generics[generic]
+    if (!is.na(known)) {
+      return(asNamespace(known))
+    }
+    where <- parent.env(ns)
+  }
+  fn <- get0(generic, envir = where, mode = "function")
+  if (is.null(fn)) {
+    return(NULL)
+  }
+  # An S4 generic made from an S3 one keeps the S3 generic as its default.
+  if (inherits(fn, "genericFunction") && is.function(attr(fn, "default"))) {
+    fn <- attr(fn, "default")
+  }
+  if (typeof(fn) == "closure") environment(fn) else .BaseNamespaceEnv
 }
 
 jit_level <- function() {
@@ -266,6 +423,7 @@ uninstrument <- function() {
     )
   }
   n <- 0L
+  s3_index <- new.env(parent = emptyenv())
   for (r in state$replaced) {
     ok <- tryCatch(
       {
@@ -274,7 +432,24 @@ uninstrument <- function() {
       },
       error = function(e) FALSE
     )
-    if (ok) n <- n + 1L
+    if (ok) {
+      n <- n + 1L
+    }
+    # Then each copy that still holds the instrumented closure: the ones
+    # apply_instrumentation() rebound, and the ones library() took from the
+    # namespace while it was instrumented (#135). Looked up afresh, so a
+    # package detached since is skipped and one attached again is found.
+    # After the namespace, so an S3 promise forced here gives the original.
+    if (!is.null(r$instrumented)) {
+      for (copy in read_copies(namespace_copies(r, s3_index))) {
+        if (identical(copy$value, r$instrumented)) {
+          tryCatch(
+            replace_binding(copy$env, copy$binding, r$original),
+            error = function(e) NULL
+          )
+        }
+      }
+    }
   }
   reset_state()
   counter_thaw()
@@ -323,7 +498,7 @@ find_aliases <- function(replaced) {
   originals <- lapply(replaced, function(r) r$original)
   names(originals) <- vapply(replaced, function(r) r$binding, character(1))
 
-  out <- character(0)
+  out <- c(search_path_aliases(replaced), attached_reassigned(replaced))
   for (ns_name in loadedNamespaces()) {
     if (ns_name %in% never_instrument) {
       next
@@ -345,6 +520,76 @@ find_aliases <- function(replaced) {
       if (!is.null(value) && identical(value, originals[[nm]])) {
         out <- c(out, paste0(ns_name, " imports an uninstrumented ", nm, "()"))
       }
+    }
+  }
+  out
+}
+
+# A copy of an original on the search path: attached with attach(), or a
+# package env that instrumenting did not rebind. Base is skipped (see
+# namespace_copies()), and so is zufuzz.
+search_path_aliases <- function(replaced) {
+  bindings <- vapply(replaced, function(r) r$binding, character(1))
+  out <- character(0)
+  for (pos in seq_along(search())) {
+    where <- search()[[pos]]
+    env <- as.environment(pos)
+    if (
+      identical(env, baseenv()) ||
+        where %in% paste0("package:", never_instrument)
+    ) {
+      next
+    }
+    for (nm in intersect(ls(env, all.names = TRUE), bindings)) {
+      value <- tryCatch(
+        get(nm, envir = env, inherits = FALSE),
+        error = function(e) NULL
+      )
+      if (!is.function(value)) {
+        next
+      }
+      for (r in replaced[bindings == nm]) {
+        if (!identical(env, r$env) && identical(value, r$original)) {
+          out <- c(out, paste0(where, " holds an uninstrumented ", nm, "()"))
+          break
+        }
+      }
+    }
+  }
+  unique(out)
+}
+
+# An export in package:<name> that is neither the original nor the
+# instrumented closure was reassigned by someone; instrumenting leaves it.
+attached_reassigned <- function(replaced) {
+  out <- character(0)
+  for (r in replaced) {
+    if (!identical(r$source, "namespace") || isBaseNamespace(r$env)) {
+      next
+    }
+    pe <- attached_package_env(getNamespaceName(r$env))
+    if (is.null(pe) || !exists(r$binding, envir = pe, inherits = FALSE)) {
+      next
+    }
+    value <- tryCatch(
+      get(r$binding, envir = pe, inherits = FALSE),
+      error = function(e) NULL
+    )
+    if (
+      is.function(value) &&
+        !identical(value, r$instrumented) &&
+        !identical(value, r$original)
+    ) {
+      out <- c(
+        out,
+        paste0(
+          "package:",
+          getNamespaceName(r$env),
+          "'s ",
+          r$binding,
+          "() is not the namespace's, and is not instrumented"
+        )
+      )
     }
   }
   out

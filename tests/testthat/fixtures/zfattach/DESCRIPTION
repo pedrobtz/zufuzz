@@ -1,0 +1,8 @@
+Package: zfattach
+Version: 0.0.1
+Title: Fixture for zufuzz's Attached-Package Tests
+Description: An exported function, an internal it calls, and an S3 method
+    registered on base's print() generic, for zufuzz's tests of #135 and #138.
+License: MIT
+Author: zufuzz tests
+Maintainer: zufuzz tests <noreply@example.com>
