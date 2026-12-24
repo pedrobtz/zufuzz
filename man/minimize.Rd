@@ -35,7 +35,9 @@ fingerprint gate, and its answer is never trusted on its own.}
 \item{timeout}{Seconds allowed for each run, as in \code{\link[=replay]{replay()}}.}
 }
 \value{
-A \code{zufuzz_minimize}.
+A \code{zufuzz_minimize}. Its \code{stats} give the sizes before and after,
+the fingerprint kept, the runs used, and \code{accelerator}: \code{"libfuzzer"} or
+\code{"afl-tmin"} when that minimizer's candidate was kept, otherwise \code{NA}.
 }
 \description{
 Each candidate is re-run through \code{\link[=replay]{replay()}} in a fresh process and kept

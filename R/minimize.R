@@ -30,7 +30,9 @@
 #'   otherwise `afl-tmin` when AFL++ is available. Each runs under the
 #'   fingerprint gate, and its answer is never trusted on its own.
 #' @param timeout Seconds allowed for each run, as in [replay()].
-#' @return A `zufuzz_minimize`.
+#' @return A `zufuzz_minimize`. Its `stats` give the sizes before and after,
+#'   the fingerprint kept, the runs used, and `accelerator`: `"libfuzzer"` or
+#'   `"afl-tmin"` when that minimizer's candidate was kept, otherwise `NA`.
 #' @export
 minimize <- function(
   harness,
@@ -91,9 +93,10 @@ minimize <- function(
 
   original <- read_input(finding)
   bytes <- original
+  accelerator <- NA_character_
 
   if (isTRUE(accelerate)) {
-    bytes <- accelerated_candidate(
+    accelerated <- accelerated_candidate(
       harness,
       finding,
       target_fp,
@@ -101,6 +104,8 @@ minimize <- function(
       budget,
       bytes
     )
+    bytes <- accelerated$bytes
+    accelerator <- accelerated$accelerator
   }
 
   bytes <- reduce_bytes(harness, bytes, target_fp, timeout, budget)
@@ -138,7 +143,8 @@ minimize <- function(
       original_bytes = length(original),
       minimized_bytes = length(bytes),
       fingerprint = target_fp,
-      runs_used = as.integer(budget$used)
+      runs_used = as.integer(budget$used),
+      accelerator = accelerator
     )
   )
 }
@@ -272,7 +278,8 @@ reduce_bytes <- function(harness, bytes, target_fp, timeout, budget) {
 # reducer above -- so a wrong answer costs time, never correctness. The
 # companion's goes first: it works only for a harness that runs under it
 # (engine = "libfuzzer"), and for any other leaves no smaller file, so
-# afl-tmin still gets its turn.
+# afl-tmin still gets its turn. The bytes to go on with, and the name of the
+# accelerator whose candidate they are, or NA.
 accelerated_candidate <- function(
   harness,
   finding,
@@ -281,20 +288,30 @@ accelerated_candidate <- function(
   budget,
   fallback
 ) {
-  for (accelerator in list(libfuzzer_minimize, afl_minimize)) {
-    candidate <- accelerator(harness, finding, target_fp, budget$limit, timeout)
+  accelerators <- list(
+    libfuzzer = libfuzzer_minimize,
+    `afl-tmin` = afl_minimize
+  )
+  for (name in names(accelerators)) {
+    candidate <- accelerators[[name]](
+      harness,
+      finding,
+      target_fp,
+      budget$limit,
+      timeout
+    )
     if (
       !is.null(candidate) &&
         length(candidate) &&
         length(candidate) < length(fallback) &&
         still_fails(harness, candidate, target_fp, timeout, budget)
     ) {
-      return(candidate)
+      return(list(bytes = candidate, accelerator = name))
     }
     # Otherwise it shrank into something else, which is exactly what it
     # cannot be trusted not to do, or did not shrink at all.
   }
-  fallback
+  list(bytes = fallback, accelerator = NA_character_)
 }
 
 # libFuzzer's -minimize_crash, through the companion (design section 9). The
@@ -379,7 +396,10 @@ afl_minimize <- function(harness, finding, target_fp, runs, timeout) {
     return(NULL)
   }
   out <- tempfile("zufuzz-tmin-")
-  on.exit(unlink(out), add = TRUE)
+  # Each step that still fails writes its artifact; without a directory of
+  # its own that is .zufuzz/ in the caller's working directory (#66).
+  artifacts <- tempfile("zufuzz-tmin-artifacts-")
+  on.exit(unlink(c(out, artifacts), recursive = TRUE), add = TRUE)
 
   run <- afl_tool(
     "afl-tmin",
@@ -388,7 +408,10 @@ afl_minimize <- function(harness, finding, target_fp, runs, timeout) {
     # The gate is what afl-tmin is missing. Under it the child treats any
     # *other* error as a normal run, so the tool's own "did it crash" test
     # cannot lead it into a different bug.
-    env = c(ZUFUZZ_EXPECT_FINGERPRINT = target_fp)
+    env = c(
+      ZUFUZZ_EXPECT_FINGERPRINT = target_fp,
+      ZUFUZZ_ARTIFACT_DIR = artifacts
+    )
   )
   if (is.null(run) || !file.exists(out)) {
     return(NULL)
