@@ -38,7 +38,8 @@ profile builds `docker/Dockerfile`'s image and runs `docker/verify-image.R`
 in it: the worker path and both companion configurations over a fixture
 with known defects, each finding's `SUMMARY:` line compared across campaign,
 sidecar and replay (Stage 10).
-`fuzz-smoke.yaml` (own) runs a short real AFL++ campaign. Neither is
+`fuzz-smoke.yaml` (own) runs a short real campaign under AFL++ and under
+the zufuzz.libfuzzer companion (Stage 11). Neither is
 `fuzz` in the standard's sense: the smoke target has no oracle beyond
 "a planted crash is found".
 
@@ -75,6 +76,7 @@ One row per boundary the package crosses. An oracle knows the answer:
 | Boundary | Oracle | Carried by |
 | -------- | ------ | ---------- |
 | AFL++ fork server, fds 198/199 (hello, go, pid, status) | real AFL++ is the other side: a campaign must end in `finding` or `budget` | tests/testthat/test-afl.R (`afl-engine` job); fuzz-smoke.yaml |
+| In-process libFuzzer (the companion's `libfuzzer_engine()` handoff) | real libFuzzer is the other side: a seeded campaign with a fixed `-runs` must end in `finding`, the finding's sidecar must name `libfuzzer`, not run-once, and a fresh uninstrumented replay must confirm it | inst/smoke/run-smoke.R (fuzz-smoke.yaml `smoke-libfuzzer`); the companion's own tests |
 | AFL fork server, short or partial 4-byte words | the bytes the other side received: a mock supervisor (fixtures/mock-afl.R, a subprocess) sends 3+1, 3, 4 and 5 bytes and closes early, and records every word the worker writes and its exit | tests/testthat/test-afl.R |
 | AFL shared-memory attach (SysV id, POSIX name) | partial: a `budget` run implies AFL saw a non-empty map; the POSIX branch never runs | gap #56 |
 | AFL edge map `map[id ^ prev]`, `prev = id >> 1` | none: test-counters.R checks values worked out from the code's own formula | gap #56 |

@@ -20,8 +20,16 @@ engine, and `engines()` will tell you which you have.
 
 ## Installation
 
+zufuzz is not on CRAN or r-universe yet. Install it from GitHub:
+
 ```r
-install.packages("zufuzz")
+pak::pak("pedrobtz/zufuzz")
+```
+
+The in-process libFuzzer engine is a separate package, for Linux and macOS:
+
+```r
+pak::pak("pedrobtz/zufuzz.libfuzzer")
 ```
 
 ## A harness
@@ -64,8 +72,8 @@ The same file runs three ways, unchanged.
 # Run specific inputs once. No engine needed, works everywhere.
 Rscript harness.R corpus/seed-01 crash-3f2a...
 
-# A campaign under AFL++.
-afl-fuzz -i corpus -o out -- Rscript harness.R
+# A campaign under AFL++. The target is Rscript, not an afl-cc binary.
+AFL_SKIP_BIN_CHECK=1 afl-fuzz -i corpus -o out -- Rscript harness.R
 ```
 
 ```r
@@ -75,6 +83,13 @@ fuzz_file("harness.R", corpus = "corpus", time_limit = 60)
 
 `engine = "auto"` picks the best available: an attached supervisor if there is
 one, otherwise run-once.
+
+The zufuzz.libfuzzer companion is asked for by name: with
+`fuzz(test_one_input, engine = "libfuzzer")` in the harness, `Rscript
+harness.R corpus -seed=1 -runs=100000` runs libFuzzer in the R process and
+passes it libFuzzer's own flags. It is the engine that also traces
+comparisons, so a guard such as `x == "magic"` hands libFuzzer the string it
+is looking for.
 
 ## What you get
 
@@ -153,6 +168,14 @@ engines()
 | instrument, generate, replay, minimize, coverage | yes | yes | yes |
 | campaign under AFL++ | yes | yes, with caveats | no |
 | campaign in-process (libFuzzer) | companion package | companion package | no |
+
+`engines()` does not look for the companion yet, so it reports `libfuzzer`
+as unavailable even when it is installed; `fuzz(engine = "libfuzzer")` uses it
+all the same.
+
+Native code is best fuzzed under a sanitized R build;
+`vignette("sanitizers")` has the configurations and what a native finding
+looks like.
 
 On Windows everything except a campaign works. No fuzzing engine runs under
 Rtools, so campaigns need WSL or a container — but you can still instrument,
