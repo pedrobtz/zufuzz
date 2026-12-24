@@ -221,6 +221,9 @@ jobs:
       # and metrics are what bench/results/ publishes.
       - name: Analyse
         run: |
+          # The step's shell is bash -e without pipefail: without this, tee
+          # would turn an analysis that refused the runs into a green step.
+          set -o pipefail
           Rscript bench/analyse.R bench-out | tee -a "$GITHUB_STEP_SUMMARY"
           mkdir -p bench-results
           (cd bench-out && find . \( -name '*.csv' -o -name 'manifest.json' \) -exec cp --parents {} ../bench-results \;)
