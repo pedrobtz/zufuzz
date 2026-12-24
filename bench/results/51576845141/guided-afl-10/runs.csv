@@ -1,0 +1,11 @@
+"engine","arm","seed","solved","execs","seconds","status","budget_execs","budget_seconds","peak_rss_mb","timeouts"
+"afl","guided",21,FALSE,23563,902.457,0,15000,900,0,0
+"afl","unguided",21,FALSE,258183,902.184,0,15000,900,0,0
+"afl","guided",22,TRUE,16491,607.144,0,15000,900,0,0
+"afl","unguided",22,FALSE,264148,902.174,0,15000,900,0,0
+"afl","guided",23,TRUE,7875,297.639,0,15000,900,0,0
+"afl","unguided",23,FALSE,260758,902.206,0,15000,900,0,0
+"afl","guided",24,TRUE,3818,147.568,0,15000,900,0,0
+"afl","unguided",24,FALSE,261248,902.169,0,15000,900,0,0
+"afl","guided",25,FALSE,24462,902.452,0,15000,900,0,0
+"afl","unguided",25,FALSE,265093,902.164,0,15000,900,0,0

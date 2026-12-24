@@ -1,0 +1,11 @@
+"engine","arm","seed","solved","execs","seconds","status","budget_execs","budget_seconds","peak_rss_mb","timeouts"
+"libfuzzer","guided",16,TRUE,100845,14.336,77,2e+05,60,99,NA
+"libfuzzer","unguided",16,FALSE,2006880,61.216,0,2e+05,60,98,NA
+"libfuzzer","guided",17,TRUE,84490,11.97,77,2e+05,60,99,NA
+"libfuzzer","unguided",17,FALSE,2029323,61.222,0,2e+05,60,98,NA
+"libfuzzer","guided",18,TRUE,157336,21.931,77,2e+05,60,99,NA
+"libfuzzer","unguided",18,FALSE,2005518,61.215,0,2e+05,60,99,NA
+"libfuzzer","guided",19,TRUE,32930,4.675,77,2e+05,60,99,NA
+"libfuzzer","unguided",19,FALSE,2004060,61.217,0,2e+05,60,99,NA
+"libfuzzer","guided",20,TRUE,1195,0.433,77,2e+05,60,99,NA
+"libfuzzer","unguided",20,FALSE,2012698,61.216,0,2e+05,60,98,NA

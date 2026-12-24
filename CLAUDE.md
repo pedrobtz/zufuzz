@@ -57,8 +57,12 @@ configurations and the Docker image) is done (2026-12-23), and so is Stage
 11 (documentation and the smoke campaign under both engines, 2026-12-24).
 Stage 17 (zutoml under the companion, and the guided-against-unguided
 comparison on it, `bench/zutoml/`) is done (2026-12-24): the arms reached
-the same sites, and only the guided arm found zutoml#58. Next, in order:
-finish 12, Gate C, 18, 19, 20 (with companion E6), 21.
+the same sites, and only the guided arm found zutoml#58. Stage 12's
+guided-against-unguided results are recorded (2026-12-24, `bench/results/`),
+and Gate C passed with a named deviation the same day: guidance works on
+branch-heavy R under both engines, but added no coverage on zutoml, whose
+parser is C (#129 profiles the cost, #130 names a second harness, both
+after 0.1.0). Next, in order: 18, 19, 20 (with companion E6), 21.
 
 Verified 2026-12-08. The tool works end to end: it instruments R code, runs
 campaigns under AFL++ or run-once anywhere, writes crash artifacts with JSON
