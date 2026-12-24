@@ -33,6 +33,9 @@ jobs:
     uses: pedrobtz/r-actions/.github/workflows/changes.yml@v1
     with:
       name: fuzz-smoke
+      # `profile` is full by default; `auto` makes it quick on a pull request
+      # without `full-ci`, which keeps smoke-libfuzzer's macOS leg out of it.
+      profile: auto
 
   smoke:
     needs: changes
