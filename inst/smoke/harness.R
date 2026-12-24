@@ -1,5 +1,10 @@
 # The toy harness the smoke workflow fuzzes. Deliberately easy: the point is
 # that the machinery still works end to end, not that the search is clever.
+#
+# One file for both engines, as a real harness would be.
+# ZUFUZZ_SMOKE_ENGINE is fuzz()'s engine: "auto" (the default) is the AFL++
+# worker under afl-fuzz and run-once without it; "libfuzzer" is the
+# zufuzz.libfuzzer companion's in-process engine.
 library(zufuzz)
 
 decode <- function(data) {
@@ -13,4 +18,8 @@ decode <- function(data) {
 }
 instrument("decode")
 
-fuzz(function(data) decode(data), engine = "auto", quiet = TRUE)
+fuzz(
+  function(data) decode(data),
+  engine = Sys.getenv("ZUFUZZ_SMOKE_ENGINE", "auto"),
+  quiet = TRUE
+)

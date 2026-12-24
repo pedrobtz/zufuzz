@@ -34,7 +34,8 @@
 FROM rocker/r-devel-ubsan-clang@sha256:a2a06654fffcc1de4d79a3ff895facee4088231162917e28a04ff7f3b8be4842
 
 # pedrobtz/zufuzz.libfuzzer main on 2026-12-23. Its preload object comes from
-# main, never a branch (roadmap Stage 10, 2026-12-10).
+# main, never a branch (roadmap Stage 10, 2026-12-10). fuzz-smoke.yaml builds
+# the companion at the same commit: move both together.
 ARG COMPANION_REF=8ce9d1d1f9d3c6c12acea4b35ef5da7d314dfcbd
 
 # AFL++'s release of 2026-09-02, and the commit its tag names.
