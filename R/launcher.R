@@ -151,6 +151,19 @@ fuzz_file <- function(
     ))
   }
 
+  # A run-once harness writes a sidecar for every artifact it writes; an
+  # artifact without one is libFuzzer's, from a process that died of a
+  # native finding, under the companion's in-process engine.
+  describe_native_findings(
+    setdiff(artifact_inventory(artifact_dir), before),
+    artifact_dir,
+    harness = path,
+    env = env,
+    engine = "libfuzzer",
+    child_env = child_env,
+    log = run$stderr,
+    status = run$status
+  )
   findings <- collect_findings(artifact_dir, before)
   reason <- classify_run(run, findings)
 
@@ -210,6 +223,224 @@ collect_findings <- function(dir, before) {
       sidecar = sidecar
     )
   })
+}
+
+# -- native findings: a sidecar from the log ----------------------------------
+#
+# A process that dies of a sanitizer report or a signal runs no R code
+# afterwards, so it leaves an artifact and no sidecar, or under AFL++ the
+# import's placeholder (design section 8). This gives each such crash its
+# sidecar and its `.log`: the report, its fingerprint, the exit status and
+# signal, and the sanitizer options and preload it ran under, which replay()
+# gives back to the replay (design section 10).
+#
+# The log is the campaign's own where the campaign is the process that died
+# and libFuzzer named the artifact in it (the in-process engine). Otherwise
+# it is one re-run of the artifact under the campaign's environment: afl-fuzz
+# keeps none of its target's output, and the symbolize=0 it requires leaves
+# frames no fingerprint can use. Decided 2026-12-23 (Stage 10).
+
+# The variables recorded with a native finding: the sanitizers' options and
+# the preload. By name, never the environment at large (design section 8).
+sanitizer_variables <- c(
+  "ASAN_OPTIONS",
+  "UBSAN_OPTIONS",
+  "LSAN_OPTIONS",
+  "MSAN_OPTIONS",
+  "TSAN_OPTIONS",
+  "LD_PRELOAD",
+  "DYLD_INSERT_LIBRARIES"
+)
+
+options_in_effect <- function(env) {
+  env <- env[names(env) %in% sanitizer_variables]
+  as.list(env[nzchar(env)])
+}
+
+# A crash whose sidecar says nothing about what killed it: none at all, or the
+# import's placeholder. A sidecar from the child of an R error always carries
+# a fingerprint.
+needs_description <- function(sidecar) {
+  is.null(sidecar) ||
+    (identical(sidecar$kind, "crash") &&
+      is.null(sidecar$fingerprint) &&
+      is.null(sidecar$sanitizer))
+}
+
+# The lines of `log` that end in libFuzzer's line naming `artifact`
+# ("artifact_prefix='<dir>/'; Test unit written to <dir>/crash-<sha1>"),
+# starting after the line before it that names another artifact: the report
+# that preceded the artifact, and nothing a later input printed. libFuzzer
+# names an artifact twice when the abort after a report reaches its own
+# handler too; the first is the one the report precedes. NULL when the log
+# never names it.
+artifact_log <- function(log, artifact) {
+  lines <- unlist(strsplit(paste(log, collapse = "\n"), "\n", fixed = TRUE))
+  marker <- grepl("Test unit written to ", lines, fixed = TRUE)
+  named <- marker & endsWith(trimws(lines), paste0("/", artifact))
+  named <- named | (marker & endsWith(trimws(lines), paste0(" ", artifact)))
+  at <- which(named)
+  if (!length(at)) {
+    return(NULL)
+  }
+  at <- at[[1L]]
+  before <- which(marker & !named)
+  before <- before[before < at]
+  from <- if (length(before)) max(before) + 1L else 1L
+  lines[seq.int(from, at)]
+}
+
+# The artifact run once more, the way the campaign ran its target: the same
+# harness, the campaign's environment, R's signal handlers off, no
+# supervisor. Its stderr is the log a native finding's sidecar is read from.
+rerun_artifact <- function(harness, artifact, env, timeout = 300) {
+  scratch <- tempfile("zufuzz-describe-")
+  dir.create(scratch, recursive = TRUE, showWarnings = FALSE)
+  on.exit(unlink(scratch, recursive = TRUE), add = TRUE)
+  child_env <- c(
+    Sys.getenv(),
+    ZUFUZZ_ARTIFACT_DIR = scratch,
+    R_NO_SEGV_HANDLER = "1"
+  )
+  for (nm in names(env)) {
+    child_env[[nm]] <- env[[nm]]
+  }
+  # afl-fuzz turns AFL_PRELOAD into LD_PRELOAD for its target; outside it,
+  # that is done here.
+  value <- function(name) {
+    if (name %in% names(child_env)) child_env[[name]] else ""
+  }
+  if (!nzchar(value("LD_PRELOAD")) && nzchar(value("AFL_PRELOAD"))) {
+    child_env[["LD_PRELOAD"]] <- value("AFL_PRELOAD")
+  }
+  child_env <- child_env[names(child_env) != "__AFL_SHM_ID"]
+  child_env <- preload_for_child(child_env, env)
+  run <- tryCatch(
+    processx::run(
+      rscript_path(),
+      c("--vanilla", harness, artifact),
+      env = child_env,
+      error_on_status = FALSE,
+      timeout = timeout,
+      cleanup_tree = TRUE
+    ),
+    error = function(e) NULL
+  )
+  if (is.null(run)) {
+    return(NULL)
+  }
+  run$options <- options_in_effect(child_env)
+  run
+}
+
+# The fields of a native finding a sidecar keeps, with where its log came
+# from and the options in effect.
+sanitizer_record <- function(native, source, options) {
+  fields <- c(
+    "kind",
+    "tool",
+    "category",
+    "summary",
+    "location",
+    "function_name",
+    "message",
+    "top_frames",
+    "signal",
+    "signal_name",
+    "status",
+    "misconfigured",
+    "truncated"
+  )
+  out <- native[intersect(fields, names(native))]
+  # Absent is null, never NA or an empty array (schema 2, #60).
+  absent <- function(x) {
+    if (!length(x) || (length(x) == 1L && is.na(x))) NULL else x
+  }
+  out <- lapply(out, absent)
+  out$top_frames <- absent(as.character(native$top_frames))
+  out$log <- source
+  out$options <- if (length(options)) options
+  out
+}
+
+# Gives every crash in `names` that needs one a sidecar and a `.log`, from
+# `log` (the campaign's stderr, with `status`) when it names the artifact,
+# else from a re-run. A crash that does not die again keeps what it had; a
+# crash with no sidecar at all gets one, so every artifact has one.
+describe_native_findings <- function(
+  names,
+  artifact_dir,
+  harness,
+  env,
+  engine,
+  child_env = env,
+  log = NULL,
+  status = NA_integer_
+) {
+  for (name in names[startsWith(names, "crash-")]) {
+    path <- file.path(artifact_dir, name)
+    sidecar <- read_sidecar(path)
+    if (!needs_description(sidecar)) {
+      next
+    }
+    bytes <- read_input(path)
+    segment <- if (!is.null(log)) artifact_log(log, name)
+    native <- if (!is.null(segment)) native_finding(segment, status)
+    source <- "campaign"
+    options <- options_in_effect(child_env)
+    if (is.null(native) || identical(native$kind, "signal")) {
+      # No report in the campaign's log, or no log: one more run says what
+      # the input does. It replaces what the campaign saw only when it says
+      # more: a report where there was a bare signal, or anything where there
+      # was nothing.
+      again <- rerun_artifact(harness, path, env)
+      found <- if (!is.null(again)) native_finding(again$stderr, again$status)
+      if (
+        !is.null(found) &&
+          (is.null(native) || !identical(found$kind, "signal"))
+      ) {
+        segment <- strsplit(again$stderr, "\n", fixed = TRUE)[[1L]]
+        native <- found
+        source <- "re-run"
+        options <- again$options
+      }
+    }
+    # Every described death keeps its log, an empty one too: a re-run that
+    # printed nothing (R's own handler is off) is the evidence for a bare
+    # signal.
+    if (!is.null(segment)) {
+      writeLines(segment, paste0(path, ".log"))
+    }
+    if (is.null(native)) {
+      if (is.null(sidecar)) {
+        write_artifact(
+          bytes,
+          new_sidecar(
+            bytes,
+            kind = "crash",
+            harness = harness,
+            engine = engine
+          ),
+          artifact_dir
+        )
+      }
+      next
+    }
+    write_artifact(
+      bytes,
+      new_sidecar(
+        bytes,
+        kind = "crash",
+        fingerprint = fingerprint_sanitizer(native),
+        traceback = native$top_frames,
+        harness = harness,
+        engine = engine,
+        sanitizer = sanitizer_record(native, source, options)
+      ),
+      artifact_dir
+    )
+  }
+  invisible(NULL)
 }
 
 # Artifacts first, exit status second. A harness that fails to load produces
@@ -445,6 +676,7 @@ run_afl_campaign <- function(
     child_env[[nm]] <- env[[nm]]
   }
   child_env <- preload_for_child(child_env, env)
+  child_env <- afl_sanitizer_options(child_env)
 
   started <- Sys.time()
   run <- tryCatch(
@@ -476,6 +708,15 @@ run_afl_campaign <- function(
   }
 
   import_afl_findings(out_dir, artifact_dir)
+  # `env` as given, not as afl-fuzz needed it: the re-run is outside AFL,
+  # and symbolized.
+  describe_native_findings(
+    setdiff(artifact_inventory(artifact_dir), before),
+    artifact_dir,
+    harness = harness,
+    env = env,
+    engine = "afl"
+  )
   findings <- collect_findings(artifact_dir, before)
 
   new_result(
@@ -490,6 +731,44 @@ run_afl_campaign <- function(
     timed_out = isTRUE(run$timeout),
     quiet = quiet
   )
+}
+
+# afl-fuzz refuses to start when ASAN_OPTIONS lacks `abort_on_error=1` or
+# `symbolize=0` (AFL++'s check_asan_opts(), #101), and UBSan's
+# `halt_on_error=1` without `abort_on_error=1` exits with status 1, which
+# AFL does not record as a crash. sanitizer_options() keeps neither change:
+# replay() and a re-run outside AFL want symbolized frames. The options go
+# last, where the sanitizers' parsers let a later value win. An option is
+# already in effect only when its last setting is the one required: AFL++'s
+# substring check passes `abort_on_error=1:abort_on_error=0`, and the
+# sanitizer then runs with 0. The parsers split on colons, commas and white
+# space (sanitizer_common's FlagParser).
+afl_sanitizer_options <- function(env) {
+  require_options <- function(value, options) {
+    for (opt in options) {
+      settings <- strsplit(value, "[[:space:],:]+")[[1L]]
+      key <- paste0(sub("=.*$", "", opt), "=")
+      same <- settings[startsWith(settings, key)]
+      if (!length(same) || !identical(same[[length(same)]], opt)) {
+        value <- paste0(sub(":$", "", value), ":", opt)
+      }
+    }
+    value
+  }
+  given <- function(name) name %in% names(env) && nzchar(env[[name]])
+  if (given("ASAN_OPTIONS")) {
+    env[["ASAN_OPTIONS"]] <- require_options(
+      env[["ASAN_OPTIONS"]],
+      c("abort_on_error=1", "symbolize=0")
+    )
+  }
+  if (given("UBSAN_OPTIONS")) {
+    env[["UBSAN_OPTIONS"]] <- require_options(
+      env[["UBSAN_OPTIONS"]],
+      "abort_on_error=1"
+    )
+  }
+  env
 }
 
 # AFL names its findings `id:000000,sig:06,...`; zufuzz names everything
@@ -668,7 +947,8 @@ child_sanitizer_status <- function(env) {
   # will be (afl-fuzz turns AFL_PRELOAD into LD_PRELOAD for it).
   child_env[["LD_PRELOAD"]] <- child_preload(env)
   maps <- tempfile("zufuzz-child-maps-")
-  on.exit(unlink(maps), add = TRUE)
+  exe <- tempfile("zufuzz-child-exe-")
+  on.exit(unlink(c(maps, exe)), add = TRUE)
   probe <- tryCatch(
     processx::run(
       rscript_path(),
@@ -676,8 +956,12 @@ child_sanitizer_status <- function(env) {
         "--vanilla",
         "-e",
         sprintf(
-          "writeLines(readLines('/proc/self/maps'), %s)",
-          deparse(maps)
+          paste0(
+            "writeLines(readLines('/proc/self/maps'), %s); ",
+            "writeLines(Sys.readlink('/proc/self/exe'), %s)"
+          ),
+          deparse(maps),
+          deparse(exe)
         )
       ),
       env = child_env,
@@ -689,9 +973,11 @@ child_sanitizer_status <- function(env) {
   if (is.null(probe) || !identical(probe$status, 0L) || !file.exists(maps)) {
     return(unknown)
   }
-  mapped <- maps_evidence(maps)
-  list(
-    detectable = TRUE,
-    sanitized = !is.null(mapped) && length(mapped) > 0L
+  # The child's executable too: a runtime linked into it is in no library
+  # the map names (#113).
+  status <- sanitizer_status(
+    maps = maps,
+    exe = if (file.exists(exe)) readLines(exe, warn = FALSE)[1L] else ""
   )
+  list(detectable = status$detectable, sanitized = status$sanitized)
 }

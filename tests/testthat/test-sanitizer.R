@@ -690,3 +690,72 @@ test_that("fuzz_file() gives the child the runtime env preloads", {
   )
   expect_identical(readLines(out), "none")
 })
+
+# #113: clang links the runtime into the program, so a clang-built sanitized
+# R maps no libasan, and the map alone read it as unsanitized. The oracle
+# is the compiler: it either put the runtime in the program or did not.
+test_that("issue #113: a runtime inside the executable is evidence, its absence is not", {
+  skip_without_asan_program()
+  asan <- compiled_program(TRUE)
+  plain <- compiled_program(FALSE)
+  expect_true("asan" %in% exe_evidence(asan))
+  expect_identical(exe_evidence(plain), character(0))
+  expect_null(exe_evidence(tempfile("no-such-program-")))
+})
+
+test_that("issue #113: status counts a runtime linked into the executable", {
+  skip_without_asan_program()
+  plain_maps <- test_path("fixtures", "sanitizer", "maps-plain.txt")
+  linked <- sanitizer_status(maps = plain_maps, exe = compiled_program(TRUE))
+  expect_true(linked$sanitized)
+  expect_true(linked$detectable)
+  expect_true("asan" %in% linked$sanitizers)
+  expect_true(any(grepl(
+    "runtime linked into the R executable: asan",
+    linked$evidence,
+    fixed = TRUE
+  )))
+  expect_true(any(grepl(
+    "sanitized (asan",
+    capture.output(print(linked)),
+    fixed = TRUE
+  )))
+
+  # Neither the map nor the program has one: unsanitized, and said so.
+  neither <- sanitizer_status(maps = plain_maps, exe = compiled_program(FALSE))
+  expect_false(neither$sanitized)
+  expect_true(neither$detectable)
+  expect_identical(neither$sanitizers, character(0))
+
+  # The map has one and the program does not: the map still counts.
+  mapped <- sanitizer_status(
+    maps = test_path("fixtures", "sanitizer", "maps-sanitized.txt"),
+    exe = compiled_program(FALSE)
+  )
+  expect_true(mapped$sanitized)
+  expect_identical(mapped$sanitizers, "asan")
+
+  # No map to read: unknown, whatever the program holds.
+  unknown <- sanitizer_status(
+    maps = tempfile("no-maps-"),
+    exe = compiled_program(TRUE)
+  )
+  expect_false(unknown$sanitized)
+  expect_false(unknown$detectable)
+})
+
+test_that("issue #113: the child probe judges the child's executable, as this R judges its own", {
+  skip_if_not(file.exists("/proc/self/maps"), "needs /proc (Linux)")
+  # A preload that does not exist: ld.so says so and starts R without it,
+  # so the child runs this R's executable and loads no package, and is
+  # sanitized exactly when that executable is. Not this process's whole
+  # status: here a package's shared object can bring the runtime in (the
+  # sanitizer CI legs build every package with -fsanitize, over a plain
+  # R), and the child loads none.
+  child <- child_sanitizer_status(c(
+    ASAN_OPTIONS = "detect_leaks=0",
+    LD_PRELOAD = "/nonexistent/zufuzz-no-such-preload.so"
+  ))
+  expect_true(child$detectable)
+  expect_identical(child$sanitized, length(exe_evidence()) > 0L)
+})

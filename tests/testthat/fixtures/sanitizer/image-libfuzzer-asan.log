@@ -1,0 +1,148 @@
+INFO: zufuzz: reset to SIG_DFL: SIGSEGV SIGILL SIGBUS SIGINT SIGUSR1 SIGUSR2; had a handler: SIGSEGV SIGBUS SIGINT SIGUSR1 SIGUSR2
+INFO: zufuzz: libFuzzer from the preload /opt/zufuzz/lib/stock/zufuzz.libfuzzer/preload/zufuzz_preload.so (zufuzz.libfuzzer preload, libFuzzer llvmorg-18.1.8 (vendored))
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 1
+INFO: Loaded 2 modules   (37 inline 8-bit counters): 27 [0x7fd0f03090f0, 0x7fd0f030910b), 10 [0x7bf0efff7cd0, 0x7bf0efff7cda), 
+INFO: Loaded 2 PC tables (37 PCs): 27 [0x7fd0f0309110,0x7fd0f03092c0), 10 [0x7cb0efff52e0,0x7cb0efff5380), 
+INFO:        1 files found in /tmp/RtmpLXjH6c/zufuzz-seeds-4c64ae31ac0
+INFO: -max_len is not provided; libFuzzer will not generate inputs larger than 4096 bytes
+INFO: zufuzz: native counters: 27 in 1 modules (R sites: 10)
+INFO: seed corpus: files: 1 min: 12b max: 12b total: 12b rss: 139Mb
+#2	INITED cov: 8 ft: 9 corp: 1/12b exec/s: 0 rss: 153Mb
+#3	NEW    cov: 8 ft: 10 corp: 2/24b lim: 12 exec/s: 0 rss: 153Mb L: 12/12 MS: 1 ChangeBinInt-
+#4	NEW    cov: 11 ft: 13 corp: 3/25b lim: 12 exec/s: 0 rss: 153Mb L: 1/12 MS: 1 CrossOver-
+#5	NEW    cov: 12 ft: 14 corp: 4/37b lim: 12 exec/s: 0 rss: 153Mb L: 12/12 MS: 1 ChangeByte-
+#9	NEW    cov: 15 ft: 17 corp: 5/49b lim: 12 exec/s: 0 rss: 153Mb L: 12/12 MS: 4 ChangeASCIIInt-ChangeASCIIInt-ChangeBinInt-CopyPart-
+#10	NEW    cov: 16 ft: 18 corp: 6/57b lim: 12 exec/s: 0 rss: 153Mb L: 8/12 MS: 1 EraseBytes-
+#13	REDUCE cov: 16 ft: 18 corp: 6/52b lim: 12 exec/s: 0 rss: 153Mb L: 7/12 MS: 3 ShuffleBytes-ShuffleBytes-CrossOver-
+#17	REDUCE cov: 16 ft: 18 corp: 6/46b lim: 12 exec/s: 0 rss: 153Mb L: 6/12 MS: 4 ChangeASCIIInt-ChangeBit-ChangeASCIIInt-EraseBytes-
+#29	REDUCE cov: 16 ft: 18 corp: 6/38b lim: 12 exec/s: 0 rss: 153Mb L: 4/12 MS: 2 ChangeBinInt-CrossOver-
+#37	REDUCE cov: 17 ft: 19 corp: 7/48b lim: 12 exec/s: 0 rss: 153Mb L: 10/12 MS: 3 CrossOver-InsertByte-InsertRepeatedBytes-
+#100	REDUCE cov: 17 ft: 19 corp: 7/47b lim: 12 exec/s: 0 rss: 155Mb L: 7/12 MS: 3 ChangeBinInt-ChangeBinInt-EraseBytes-
+#126	REDUCE cov: 17 ft: 19 corp: 7/46b lim: 12 exec/s: 0 rss: 155Mb L: 6/12 MS: 1 EraseBytes-
+#148	REDUCE cov: 17 ft: 19 corp: 7/40b lim: 12 exec/s: 0 rss: 155Mb L: 4/12 MS: 2 ChangeBinInt-CrossOver-
+#198	REDUCE cov: 17 ft: 19 corp: 7/39b lim: 12 exec/s: 0 rss: 155Mb L: 5/12 MS: 5 ShuffleBytes-ChangeBit-CopyPart-EraseBytes-CopyPart-
+#265	REDUCE cov: 17 ft: 19 corp: 7/36b lim: 12 exec/s: 0 rss: 155Mb L: 4/12 MS: 2 ChangeBit-EraseBytes-
+#311	REDUCE cov: 17 ft: 19 corp: 7/35b lim: 12 exec/s: 0 rss: 155Mb L: 3/12 MS: 1 EraseBytes-
+#447	REDUCE cov: 17 ft: 19 corp: 7/33b lim: 12 exec/s: 0 rss: 155Mb L: 4/12 MS: 1 EraseBytes-
+#644	REDUCE cov: 17 ft: 19 corp: 7/32b lim: 12 exec/s: 0 rss: 155Mb L: 2/12 MS: 2 ShuffleBytes-EraseBytes-
+#690	REDUCE cov: 17 ft: 19 corp: 7/31b lim: 12 exec/s: 0 rss: 155Mb L: 1/12 MS: 1 EraseBytes-
+=================================================================
+==1326==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x7bf0f0002d38 at pc 0x7fd0f6ddd64d bp 0x7ffcf31fb230 sp 0x7ffcf31fa9f0
+WRITE of size 9 at 0x7bf0f0002d38 thread T0
+    #0 0x7fd0f6ddd64c in __asan_memcpy (/usr/lib/llvm-23/lib/clang/23/lib/linux/libclang_rt.asan-x86_64.so+0x15464c) (BuildId: 85aea90bbcf2b41bbbbcd04217f35245c3aeb2c2)
+    #1 0x7fd0f0305773 in C_consume /tmp/tmp.FYpZ32PPIK/zufuzzasan/src/consume.c:21:5
+    #2 0x7fd0f6906efd  (/usr/lib/R/lib/libR.so+0x10eefd) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #3 0x7fd0f695166d  (/usr/lib/R/lib/libR.so+0x15966d) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #4 0x7fd0f695957a  (/usr/lib/R/lib/libR.so+0x16157a) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #5 0x7fd0f6959a02 in Rf_eval (/usr/lib/R/lib/libR.so+0x161a02) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #6 0x7fd0f695bc56  (/usr/lib/R/lib/libR.so+0x163c56) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #7 0x7fd0f695ca97  (/usr/lib/R/lib/libR.so+0x164a97) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #8 0x7fd0f6959c1b in Rf_eval (/usr/lib/R/lib/libR.so+0x161c1b) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #9 0x7bd0c776e1d2 in (anonymous namespace)::zflf_eval_input(void*) /tmp/tmp.DwWvp50Mnf/zufuzz.libfuzzer/src/bridge.cpp:457:23
+    #10 0x7fd0f6935ece  (/usr/lib/R/lib/libR.so+0x13dece) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #11 0x7fd0f69a91a6  (/usr/lib/R/lib/libR.so+0x1b11a6) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #12 0x7fd0f6959e1a in Rf_eval (/usr/lib/R/lib/libR.so+0x161e1a) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #13 0x7fd0f695a4a4  (/usr/lib/R/lib/libR.so+0x1624a4) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #14 0x7fd0f695a7d4  (/usr/lib/R/lib/libR.so+0x1627d4) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #15 0x7fd0f6951c03  (/usr/lib/R/lib/libR.so+0x159c03) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #16 0x7fd0f695957a  (/usr/lib/R/lib/libR.so+0x16157a) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #17 0x7fd0f6959a02 in Rf_eval (/usr/lib/R/lib/libR.so+0x161a02) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #18 0x7fd0f695bc56  (/usr/lib/R/lib/libR.so+0x163c56) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #19 0x7fd0f695ca97  (/usr/lib/R/lib/libR.so+0x164a97) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #20 0x7fd0f6959c1b in Rf_eval (/usr/lib/R/lib/libR.so+0x161c1b) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #21 0x7fd0f68cbd3e  (/usr/lib/R/lib/libR.so+0xd3d3e) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #22 0x7fd0f694d91c  (/usr/lib/R/lib/libR.so+0x15591c) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #23 0x7fd0f695957a  (/usr/lib/R/lib/libR.so+0x16157a) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #24 0x7fd0f6959a02 in Rf_eval (/usr/lib/R/lib/libR.so+0x161a02) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #25 0x7fd0f695bc56  (/usr/lib/R/lib/libR.so+0x163c56) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #26 0x7fd0f695ca97  (/usr/lib/R/lib/libR.so+0x164a97) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #27 0x7fd0f6959c1b in Rf_eval (/usr/lib/R/lib/libR.so+0x161c1b) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #28 0x7fd0f695d8be  (/usr/lib/R/lib/libR.so+0x1658be) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #29 0x7fd0f6959e1a in Rf_eval (/usr/lib/R/lib/libR.so+0x161e1a) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #30 0x7fd0f695bc56  (/usr/lib/R/lib/libR.so+0x163c56) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #31 0x7fd0f695ca97  (/usr/lib/R/lib/libR.so+0x164a97) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #32 0x7fd0f6959c1b in Rf_eval (/usr/lib/R/lib/libR.so+0x161c1b) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #33 0x7fd0f6935c63 in R_tryCatch (/usr/lib/R/lib/libR.so+0x13dc63) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #34 0x7fd0f6935dde in R_tryCatchError (/usr/lib/R/lib/libR.so+0x13ddde) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #35 0x7fd0f68ec6f4 in R_UnwindProtect (/usr/lib/R/lib/libR.so+0xf46f4) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #36 0x7bd0c776edf3 in (anonymous namespace)::zflf_callback(unsigned char const*, unsigned long) /tmp/tmp.DwWvp50Mnf/zufuzz.libfuzzer/src/bridge.cpp:772:31
+    #37 0x7fd0f7812c3c in fuzzer::Fuzzer::ExecuteCallback(unsigned char const*, unsigned long) /tmp/tmp.DwWvp50Mnf/zufuzz.libfuzzer/src/libfuzzer/FuzzerLoop.cpp:614:15
+    #38 0x7fd0f7814981 in fuzzer::Fuzzer::RunOne(unsigned char const*, unsigned long, bool, fuzzer::InputInfo*, bool, bool*) /tmp/tmp.DwWvp50Mnf/zufuzz.libfuzzer/src/libfuzzer/FuzzerLoop.cpp:516:22
+    #39 0x7fd0f781578a in fuzzer::Fuzzer::MutateAndTestOne() /tmp/tmp.DwWvp50Mnf/zufuzz.libfuzzer/src/libfuzzer/FuzzerLoop.cpp:760:25
+    #40 0x7fd0f78168f7 in fuzzer::Fuzzer::Loop(std::vector<fuzzer::SizedFile, std::allocator<fuzzer::SizedFile>>&) /tmp/tmp.DwWvp50Mnf/zufuzz.libfuzzer/src/libfuzzer/FuzzerLoop.cpp:905:21
+    #41 0x7fd0f77fadb8 in fuzzer::FuzzerDriver(int*, char***, int (*)(unsigned char const*, unsigned long)) /tmp/tmp.DwWvp50Mnf/zufuzz.libfuzzer/src/libfuzzer/FuzzerDriver.cpp:914:10
+    #42 0x7bd0c776f3ca in zflf_run_driver /tmp/tmp.DwWvp50Mnf/zufuzz.libfuzzer/src/bridge.cpp:925:34
+    #43 0x7bd0c776f3ca in zflf_run_driver /tmp/tmp.DwWvp50Mnf/zufuzz.libfuzzer/src/bridge.cpp:796:6
+    #44 0x7fd0f6906ecd  (/usr/lib/R/lib/libR.so+0x10eecd) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #45 0x7fd0f695166d  (/usr/lib/R/lib/libR.so+0x15966d) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #46 0x7fd0f695957a  (/usr/lib/R/lib/libR.so+0x16157a) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #47 0x7fd0f6959a02 in Rf_eval (/usr/lib/R/lib/libR.so+0x161a02) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #48 0x7fd0f695bc56  (/usr/lib/R/lib/libR.so+0x163c56) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #49 0x7fd0f695ca97  (/usr/lib/R/lib/libR.so+0x164a97) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #50 0x7fd0f6959c1b in Rf_eval (/usr/lib/R/lib/libR.so+0x161c1b) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #51 0x7fd0f68cbd3e  (/usr/lib/R/lib/libR.so+0xd3d3e) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #52 0x7fd0f694d91c  (/usr/lib/R/lib/libR.so+0x15591c) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #53 0x7fd0f695957a  (/usr/lib/R/lib/libR.so+0x16157a) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #54 0x7fd0f6959a02 in Rf_eval (/usr/lib/R/lib/libR.so+0x161a02) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #55 0x7fd0f695bc56  (/usr/lib/R/lib/libR.so+0x163c56) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #56 0x7fd0f695ca97  (/usr/lib/R/lib/libR.so+0x164a97) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #57 0x7fd0f6959c1b in Rf_eval (/usr/lib/R/lib/libR.so+0x161c1b) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #58 0x7fd0f6995dd4  (/usr/lib/R/lib/libR.so+0x19ddd4) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #59 0x7fd0f699621e  (/usr/lib/R/lib/libR.so+0x19e21e) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #60 0x7fd0f69962bf in run_Rmainloop (/usr/lib/R/lib/libR.so+0x19e2bf) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+    #61 0x563b22b7707e in main (/usr/lib/R/bin/exec/R+0x107e) (BuildId: f8846a30ca6c3469bb0e3b7407616cfce43a8a76)
+    #62 0x7fd0f66223fd in __libc_start_call_main csu/../sysdeps/nptl/libc_start_call_main.h:59:16
+    #63 0x7fd0f662251a in __libc_start_main csu/../csu/libc-start.c:372:3
+    #64 0x563b22b770b0 in _start (/usr/lib/R/bin/exec/R+0x10b0) (BuildId: f8846a30ca6c3469bb0e3b7407616cfce43a8a76)
+
+0x7bf0f0002d38 is located 0 bytes after 8-byte region [0x7bf0f0002d30,0x7bf0f0002d38)
+allocated by thread T0 here:
+    #0 0x7fd0f6ddff28 in malloc (/usr/lib/llvm-23/lib/clang/23/lib/linux/libclang_rt.asan-x86_64.so+0x156f28) (BuildId: 85aea90bbcf2b41bbbbcd04217f35245c3aeb2c2)
+    #1 0x7fd0f030574f in C_consume /tmp/tmp.FYpZ32PPIK/zufuzzasan/src/consume.c:19:26
+    #2 0x7fd0f6906efd  (/usr/lib/R/lib/libR.so+0x10eefd) (BuildId: 11b47aeea6417a7ccaf5975701c54dfa9b5b3776)
+
+SUMMARY: AddressSanitizer: heap-buffer-overflow /tmp/tmp.FYpZ32PPIK/zufuzzasan/src/consume.c:21:5 in C_consume
+Shadow bytes around the buggy address:
+  0x7bf0f0002a80: fa fa fd fa fa fa fd fa fa fa fd fa fa fa fd fa
+  0x7bf0f0002b00: fa fa fd fa fa fa fd fa fa fa fd fa fa fa fd fa
+  0x7bf0f0002b80: fa fa fd fa fa fa fd fa fa fa fd fa fa fa fd fa
+  0x7bf0f0002c00: fa fa fd fa fa fa fd fa fa fa fd fa fa fa fd fa
+  0x7bf0f0002c80: fa fa fd fa fa fa fd fa fa fa fd fd fa fa fd fa
+=>0x7bf0f0002d00: fa fa 00 05 fa fa 00[fa]fa fa fa fa fa fa fa fa
+  0x7bf0f0002d80: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7bf0f0002e00: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7bf0f0002e80: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7bf0f0002f00: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7bf0f0002f80: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+Shadow byte legend (one shadow byte represents 8 application bytes):
+  Addressable:           00
+  Partially addressable: 01 02 03 04 05 06 07 
+  Heap left redzone:       fa
+  Freed heap region:       fd
+  Stack left redzone:      f1
+  Stack mid redzone:       f2
+  Stack right redzone:     f3
+  Stack after return:      f5
+  Stack use after scope:   f8
+  Global redzone:          f9
+  Global init order:       f6
+  Poisoned by user:        f7
+  Container overflow:      fc
+  Array cookie:            ac
+  Intra object redzone:    bb
+  ASan internal:           fe
+  Left alloca redzone:     ca
+  Right alloca redzone:    cb
+==1326==ABORTING
+MS: 2 ChangeBit-InsertByte-; base unit: 1bc9c2f28b4d61114a156eafe075cbe2fa258cf7
+0x5a,0x55,0x46,0x5a,0x30,0x32,0x33,0x34,0x35,0x36,0x37,0x7a,0x38,
+ZUFZ0234567z8
+artifact_prefix='/tmp/RtmpLXjH6c/zufuzz-image-4c63676ed75/artifacts/'; Test unit written to /tmp/RtmpLXjH6c/zufuzz-image-4c63676ed75/artifacts/crash-4a6395ffe758a7c7371f15621bc9c74bd15176d5
+Base64: WlVGWjAyMzQ1Njd6OA==
+stat::number_of_executed_units: 1027
+stat::average_exec_per_sec:     0
+stat::new_units_added:          18
+stat::slowest_unit_time_sec:    0
+stat::peak_rss_mb:              156
+

@@ -90,16 +90,11 @@ pid_alive <- function(pid) {
 
 # The compiler's ASan runtime, for the preload tests: gcc's libasan, which
 # every Ubuntu gcc installs (libgcc-<v>-dev depends on it), or NULL. Not in
-# an R that already has a sanitizer runtime (the sanitizer jobs), where a
+# an R that already has a sanitizer runtime (the sanitizer jobs, and a
+# clang-built R with the runtime linked into its executable, #113), where a
 # second one would abort the child before it starts.
 asan_runtime_for_tests <- function() {
   if (!file.exists("/proc/self/maps") || sanitizer_status()$sanitized) {
-    return(NULL)
-  }
-  # clang links its ASan runtime into the R binary, where /proc/self/maps
-  # does not show it (#113): a second runtime preloaded into that R fails
-  # to start, so the tests that preload one need an R with none.
-  if (r_binary_has_asan()) {
     return(NULL)
   }
   if (!nzchar(Sys.which("gcc"))) {
@@ -115,14 +110,4 @@ asan_runtime_for_tests <- function() {
     error = function(e) character(0)
   ))
   if (length(rt) && file.exists(rt[[1L]])) rt[[1L]] else NULL
-}
-
-r_binary_has_asan <- function() {
-  exe <- "/proc/self/exe"
-  size <- file.size(exe)
-  if (is.na(size)) {
-    return(FALSE)
-  }
-  length(grepRaw("AddressSanitizer", readBin(exe, "raw", size), fixed = TRUE)) >
-    0
 }

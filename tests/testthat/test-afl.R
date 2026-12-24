@@ -326,6 +326,101 @@ test_that("a campaign over a target that cannot fail exhausts its budget", {
   expect_length(result$findings, 0L)
 })
 
+test_that("issue #101: a campaign under the documented sanitizer options starts", {
+  skip_without_afl()
+  skip_if(is.na(installed_zufuzz_lib()), "zufuzz is not installed")
+  # The oracle is afl-fuzz itself: it refuses to start when ASAN_OPTIONS
+  # lacks abort_on_error=1 or symbolize=0, and the campaign is then
+  # infrastructure, not budget.
+  result <- without_unsanitized_warning(fuzz_file(
+    test_path("fixtures", "harness-afl-ok.R"),
+    corpus = corpus_with(charToRaw("aa")),
+    engine = "afl",
+    runs = 300,
+    env = sanitizer_options(),
+    quiet = TRUE
+  ))
+  expect_identical(result$stop_reason, "budget")
+})
+
+test_that("issue #101: the options afl-fuzz requires are added, and nothing else changes", {
+  # AFL++'s check_asan_opts() looks for the literal "abort_on_error=1" and
+  # "symbolize=0"; the sanitizers' own parsers let the last value win.
+  given <- sanitizer_options()
+  out <- afl_sanitizer_options(given)
+  expect_identical(
+    out[["ASAN_OPTIONS"]],
+    paste0(given[["ASAN_OPTIONS"]], ":symbolize=0")
+  )
+  expect_identical(
+    out[["UBSAN_OPTIONS"]],
+    paste0(given[["UBSAN_OPTIONS"]], ":abort_on_error=1")
+  )
+
+  out <- afl_sanitizer_options(c(
+    ASAN_OPTIONS = "symbolize=1:abort_on_error=10:",
+    HOME = "/home/x"
+  ))
+  expect_identical(
+    out[["ASAN_OPTIONS"]],
+    "symbolize=1:abort_on_error=10:abort_on_error=1:symbolize=0"
+  )
+  expect_identical(out[["HOME"]], "/home/x")
+  expect_false("UBSAN_OPTIONS" %in% names(out))
+
+  # Already there, anywhere in the list: unchanged.
+  done <- c(ASAN_OPTIONS = "abort_on_error=1:detect_leaks=0:symbolize=0")
+  expect_identical(afl_sanitizer_options(done), done)
+  # There but overridden later: AFL++'s substring check would pass it, and
+  # the sanitizer would run with the later value, so it goes on the end.
+  # The parsers split on spaces and commas as well as colons.
+  overridden <- c(
+    ASAN_OPTIONS = "abort_on_error=1 symbolize=0,abort_on_error=0"
+  )
+  expect_identical(
+    afl_sanitizer_options(overridden)[["ASAN_OPTIONS"]],
+    "abort_on_error=1 symbolize=0,abort_on_error=0:abort_on_error=1"
+  )
+  # A longer name that ends in the option's is a different option.
+  longer <- c(ASAN_OPTIONS = "xsymbolize=0:abort_on_error=1")
+  expect_identical(
+    afl_sanitizer_options(longer)[["ASAN_OPTIONS"]],
+    "xsymbolize=0:abort_on_error=1:symbolize=0"
+  )
+  # Unset or empty: left as it was, since afl-fuzz checks only what is set.
+  expect_identical(afl_sanitizer_options(character(0)), character(0))
+  empty <- c(ASAN_OPTIONS = "")
+  expect_identical(afl_sanitizer_options(empty), empty)
+})
+
+test_that("a native death in an AFL campaign gets a sidecar from a re-run, and is not minimized", {
+  skip_without_afl()
+  skip_if(is.na(installed_zufuzz_lib()), "zufuzz is not installed")
+  harness <- test_path("fixtures", "harness-afl-native.R")
+  result <- fuzz_file(
+    harness,
+    corpus = corpus_with(charToRaw("za"), charToRaw("zb")),
+    engine = "afl",
+    runs = 2000,
+    env = c(AFL_BENCH_UNTIL_CRASH = "1"),
+    seed = 1,
+    quiet = TRUE
+  )
+  expect_identical(result$stop_reason, "finding")
+  crash <- Filter(function(f) identical(f$kind, "crash"), result$findings)
+  expect_true(length(crash) >= 1L)
+  sidecar <- crash[[1L]]$sidecar
+  # The oracle is the fixture: its only way to fail is SIGSEGV, with no
+  # report, so the sidecar records that and no fingerprint.
+  expect_identical(sidecar$engine, "afl")
+  expect_null(sidecar$fingerprint)
+  expect_identical(sidecar$sanitizer$kind, "signal")
+  expect_identical(sidecar$sanitizer$signal_name, "SIGSEGV")
+  expect_identical(sidecar$sanitizer$log, "re-run")
+  expect_true(file.exists(paste0(crash[[1L]]$artifact, ".log")))
+  expect_match(minimize(harness, crash[[1L]]$artifact)$refused, "bare SIGSEGV")
+})
+
 # -- the fork server against a mock supervisor ---------------------------
 #
 # fixtures/mock-afl.R plays afl-fuzz's side of the words, in a subprocess, and

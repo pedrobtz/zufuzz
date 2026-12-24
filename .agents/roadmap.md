@@ -158,7 +158,7 @@ Stages 13–16 need no companion and are the work to do now; 9, 10, 12 and
 | 7 | [`minimize()`](#stage-7--minimize) | quick | [#24][i24] | | done |
 | 8 | [FuzzedDataProvider and R object generation](#stage-8--fuzzeddataprovider-and-r-object-generation) | quick | [#25][i25] | | done |
 | 9 | [Comparison tracing (companion engine)](#stage-9--comparison-tracing-companion-engine) | full | [#26][i26] | [#111][i111] | 2026-12-10 |
-| 10 | [Sanitizer configurations and Docker image](#stage-10--sanitizer-configurations-and-docker-image) | full | [#27][i27] | | partly |
+| 10 | [Sanitizer configurations and Docker image](#stage-10--sanitizer-configurations-and-docker-image) | full | [#27][i27] | [#121][i121] | 2026-12-23 |
 | 11 | [Documentation, CRAN preparation, CI smoke workflow](#stage-11--documentation-cran-preparation-ci-smoke-workflow) | quick | [#28][i28] | | partly |
 | 12 | [Benchmarks](#stage-12--benchmarks) | quick | [#29][i29] | | partly |
 | 13 | [Native correctness: fork server, map and provider](#stage-13--native-correctness-fork-server-map-and-provider) | full | [#84][i84] | [#94][i94] | 2026-12-09 |
@@ -762,14 +762,24 @@ semantic change.
 
 - In the Docker image, a heap-overflow fixture's replay reproduces the same
   `SUMMARY:` line under the worker path and both companion configurations;
-  `docker/verify-sanitizer-path.R`.
-- Stock R is reported unsanitized, never a silent pass; `test-sanitizer.R`.
+  `docker/verify-image.R`, run by `sanitizer.yaml`'s `docker-image` job
+  (`docker/verify-sanitizer-path.R` keeps the worker path on a stock runner).
+- Stock R is reported unsanitized, never a silent pass, and a clang R with the
+  runtime linked into its executable is reported sanitized (#113);
+  `test-sanitizer.R`, and `docker/verify-image.R`'s `status` and `stock`
+  parts.
 - A bare signal is recorded but not fingerprinted, and `minimize()` refuses
-  it; `test-minimize.R`.
+  it; `test-minimize.R`, `test-native-findings.R`, `test-afl.R`.
+- A native death under either engine gets a sidecar from the log it died
+  with, or from one re-run when the log has no report; the captured image log
+  is the oracle for the campaign case; `test-native-findings.R`,
+  `test-afl.R`.
+- `afl-fuzz` gets `symbolize=0` and `abort_on_error=1`, and nothing else does
+  (#101); `test-afl.R`.
 
 **Depends on:** Stage 6; companion E3 for the preload part
-**Status:** [~] the worker path, report parsing and detection are done; the
-Docker image and Configuration B wait on the companion
+**Status:** [x] done (2026-12-23) — verified in the Docker image by
+`sanitizer.yaml`'s `docker-image` job
 
 Done, and none of it needed the companion:
 
@@ -841,9 +851,41 @@ Configuration A on the clang-built R being detection only (§10,
 corrected 2026-12-10), sidecars from sanitizer logs on both engines, and the
 `use_sigaltstack=0` question.
 
-Still outstanding, all of it companion-dependent: the Docker image,
-Configuration B with `preload_path()`, sidecars from sanitizer logs under the
-in-process engine, and the `use_sigaltstack=0` question.
+**Done 2026-12-23 ([#121][i121]).** `docker/Dockerfile` builds the image on
+`rocker/r-devel-ubsan-clang` pinned by digest, with AFL++ v5.03c from source,
+the companion from `main` at a recorded commit, and the fixture three ways;
+`docker/verify-image.R` holds the evidence, part by part. In it the worker
+path, Configuration A and Configuration B each find the fixture's heap
+overflow, and each replay's `SUMMARY:` line equals the campaign's. Stock R
+warns that it is unsanitized and records the overflow as a bare SIGABRT,
+which `minimize()` refuses. Native deaths get sidecars from their logs under
+both engines (sidecar schema 3, a `sanitizer` field), and `replay()` applies
+the options a finding was recorded with. The `use_sigaltstack=0` question is
+answered in design §10: not needed, because with it a stack overflow becomes
+a bare SIGSEGV with no report, under the worker path and in the companion.
+
+**Deviations (2026-12-23).** None changes scope or the API.
+
+- *The companion is built for RD with ASan only.* Its vendored libFuzzer
+  trips UBSan under RD's flags (zufuzz.libfuzzer#34), so the image builds it
+  with `-fsanitize=address`; R and the target keep UBSan.
+- *The companion's stack overflow leaves no artifact* (zufuzz.libfuzzer#35).
+  The image observes it and asserts only that `use_sigaltstack=0` gives no
+  report; the exit criterion is the heap overflow, which every path finds.
+- *`minimize()` refuses a finding with a sanitizer report too*, not only a
+  bare signal: the reducer confirms candidates by an R error's fingerprint.
+  Shrinking them, gated by the report's fingerprint, is #119.
+- *On stock R the overflow is glibc's abort.* The fixture is built as Debian
+  builds packages, with `_FORTIFY_SOURCE`, so the stock run gives a bare
+  SIGABRT; the criterion's "reported unsanitized" and "recorded, not
+  fingerprinted" both hold on it.
+- *Engines shorten seeds by R's branches.* Where native code is not in the
+  map (the worker path, Configuration A), AFL++'s trimming and libFuzzer's
+  input reduction cut the fixture's prefix out of the seed; the image runs
+  them with `AFL_DISABLE_TRIM=1` and `-reduce_inputs=0`.
+- *Two filed defects are fixed here*: a clang R with the runtime linked into
+  its executable read as unsanitized (#113), and `afl-fuzz` refused
+  `sanitizer_options()` (#101).
 
 Work (design §10 is the reference):
 
@@ -1872,3 +1914,4 @@ Each is covered by deterministic automated tests, and items 1, 2, 4, 5, 9, and
 [i101]: https://github.com/pedrobtz/zufuzz/issues/101
 [i102]: https://github.com/pedrobtz/zufuzz/issues/102
 [i111]: https://github.com/pedrobtz/zufuzz/pull/111
+[i121]: https://github.com/pedrobtz/zufuzz/pull/121

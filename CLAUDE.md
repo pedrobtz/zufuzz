@@ -52,8 +52,9 @@ alternative. There is no RFC in `pedrobtz/packages`; the design began here.
 ## Current state
 
 Stage 9 (comparison tracing) is done (2026-12-10), and with it Gate B's
-engine half, recorded with a named deviation (roadmap). Next, in order:
-Stage 10, finish 11, 12, 17, Gate C, 18, 19, 20 (with companion E6), 21.
+engine half, recorded with a named deviation (roadmap). Stage 10 (sanitizer
+configurations and the Docker image) is done (2026-12-23). Next, in order:
+finish 11, 12, 17, Gate C, 18, 19, 20 (with companion E6), 21.
 
 Verified 2026-12-08. The tool works end to end: it instruments R code, runs
 campaigns under AFL++ or run-once anywhere, writes crash artifacts with JSON
@@ -108,6 +109,9 @@ afl-fuzz -i corpus -o .zufuzz/afl -- Rscript fuzz/<harness>.R
 # the CI smoke campaign; real sanitizer reports (Docker)
 Rscript inst/smoke/run-smoke.R
 Rscript docker/verify-sanitizer-path.R
+# the sanitizer image (amd64) and Stage 10's evidence in it
+docker build -f docker/Dockerfile -t zufuzz-san .
+docker run --rm -v "$PWD:/work" -w /work zufuzz-san docker/verify-image.sh /work/verify-out
 # probe and provider overhead; Gate B on real packages
 Rscript bench/overhead.R
 Rscript bench/gate-b-packages.R
@@ -224,15 +228,23 @@ directly (raw input, positional corpus, process exit).
 ### Sanitizers (`R/sanitizer.R`, `vignette("sanitizers")`)
 
 zufuzz never owns a sanitizer. The 0.1.0 configuration is the worker path:
-`afl-fuzz` over a sanitized R build (`rocker/r-devel-san`, `wch1/r-debug`).
-No libFuzzer is in the process and `counters.c` references no sancov symbol,
-so nothing conflicts and nothing is preloaded.
+`afl-fuzz` over a sanitized R build (`rocker/r-devel-san`,
+`rocker/r-devel-ubsan-clang`, `wch1/r-debug`). No libFuzzer is in the process
+and `counters.c` references no sancov symbol, so nothing conflicts and
+nothing is preloaded. The launcher adds the `symbolize=0` and
+`abort_on_error=1` that `afl-fuzz` requires to its environment only (#101).
+`docker/Dockerfile` is the reference image; `docker/verify-image.R` is the
+evidence for design §10 in it.
 
 `R/sanitizer.R` reads a report out of a dead process's log (kind, category,
 `SUMMARY:`, top frames, signal) and fingerprints it as kind + category + the
 top frame that is neither a sanitizer interceptor nor an R evaluator frame.
-`sanitizer_status()` reports `sanitized` only when the runtime is mapped into
-the process; build flags and `LD_PRELOAD` are evidence, not proof.
+`sanitizer_status()` reports `sanitized` only when the runtime is in the
+process, mapped or linked into the mapped R executable (clang's, #113);
+build flags and `LD_PRELOAD` are evidence, not proof. A crash a campaign
+leaves without a sidecar gets one (schema 3, `sanitizer` field) from the
+campaign's log or one re-run (`describe_native_findings()`, design §8), and
+`replay()` runs under the options it recorded.
 
 The companion's in-process path needs the preload: ASan's runtime
 defines the sancov callbacks itself, weakly, and the dynamic linker takes the
@@ -426,7 +438,12 @@ The package's own, each gated by `changes.yml`:
   `sanitizers.yml` runs the test suite under ASan; this proves a real
   sanitized process writes the report `R/sanitizer.R` parses. Its
   `captured-logs` job builds a fixture with gcc and clang under ASan and
-  UBSan, reads each report to its known answer, and uploads the logs.
+  UBSan, reads each report to its known answer, and uploads the logs. Its
+  `docker-image` job, in the full profile only, builds `docker/Dockerfile`
+  and runs `docker/verify-image.sh` in it: the worker path and both
+  companion configurations over `docker/fixture/zufuzzasan`, and the
+  `use_sigaltstack=0` question. It uploads the logs, artifacts and sidecars
+  as `sanitizer-image`.
 - `targets.yaml`: zufuzz on a real package, zutoml under AFL++
   (`tools/targets/zutoml/`, design §14), on dispatch and in the full
   profile only. zutoml from GitHub at a pinned commit, built with ASan and

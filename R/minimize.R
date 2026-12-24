@@ -149,6 +149,22 @@ refuse_to_minimize <- function(recorded) {
   if (is.null(recorded)) {
     return("no sidecar: nothing records what this finding was")
   }
+  # A native finding's sidecar carries its report (schema 3), and the reason
+  # it cannot be shrunk is the report's.
+  native <- recorded$sanitizer
+  if (!is.null(native)) {
+    why <- refuse_native_minimize(native)
+    if (!is.null(why)) {
+      return(why)
+    }
+    # The reducer confirms a candidate by the fingerprint of an R error
+    # (still_fails()), so a sanitizer report would never confirm, and the
+    # answer would be "does not reproduce", which is false.
+    return(paste(
+      "this is a sanitizer finding, and the reducer confirms candidates by",
+      "an R error's fingerprint; it is not minimized in this release"
+    ))
+  }
   if (is.null(recorded$fingerprint) || !nzchar(recorded$fingerprint)) {
     # Native crashes and timeouts have no R condition to fingerprint, so there
     # is no way to tell "the same bug" from "a different one".

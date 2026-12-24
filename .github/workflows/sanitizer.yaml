@@ -44,6 +44,9 @@ jobs:
     uses: pedrobtz/r-actions/.github/workflows/changes.yml@v1
     with:
       name: sanitizer
+      # Resolves `profile` for docker-image, the full-only job below; the
+      # other two jobs do not read it.
+      profile: auto
 
   sanitized-worker-path:
     needs: changes
@@ -155,4 +158,56 @@ jobs:
           path: |
             tests/testthat/fixtures/sanitizer/linux-*.log
             tests/testthat/fixtures/sanitizer/linux-captured.PROVENANCE
+          if-no-files-found: warn
+
+  # docker/Dockerfile's image, and roadmap Stage 10's evidence in it
+  # (docker/verify-image.R): the worker path over a clang-built sanitized
+  # R-devel, the companion in that R (Configuration A, detection only) and
+  # in stock R with its preload (Configuration B), the same input on stock
+  # R reported as unsanitized, a bare signal recorded without a
+  # fingerprint, and the use_sigaltstack=0 question. Building the image
+  # takes long enough that it runs in the full profile only: a pull
+  # request labelled full-ci, a dispatch.
+  docker-image:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.profile == 'full' }}
+    runs-on: ubuntu-latest
+    name: sanitizer image (worker path, configurations A and B)
+    timeout-minutes: 150
+
+    steps:
+      - uses: actions/checkout@v6
+
+      # Read from the host by afl-fuzz and ASan inside the container. AFL
+      # detects a crash from how the child died, which a piped core_pattern
+      # hides; ASan's shadow memory does not fit beside the runner kernel's
+      # 32 bits of mmap randomization.
+      - name: Prepare the host
+        run: |
+          echo core | sudo tee /proc/sys/kernel/core_pattern
+          sudo sysctl -w vm.mmap_rnd_bits=28
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build the image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          tags: zufuzz-san:ci
+          load: true
+          cache-from: type=gha,scope=zufuzz-san
+          cache-to: type=gha,mode=max,scope=zufuzz-san,ignore-error=true
+
+      - name: Verify in the image
+        run: >-
+          docker run --rm -v "$PWD:/work" -w /work zufuzz-san:ci
+          docker/verify-image.sh /work/verify-out
+
+      - name: Keep the logs, artifacts and sidecars
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sanitizer-image
+          path: verify-out/
           if-no-files-found: warn
