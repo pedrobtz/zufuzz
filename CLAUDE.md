@@ -66,7 +66,9 @@ after 0.1.0). Stage 18 (Assurance) is done (2026-12-24): the AFL gaps
 are closed against real afl-showmap, afl-fuzz and afl-tmin, Gate B's
 differential runs in `gate-b.yaml`, and #95 and #98 moved after 0.1.0;
 issue #135 (the attached package's exports are not instrumented) is open.
-Next, in order: 19, 20 (with companion E6), 21.
+Stage 19 (Full CI) found nothing to fix on `5d155c9`. Next, in order: the
+fix for #135 and #138 (rebinding by identity, decided 2026-12-24), 20
+(with companion E6), 21.
 
 Verified 2026-12-08. The tool works end to end: it instruments R code, runs
 campaigns under AFL++ or run-once anywhere, writes crash artifacts with JSON
