@@ -78,8 +78,10 @@ with_compare <- function(selections, compare) {
 #' @rdname instrument
 #' @param pkg Package name.
 #' @param exclude Function names to leave alone, bare or qualified.
-#' @param recursive Also instrument the package's `Imports` and `Depends`.
-#'   This is the analogue of Atheris's `instrument_imports()`.
+#' @param recursive Also instrument the packages `pkg` imports or depends
+#'   on, and theirs in turn, except base and recommended packages. Only
+#'   loaded namespaces are instrumented. This is the analogue of Atheris's
+#'   `instrument_imports()`.
 #' @export
 instrument_package <- function(
   pkg,

@@ -18,7 +18,14 @@
 #' @param args Extra arguments passed through to the harness.
 #' @param ... Engine flags, as named arguments. `timeout` is in seconds on
 #'   every engine; under `"afl"` it becomes afl-fuzz's `-t` in milliseconds.
-#' @param engine Which engine to run under; `"auto"` picks the best available.
+#' @param engine Which engine to run under. `"none"` runs each input of
+#'   `corpus` and `args` once. `"afl"` starts an `afl-fuzz` campaign and needs
+#'   AFL++ (see [engines()]). `"auto"` is `"none"` in this release: it never
+#'   starts an `afl-fuzz` campaign on its own, so ask for `"afl"` by name.
+#'   `"libfuzzer"` returns an `infrastructure` result in this release: to run
+#'   under the zufuzz.libfuzzer companion, call `fuzz(engine = "libfuzzer")`
+#'   in the harness and launch it with `engine = "none"`, which hands the
+#'   process to the companion.
 #' @param time_limit Seconds before the campaign is stopped, or `Inf`.
 #' @param runs Maximum inputs to try, or `Inf`. Under `"none"` the harness
 #'   runs at most this many of its inputs; under `"afl"` it is `-E`.
@@ -34,7 +41,20 @@
 #'   unsanitized campaign is judged in a fresh R started with that
 #'   environment, not in this one.
 #' @param quiet Suppress the summary.
-#' @return A `zufuzz_result`.
+#' @return A `zufuzz_result`, a list with:
+#'   * `engine`: the engine resolved from `engine`.
+#'   * `stop_reason`: `"budget"`, `"finding"`, `"interrupted"` or
+#'     `"infrastructure"`, read from the artifact directory first and the
+#'     exit status second.
+#'   * `findings`: one entry per new artifact, each a list of `artifact`
+#'     (its path), `kind` (`"crash"`, `"timeout"` or `"oom"`), `fingerprint`
+#'     (`NA` when it has none) and `sidecar` (the parsed JSON, or `NULL`).
+#'   * `finding`: the first of `findings`, or `NULL`.
+#'   * `elapsed`: seconds.
+#'   * `status`: the child's exit status.
+#'   * `timed_out`: whether `time_limit` stopped it.
+#'   * `artifact_dir`: where the artifacts are.
+#'   * `stdout`, `stderr`: the child's output.
 #' @export
 fuzz_file <- function(
   path,
@@ -975,7 +995,7 @@ child_sanitizer_status <- function(env) {
   }
   # The child's executable too: a runtime linked into it is in no library
   # the map names (#113).
-  status <- sanitizer_status(
+  status <- read_sanitizer_status(
     maps = maps,
     exe = if (file.exists(exe)) readLines(exe, warn = FALSE)[1L] else ""
   )

@@ -27,7 +27,14 @@ fuzz_file(
 \item{...}{Engine flags, as named arguments. \code{timeout} is in seconds on
 every engine; under \code{"afl"} it becomes afl-fuzz's \code{-t} in milliseconds.}
 
-\item{engine}{Which engine to run under; \code{"auto"} picks the best available.}
+\item{engine}{Which engine to run under. \code{"none"} runs each input of
+\code{corpus} and \code{args} once. \code{"afl"} starts an \code{afl-fuzz} campaign and needs
+AFL++ (see \code{\link[=engines]{engines()}}). \code{"auto"} is \code{"none"} in this release: it never
+starts an \code{afl-fuzz} campaign on its own, so ask for \code{"afl"} by name.
+\code{"libfuzzer"} returns an \code{infrastructure} result in this release: to run
+under the zufuzz.libfuzzer companion, call \code{fuzz(engine = "libfuzzer")}
+in the harness and launch it with \code{engine = "none"}, which hands the
+process to the companion.}
 
 \item{time_limit}{Seconds before the campaign is stopped, or \code{Inf}.}
 
@@ -50,7 +57,22 @@ environment, not in this one.}
 \item{quiet}{Suppress the summary.}
 }
 \value{
-A \code{zufuzz_result}.
+A \code{zufuzz_result}, a list with:
+\itemize{
+\item \code{engine}: the engine resolved from \code{engine}.
+\item \code{stop_reason}: \code{"budget"}, \code{"finding"}, \code{"interrupted"} or
+\code{"infrastructure"}, read from the artifact directory first and the
+exit status second.
+\item \code{findings}: one entry per new artifact, each a list of \code{artifact}
+(its path), \code{kind} (\code{"crash"}, \code{"timeout"} or \code{"oom"}), \code{fingerprint}
+(\code{NA} when it has none) and \code{sidecar} (the parsed JSON, or \code{NULL}).
+\item \code{finding}: the first of \code{findings}, or \code{NULL}.
+\item \code{elapsed}: seconds.
+\item \code{status}: the child's exit status.
+\item \code{timed_out}: whether \code{time_limit} stopped it.
+\item \code{artifact_dir}: where the artifacts are.
+\item \code{stdout}, \code{stderr}: the child's output.
+}
 }
 \description{
 The way to start a campaign from a live session or from CI: the harness

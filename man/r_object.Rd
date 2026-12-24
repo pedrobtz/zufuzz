@@ -23,8 +23,9 @@ r_object(
 \item{validity}{\code{"strict"} builds only what base constructors produce.
 \code{"nasty"} adds the values that are representable and legal but that most
 code forgets: \code{NA} of every type, \code{NaN}, \verb{±Inf}, \code{-0}, zero-length
-vectors, names, encoding marks, and both ALTREP and materialized forms of
-the same value. A crash at either level is a defect.}
+vectors, names and encoding marks. Every value is materialized: ALTREP
+forms such as \code{1:10} are not generated in this release. A crash at
+either level is a defect.}
 
 \item{names}{Whether generated vectors and lists may carry names.}
 }
@@ -33,8 +34,9 @@ An \code{r_object_spec}.
 }
 \description{
 A declarative spec rather than a generator closure, so it can be printed,
-compared, and recorded in a finding's metadata -- which is what makes a
-crash report say what kind of object caused it.
+compared, saved beside a harness, and given back to \code{\link[=object_from]{object_from()}} to
+render a crash artifact as the object that caused it. A finding's sidecar
+does not record the spec; keep it with the harness.
 }
 \examples{
 spec <- r_object(types = c("integer", "character"), max_len = 8)

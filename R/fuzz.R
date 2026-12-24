@@ -37,10 +37,14 @@ default_artifact_dir <- function() {
 #' @param args Character vector of inputs: file paths, or directories whose
 #'   files are each run once. Defaults to the command line, so a harness run
 #'   as `Rscript harness.R corpus/` does the obvious thing.
-#' @param ... Engine flags. Accepted and validated by the engine. Run-once
-#'   reads one flag from `args`, libFuzzer's `-runs=N`: run at most N inputs.
-#' @param engine Which execution model to use. `"auto"` picks the best
-#'   available, which with no engine installed is `"none"`.
+#' @param ... Engine flags as named arguments, passed to libFuzzer as
+#'   `-name=value` and validated by it. Under `"none"` and `"afl"` they are
+#'   ignored: an AFL++ supervisor takes its flags on its own command line.
+#'   Run-once reads one flag from `args`, libFuzzer's `-runs=N`: run at most
+#'   N inputs.
+#' @param engine Which execution model to use. `"auto"` is `"afl"` under an
+#'   attached AFL++ supervisor and `"none"` otherwise; the companion is used
+#'   only when asked for by name.
 #' @param before_each A zero-argument function run before each input. Not
 #'   counted as coverage.
 #' @param rng_seed Integer. When given, R's RNG state is restored to this seed

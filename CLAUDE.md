@@ -197,7 +197,8 @@ Probes are `.Call(<embedded NativeSymbolInfo>, id)` into a routine with three
 
 Dense site IDs (Stage 2) give every site its own map slot below 64 K sites,
 unlike python-afl's hashing. Edges still collide, as in AFL itself
-(`id ^ prev`), and past 65,536 sites the IDs wrap with no warning.
+(`id ^ prev`), and past the map size (65,536 sites) the IDs wrap, with a
+`zufuzz_map_wrap` warning when AFL attaches.
 
 Conditions are entered only to rewrite comparison calls (`==`, `!=`,
 `identical`, `%in%`, `startsWith`, `endsWith`, string `switch`, fixed

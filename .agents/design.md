@@ -317,9 +317,10 @@ fuzz(
 )
 
 instrument(..., compare = TRUE)         # "pkg::fn", "pkg:::fn", or a bare name in the calling env
-instrument_package(pkg, exclude = character(), recursive = FALSE)
-instrument_all(exclude = character(), include_base = FALSE)   # zufuzz always excluded
+instrument_package(pkg, exclude = character(), recursive = FALSE, compare = TRUE)
+instrument_all(exclude = character(), include_base = FALSE, compare = TRUE)   # zufuzz always excluded
 instrumentation_report()                # what was selected, replaced, skipped, and how many sites
+uninstrument()                          # put every original back
 
 fuzzed_data_provider(data)             # $consume_object(spec) included
 r_object(types, max_len, max_depth, validity, ...)   # declarative spec
@@ -335,9 +336,17 @@ fuzz_file(path, corpus = NULL, args = character(), ..., engine = "auto",
           quiet = FALSE)
 fuzz_function(fn, corpus = NULL, ..., input = c("raw", "string"),
               expect = character(), instrument = NULL, harness_out = NULL)
-replay(path, input, ..., instrument = FALSE)
-minimize(path, finding, out, runs = 1000, ..., accelerate = TRUE)
+replay(harness, input, instrument = FALSE, expect = NULL, timeout = 60)
+minimize(harness, finding, out = NULL, runs = 1000, accelerate = TRUE,
+         timeout = 60)
+
+sanitizer_options()                    # the documented ASAN_OPTIONS and UBSAN_OPTIONS (§10)
+sanitizer_status()                     # is a sanitizer runtime in this process (§10)
 ```
+
+The signatures above are the ones 0.1.0 exports (checked against the
+formals in Stage 20, 2026-12-24). `sanitizer_options()` and
+`sanitizer_status()` were exported in Stage 20 (#120).
 
 `zufuzz.libfuzzer` adds only `preload_path()` (§10); its engine is selected
 through `fuzz(engine = "libfuzzer")` or `engine = "auto"` when its namespace
@@ -348,7 +357,12 @@ supervisor (`__AFL_SHM_ID` in the environment) → the `zufuzz.libfuzzer`
 namespace, if installed → `none` (run-once). `fuzz_file()` resolves the same
 way for what to *launch*, but from `options(zufuzz.engine)`,
 `ZUFUZZ_AFL_PATH`, the companion namespace, then `Sys.which("afl-fuzz")`;
-`engines()` prints that search.
+`engines()` prints that search. *Not so in 0.1.0 (Stage 20, #142):*
+`fuzz_file(engine = "auto")` resolves as `fuzz()` does, so it launches
+run-once unless the caller is itself under a supervisor, and
+`fuzz_file(engine = "libfuzzer")` returns `infrastructure`; ask for
+`"afl"` by name, and run the companion through a harness that asks for it.
+`?fuzz_file` says so.
 
 **Flags** go to the engine verbatim. Under `libfuzzer`, `args` is passed after
 zufuzz's defaults and named `...` become `-name=value`, appended after `args`
@@ -399,6 +413,8 @@ res <- fuzz_function(zujson::parse, corpus = "fuzz/corpus/parse",
   an `infrastructure` outcome, not a finding. Document this limit prominently.
 - `input = "raw"` passes the bytes; `"string"` passes
   `fuzzed_data_provider(data)$consume_string(n)` (UTF-8 policy from §11).
+  *Not so in 0.1.0 (#149):* the generated harness drops NUL bytes and
+  deletes invalid UTF-8 (`rawToChar()` and `iconv(sub = "")`).
 - `expect` names the *specific* condition classes the function may raise for
   bad input; they are caught narrowly around the call. `"error"`,
   `"simpleError"`, and `"condition"` are rejected, preserving the rule that
@@ -890,6 +906,12 @@ output, and the `symbolize=0` it requires leaves frames no fingerprint can
 use. A re-run replaces what the campaign saw only when it says more: a
 report where there was a bare signal.
 
+*Not so in 0.1.0 (Stage 20):* `.zufuzz/runs/<run-id>.json` is not written
+and AFL++'s directory is `<artifact_dir>/afl/` (#145); only `crash-`
+artifacts get a sidecar from the log, not `timeout-` or `oom-` (#143); and
+`extra` is written as `[]` and an absent call or site as `""`, not `null`
+(#148).
+
 SHA-1 comes from `digest::digest(bytes, algo = "sha1", serialize = FALSE)` in
 `zufuzz`, so sidecar names match libFuzzer's artifact names without vendoring
 its hash; the companion's bridge uses the same function through R.
@@ -904,7 +926,7 @@ Three distinct guarantees, unchanged:
 | Finding reproduction | A fresh, uninstrumented process running the recorded harness reproduces the failure. Recorded as confirmed / not confirmed / instrumentation-dependent. |
 | Campaign determinism | Same engine, flags, `-seed`, corpus, and deterministic target → same decisions for a fixed `-runs`. Time budgets and `-jobs` weaken this. |
 
-`replay(path, input)` runs `Rscript path input` with `ZUFUZZ_NO_INSTRUMENT=1`
+`replay(harness, input)` runs `Rscript harness input` with `ZUFUZZ_NO_INSTRUMENT=1`
 in a fresh process, captures stderr, and returns a structured outcome
 (normal / R error / timeout / signal / sanitizer report) plus fingerprint and
 environment-mismatch notes read from the sidecar. libFuzzer's "run these files
@@ -926,7 +948,7 @@ and `minimize()` then lost it. The signalling call is what keeps two
 For sanitizer reports: sanitizer category + the `SUMMARY:` line's function. A
 bare signal or exit code is too weak to fingerprint.
 
-`minimize(path, finding, out, runs, accelerate)` is engine-neutral. Its core
+`minimize(harness, finding, out, runs, accelerate)` is engine-neutral. Its core
 is an R-side reducer — delta debugging over the bytes, each candidate checked
 by `replay()` with `ZUFUZZ_EXPECT_FINGERPRINT=<fp>` set, so a candidate counts
 as "still failing" only when the escaped error's fingerprint matches — which
@@ -1402,7 +1424,8 @@ Objects that are malformed at the C level and unreachable through the R API
 are out of scope: that is fuzzing R itself, not the package. The level is
 recorded in every sidecar so triage is never guesswork, and `adversarial`
 findings are reported under a distinct label rather than mixed into the bug
-count.
+count. *Not so in 0.1.0 (Stage 20, #146):* `nasty` generates no ALTREP
+form, and no sidecar records the spec or its level; `?r_object` says so.
 
 ### Relationship to existing R packages
 
@@ -1472,7 +1495,10 @@ sidecar, fingerprint, kind), `executions`, `exec_per_sec`,
 `new_units_added`, `peak_rss_mb`, `corpus_dir`, `log`, `elapsed`, and the
 engine's final stats verbatim (libFuzzer's `-print_final_stats` block, or
 `afl-fuzz`'s `fuzzer_stats` file), with the common fields above parsed out
-of whichever it was.
+of whichever it was. *Not so in 0.1.0 (Stage 20, #145):* the result has
+`engine`, `stop_reason`, `findings`, `finding`, `elapsed`, `status`,
+`timed_out`, `artifact_dir`, `stdout` and `stderr`, as `?fuzz_file`
+documents; the parsed statistics and the final stats are after 0.1.0.
 `print()` never labels feature counts "paths". Findings are a distinct stop
 reason so CI cannot mistake one for success.
 
@@ -1805,6 +1831,7 @@ to C only if the benchmark says so.
 | `fuzz()` under the companion | `bridge.cpp` (companion) | **yes** | **no — exits the process** | no |
 | `fuzz_file()`, `fuzz_function()` | none in the caller | in the child, any engine | yes | no (`infrastructure`: no engine) |
 | `replay()`, `minimize()` | none in the caller | no — run-once in the child | yes | yes |
+| `sanitizer_options()`, `sanitizer_status()` | none | no | yes | yes (status: unknown) |
 | `preload_path()` (companion) | none | no | yes | no |
 | `forall()`, `draw_with()`, `assume()` (0.2.0, §17) | `fdp.c`; `counters.c` when the target is instrumented | no | yes | yes |
 | `as_harness()`, `law_roundtrip()`, `law_deterministic()`, `law_truncation()` (0.2.0, §17) | none in the caller | no | yes | yes |
@@ -1816,6 +1843,23 @@ calls interactively can take the session down, because both campaign modes of
 `fuzz()` refuse `interactive()`; and the CRAN package can be fully tested by
 `R CMD check` on a machine with no engine, because every engine-free row above
 is a real code path, not a stub.
+
+### Versions frozen at 0.1.0 (Stage 20, 2026-12-24)
+
+| Constant | Value | Recorded in |
+| --- | --- | --- |
+| `sidecar_schema_version` (`R/sidecar.R`) | 3 | the sidecar's and the coverage report's `schema` |
+| `instrumentation_version` (`R/plan.R`) | 2 | the sidecar's `instrumentation.version`, the manifest digest, `instrumentation_report()$version` |
+| `fingerprint_version` (`R/fingerprint.R`) | 2 | folded into the R-error fingerprint |
+| `sanitizer_report_version` (`R/sanitizer.R`) | 2 | folded into the sanitizer fingerprint |
+| `generator_version` (`R/objects.R`) | 1 | `r_object_spec$version` |
+
+The data provider, the AFL fork-server protocol (fds 198/199, the
+`ZF_FS_*` codes) and the companion interface (the `zufuzz_counter_region`
+and `zufuzz_set_cmp_hook` CCallables, `libfuzzer_engine()`'s formals) carry
+no version: they are frozen as 0.1.0 ships them, and whether to version
+them is open in #150. A change to any row above, or to an unversioned
+interface, is a NEWS entry and a version bump of its own.
 
 ### File responsibilities
 

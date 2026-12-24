@@ -44,6 +44,14 @@ reference:
       - replay
       - minimize
 
+  - title: Sanitizers
+    desc: >
+      The options a campaign over a sanitized R build needs, and whether the
+      runtime is really in the process.
+    contents:
+      - sanitizer_options
+      - sanitizer_status
+
   - title: Engines
     desc: >
       zufuzz contains no engine. These report which are installed and what

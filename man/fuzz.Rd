@@ -25,11 +25,15 @@ Its return value is ignored; an escaped error is a finding.}
 files are each run once. Defaults to the command line, so a harness run
 as \verb{Rscript harness.R corpus/} does the obvious thing.}
 
-\item{...}{Engine flags. Accepted and validated by the engine. Run-once
-reads one flag from \code{args}, libFuzzer's \code{-runs=N}: run at most N inputs.}
+\item{...}{Engine flags as named arguments, passed to libFuzzer as
+\code{-name=value} and validated by it. Under \code{"none"} and \code{"afl"} they are
+ignored: an AFL++ supervisor takes its flags on its own command line.
+Run-once reads one flag from \code{args}, libFuzzer's \code{-runs=N}: run at most
+N inputs.}
 
-\item{engine}{Which execution model to use. \code{"auto"} picks the best
-available, which with no engine installed is \code{"none"}.}
+\item{engine}{Which execution model to use. \code{"auto"} is \code{"afl"} under an
+attached AFL++ supervisor and \code{"none"} otherwise; the companion is used
+only when asked for by name.}
 
 \item{before_each}{A zero-argument function run before each input. Not
 counted as coverage.}

@@ -82,7 +82,8 @@ fuzz_file("harness.R", corpus = "corpus", time_limit = 60)
 ```
 
 `engine = "auto"` picks the best available: an attached supervisor if there is
-one, otherwise run-once.
+one, otherwise run-once. It never starts an `afl-fuzz` campaign on its own;
+`fuzz_file(engine = "afl")` does.
 
 The zufuzz.libfuzzer companion is asked for by name: with
 `fuzz(test_one_input, engine = "libfuzzer")` in the harness, `Rscript
@@ -94,12 +95,12 @@ is looking for.
 ## What you get
 
 ```r
-res <- fuzz_file("harness.R", corpus = "corpus", time_limit = 60)
+res <- fuzz_file("harness.R", corpus = "corpus", engine = "afl", time_limit = 60)
 res$stop_reason
 #> [1] "finding"
 
-res$finding$artifact
-#> [1] ".zufuzz/artifacts/crash-9c1185a5c5e9fc54612808977ee8f548b2258d31"
+basename(res$finding$artifact)
+#> [1] "crash-9c1185a5c5e9fc54612808977ee8f548b2258d31"
 ```
 
 Every finding is bytes on disk plus a JSON sidecar recording the condition,
@@ -112,7 +113,7 @@ Then confirm it in a fresh, uninstrumented process:
 ```r
 replay("harness.R", res$finding$artifact)
 #> <zufuzz replay> error
-#>   fingerprint 4a7d1ed414
+#>   fingerprint 4a7d1ed414c2
 #>   confirms the recorded finding
 ```
 
@@ -121,7 +122,7 @@ and shrink it without changing which bug it is:
 ```r
 minimize("harness.R", res$finding$artifact)
 #> <zufuzz minimize> 4096 -> 12 bytes in 141 run(s)
-#>   fingerprint 4a7d1ed414 (unchanged)
+#>   fingerprint 4a7d1ed414c2 (unchanged)
 ```
 
 That last property is the reason `minimize()` is not a wrapper around

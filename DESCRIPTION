@@ -1,6 +1,6 @@
 Package: zufuzz
 Title: Coverage-Guided Fuzzing for R Packages
-Version: 0.0.0.9001
+Version: 0.1.0
 Authors@R:
     person("Pedro", "Baltazar", , "pedrobtz@gmail.com",
            role = c("aut", "cre", "cph"))
@@ -14,6 +14,7 @@ Description: Instruments R code so that a coverage-guided fuzzing engine can
 License: MIT + file LICENSE
 Copyright: see file inst/COPYRIGHTS
 Encoding: UTF-8
+Language: en-US
 Roxygen: list(markdown = TRUE)
 Depends:
     R (>= 4.1)

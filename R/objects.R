@@ -21,8 +21,9 @@ object_types <- c("logical", "integer", "double", "character", "list", "NULL")
 #' Describe the objects a campaign should generate
 #'
 #' A declarative spec rather than a generator closure, so it can be printed,
-#' compared, and recorded in a finding's metadata -- which is what makes a
-#' crash report say what kind of object caused it.
+#' compared, saved beside a harness, and given back to [object_from()] to
+#' render a crash artifact as the object that caused it. A finding's sidecar
+#' does not record the spec; keep it with the harness.
 #'
 #' @param types Which types may be generated.
 #' @param max_len Longest vector or list to build, up to
@@ -31,8 +32,9 @@ object_types <- c("logical", "integer", "double", "character", "list", "NULL")
 #' @param validity `"strict"` builds only what base constructors produce.
 #'   `"nasty"` adds the values that are representable and legal but that most
 #'   code forgets: `NA` of every type, `NaN`, `±Inf`, `-0`, zero-length
-#'   vectors, names, encoding marks, and both ALTREP and materialized forms of
-#'   the same value. A crash at either level is a defect.
+#'   vectors, names and encoding marks. Every value is materialized: ALTREP
+#'   forms such as `1:10` are not generated in this release. A crash at
+#'   either level is a defect.
 #' @param names Whether generated vectors and lists may carry names.
 #' @return An `r_object_spec`.
 #' @export

@@ -1,4 +1,20 @@
-# zufuzz 0.0.0.9000
+# zufuzz 0.1.0
+
+First release.
+
+* Release readiness (roadmap Stage 20):
+  * `sanitizer_options()` and `sanitizer_status()` are exported: the
+    options a campaign over a sanitized R build needs, and whether a
+    sanitizer runtime is really in this process (#120).
+    `vignette("sanitizers")` uses them again.
+  * `instrument_package(recursive = TRUE)` no longer instruments base and
+    recommended packages it reaches through the dependency closure, as
+    `instrument_all()` already did not (#144).
+  * `?fuzz_file`, `?fuzz` and the README say what `engine = "auto"` does:
+    run-once, unless the harness is under an AFL++ supervisor; an AFL
+    campaign is asked for by name (#142). `?fuzz_file` and `?replay`
+    document their result fields, and `?r_object` no longer claims ALTREP
+    forms or a spec recorded in the sidecar (#145, #146).
 
 * Instrumentation reaches every copy of a package's closures that loading
   and attaching make (#135, #138):
@@ -30,9 +46,7 @@
   * The README and the Getting started vignette show how to run a harness
     under the companion, what comparison tracing does there, and that
     `engines()` does not look for the companion yet.
-  * `vignette("sanitizers")` no longer calls `sanitizer_options()` and
-    `sanitizer_status()`, which are internal; it gives the options as a
-    vector and says what `fuzz_file()` checks.
+  * `vignette("sanitizers")` says what `fuzz_file()` checks.
 
 * Sanitizer configurations (roadmap Stage 10):
   * A native finding gets a sidecar (schema 3): the `sanitizer` field holds

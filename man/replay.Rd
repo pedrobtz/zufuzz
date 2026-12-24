@@ -23,7 +23,22 @@ else.}
 zufuzz is in seconds.}
 }
 \value{
-A \code{zufuzz_replay}.
+A \code{zufuzz_replay}, a list with:
+\itemize{
+\item \code{outcome}: \code{"error"} (an R error escaped, and the child wrote its
+sidecar), \code{"sanitizer"} (a sanitizer report), \code{"signal"} (a death with
+no report), \code{"timeout"}, \code{"normal"} (the input ran to completion) or
+\code{"infrastructure"} (the harness did not run).
+\item \code{fingerprint}: this run's fingerprint, or \code{NULL}.
+\item \code{confirmed}: whether it equals \code{expected}, the fingerprint asked for.
+\item \code{condition}, \code{traceback}: for \code{"error"}, from the child's sidecar.
+\item \code{native}: for \code{"sanitizer"} and \code{"signal"}, the parsed report.
+\item \code{status}, \code{stderr}: the child's exit status and error output.
+\item \code{environment_mismatches}: how this session differs from the one the
+sidecar recorded (R version, platform, OS, package versions), and
+any recorded preload missing here.
+\item \code{harness}, \code{input}: the paths given.
+}
 }
 \description{
 Runs \verb{Rscript <harness> <input>}, which reaches \code{\link[=fuzz]{fuzz()}}'s run-once mode:

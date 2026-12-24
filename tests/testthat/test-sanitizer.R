@@ -172,6 +172,33 @@ test_that("the documented options are the ones design section 10 justifies", {
   expect_match(opts[["UBSAN_OPTIONS"]], "print_stacktrace=1")
 })
 
+test_that("the exported status has the fields its page documents (#120)", {
+  # The oracle is ?sanitizer_status: these six fields, in this order, and
+  # the options it carries are the exported sanitizer_options().
+  expect_true(all(
+    c("sanitizer_options", "sanitizer_status") %in%
+      getNamespaceExports("zufuzz")
+  ))
+  st <- zufuzz::sanitizer_status()
+  expect_named(
+    st,
+    c(
+      "sanitized",
+      "sanitizers",
+      "detectable",
+      "configured",
+      "evidence",
+      "options"
+    )
+  )
+  expect_identical(st$options, zufuzz::sanitizer_options())
+  expect_named(zufuzz::sanitizer_options(), c("ASAN_OPTIONS", "UBSAN_OPTIONS"))
+  # Without /proc nothing can be told, and that is never a "yes".
+  if (!st$detectable) {
+    expect_false(st$sanitized)
+  }
+})
+
 test_that("the runtime is detected from the process map, not from intent", {
   # Fixture maps files, so this runs on every platform rather than only where
   # /proc exists.
@@ -706,7 +733,10 @@ test_that("issue #113: a runtime inside the executable is evidence, its absence 
 test_that("issue #113: status counts a runtime linked into the executable", {
   skip_without_asan_program()
   plain_maps <- test_path("fixtures", "sanitizer", "maps-plain.txt")
-  linked <- sanitizer_status(maps = plain_maps, exe = compiled_program(TRUE))
+  linked <- read_sanitizer_status(
+    maps = plain_maps,
+    exe = compiled_program(TRUE)
+  )
   expect_true(linked$sanitized)
   expect_true(linked$detectable)
   expect_true("asan" %in% linked$sanitizers)
@@ -722,13 +752,16 @@ test_that("issue #113: status counts a runtime linked into the executable", {
   )))
 
   # Neither the map nor the program has one: unsanitized, and said so.
-  neither <- sanitizer_status(maps = plain_maps, exe = compiled_program(FALSE))
+  neither <- read_sanitizer_status(
+    maps = plain_maps,
+    exe = compiled_program(FALSE)
+  )
   expect_false(neither$sanitized)
   expect_true(neither$detectable)
   expect_identical(neither$sanitizers, character(0))
 
   # The map has one and the program does not: the map still counts.
-  mapped <- sanitizer_status(
+  mapped <- read_sanitizer_status(
     maps = test_path("fixtures", "sanitizer", "maps-sanitized.txt"),
     exe = compiled_program(FALSE)
   )
@@ -736,7 +769,7 @@ test_that("issue #113: status counts a runtime linked into the executable", {
   expect_identical(mapped$sanitizers, "asan")
 
   # No map to read: unknown, whatever the program holds.
-  unknown <- sanitizer_status(
+  unknown <- read_sanitizer_status(
     maps = tempfile("no-maps-"),
     exe = compiled_program(TRUE)
   )
