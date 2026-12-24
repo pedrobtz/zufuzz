@@ -99,7 +99,9 @@ fingerprint gate, and its answer is never trusted on its own.</p></dd>
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
-    <p>A <code>zufuzz_minimize</code>.</p>
+    <p>A <code>zufuzz_minimize</code>. Its <code>stats</code> give the sizes before and after,
+the fingerprint kept, the runs used, and <code>accelerator</code>: <code>"libfuzzer"</code> or
+<code>"afl-tmin"</code> when that minimizer's candidate was kept, otherwise <code>NA</code>.</p>
     </div>
 
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

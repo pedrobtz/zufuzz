@@ -56,4 +56,6 @@ minimize(
 
 ## Value
 
-A `zufuzz_minimize`.
+A `zufuzz_minimize`. Its `stats` give the sizes before and after, the
+fingerprint kept, the runs used, and `accelerator`: `"libfuzzer"` or
+`"afl-tmin"` when that minimizer's candidate was kept, otherwise `NA`.

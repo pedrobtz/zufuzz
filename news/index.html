@@ -41,6 +41,12 @@
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.0.0.9000" id="zufuzz-0009000">zufuzz 0.0.0.9000<a class="anchor" aria-label="anchor" href="#zufuzz-0009000"></a></h2>
 <ul><li>
+<p>Assurance (roadmap Stage 18):</p>
+<ul><li>
+<code>minimize(accelerate = TRUE)</code> no longer leaves a <code>.zufuzz/</code> directory in the working directory when it runs <code>afl-tmin</code>, and its <code>stats</code> name the accelerator whose candidate it kept (<code>accelerator</code>, <code>NA</code> for none) (<a href="https://github.com/pedrobtz/zufuzz/issues/66" class="external-link">#66</a>).</li>
+<li>The AFL edge map and both kinds of shared memory are checked against <code>afl-showmap</code>, and <code>dict</code>, <code>memory</code> and <code>power</code> against what <code>afl-fuzz</code> reports reading (<a href="https://github.com/pedrobtz/zufuzz/issues/56" class="external-link">#56</a>, <a href="https://github.com/pedrobtz/zufuzz/issues/65" class="external-link">#65</a>).</li>
+</ul></li>
+<li>
 <p>Documentation and the smoke campaign (roadmap Stage 11):</p>
 <ul><li>
 <code>fuzz-smoke.yaml</code> runs the toy harness under the zufuzz.libfuzzer companion as well as AFL++, and fails when the finding came from any engine but the one asked for, which is what a harness that fell back to run-once looks like.</li>
