@@ -81,7 +81,10 @@ test_that("each guided budget's executions fit in its wall time", {
   for (engine in names(bench_config$guided)) {
     b <- bench_config$guided[[engine]]
     rate <- bench_config$calibrated_exec_per_sec[[engine]]
-    expect_true(is.numeric(rate) && length(rate) == 1L && rate > 0, info = engine)
+    expect_true(
+      is.numeric(rate) && length(rate) == 1L && rate > 0,
+      info = engine
+    )
     expect_lte(b$execs, 0.8 * rate * b$seconds, label = engine)
   }
 })
