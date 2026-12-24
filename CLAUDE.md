@@ -55,7 +55,10 @@ Stage 9 (comparison tracing) is done (2026-12-10), and with it Gate B's
 engine half, recorded with a named deviation (roadmap). Stage 10 (sanitizer
 configurations and the Docker image) is done (2026-12-23), and so is Stage
 11 (documentation and the smoke campaign under both engines, 2026-12-24).
-Next, in order: finish 12, 17, Gate C, 18, 19, 20 (with companion E6), 21.
+Stage 17 (zutoml under the companion, and the guided-against-unguided
+comparison on it, `bench/zutoml/`) is done (2026-12-24): the arms reached
+the same sites, and only the guided arm found zutoml#58. Next, in order:
+finish 12, Gate C, 18, 19, 20 (with companion E6), 21.
 
 Verified 2026-12-08. The tool works end to end: it instruments R code, runs
 campaigns under AFL++ or run-once anywhere, writes crash artifacts with JSON
