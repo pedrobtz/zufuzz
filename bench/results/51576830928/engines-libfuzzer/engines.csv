@@ -1,0 +1,8 @@
+"engine","harness","arm","execs","seconds","exec_per_sec","engine_exec_per_sec","peak_rss_mb","timeouts","status","solved"
+"libfuzzer","empty","instrumented",1e+05,2.996,33379.6,50000,98,NA,0,FALSE
+"libfuzzer","branchy","instrumented",1e+05,186.448,536.3,537,98,NA,0,FALSE
+"libfuzzer","branchy","entry-only",1e+05,3.223,31026.1,33333,99,NA,0,FALSE
+"libfuzzer","dotcall","instrumented",1e+05,4.281,23361,25000,99,NA,0,FALSE
+"libfuzzer","dotcall","entry-only",1e+05,4.03,24817,33333,99,NA,0,FALSE
+"libfuzzer","package","instrumented",1e+05,15.416,6486.9,6666,107,NA,0,FALSE
+"libfuzzer","package","entry-only",1e+05,5.912,16914.7,20000,100,NA,0,FALSE

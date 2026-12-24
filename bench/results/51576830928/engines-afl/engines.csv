@@ -1,0 +1,8 @@
+"engine","harness","arm","execs","seconds","exec_per_sec","engine_exec_per_sec","peak_rss_mb","timeouts","status","solved"
+"afl","empty","instrumented",10003,43.27,231.2,243.76,0,0,0,FALSE
+"afl","branchy","instrumented",10000,584.312,17.1,17.19,0,0,0,FALSE
+"afl","branchy","entry-only",10000,549.391,18.2,18.29,0,0,0,FALSE
+"afl","dotcall","instrumented",10001,51.001,196.1,205.13,0,0,0,FALSE
+"afl","dotcall","entry-only",10000,450.035,22.2,22.34,0,0,0,FALSE
+"afl","package","instrumented",10000,54.649,183,191.68,0,0,0,FALSE
+"afl","package","entry-only",10000,59.804,167.2,173.78,0,0,0,FALSE

@@ -160,7 +160,7 @@ Stages 13–16 need no companion and are the work to do now; 9, 10, 12 and
 | 9 | [Comparison tracing (companion engine)](#stage-9--comparison-tracing-companion-engine) | full | [#26][i26] | [#111][i111] | 2026-12-10 |
 | 10 | [Sanitizer configurations and Docker image](#stage-10--sanitizer-configurations-and-docker-image) | full | [#27][i27] | [#121][i121] | 2026-12-23 |
 | 11 | [Documentation, CRAN preparation, CI smoke workflow](#stage-11--documentation-cran-preparation-ci-smoke-workflow) | quick | [#28][i28] | [#122][i122] | 2026-12-24 |
-| 12 | [Benchmarks](#stage-12--benchmarks) | quick | [#29][i29] | | partly |
+| 12 | [Benchmarks](#stage-12--benchmarks) | quick | [#29][i29] | [#123][i123] | 2026-12-24 |
 | 13 | [Native correctness: fork server, map and provider](#stage-13--native-correctness-fork-server-map-and-provider) | full | [#84][i84] | [#94][i94] | 2026-12-09 |
 | 14 | [R-layer correctness: fingerprints, minimize and instrumentation](#stage-14--r-layer-correctness-fingerprints-minimize-and-instrumentation) | quick | [#85][i85] | [#96][i96] | 2026-12-09 |
 | 15 | [Native checks: alloc-failure, mutation and fuzzing zufuzz](#stage-15--native-checks-alloc-failure-mutation-and-fuzzing-zufuzz) | quick | [#86][i86] | [#99][i99] | 2026-12-09 |
@@ -172,8 +172,8 @@ Stages 13–16 need no companion and are the work to do now; 9, 10, 12 and
 | 21 | [Review](#stage-21--review) | full | [#91][i91] | |  |
 <!-- markdownlint-enable MD013 MD060 -->
 
-Gate B (partly passed), Gate C and the companion track (E0–E3, Gate A,
-Track N) are below.
+Gate B and Gate C (each passed with a named deviation), and the companion
+track (E0–E3, Gate A, Track N), are below.
 
 ## Stage 0 — Package foundation, CRAN-shaped
 
@@ -1042,7 +1042,9 @@ Deviations (2026-12-24), neither changing scope or the API:
   gives the published numbers within the stated spread.
 
 **Depends on:** Stage 11
-**Status:** [~] overhead measured; guided-vs-unguided waits on the companion
+**Status:** [x] results recorded (2026-12-24). Guided against unguided
+reproduces under both engines; the per-execution rates do not reproduce
+within the stated spread across runners (below)
 
 Overhead, from `bench/overhead.R` (macOS, R 4.5.2, x86_64, 15 repetitions,
 median):
@@ -1077,12 +1079,79 @@ an earlier version got it wrong:
   Printing 12x there invited precisely the wrong conclusion, so non-comparable
   rows report absolute cost only.
 
-Still outstanding: guided vs unguided over >= 30 predeclared seeds at equal
-budget, per-engine execution overhead (in-process vs worker), and sustained-run
-RSS. The guided-vs-unguided comparison has two arms: the companion, and
-AFL++ against an unguided AFL++ run (`afl-fuzz -n`, or the harness with
-`ZUFUZZ_NO_INSTRUMENT=1`) at equal `-E`, the arm Gate B moved here
-(2026-12-10).
+**Guided against unguided, per-execution cost and RSS (2026-12-24).**
+Dispatched `bench.yaml` runs
+[51576845141](https://github.com/pedrobtz/zufuzz/actions/runs/51576845141)
+and [51576830928](https://github.com/pedrobtz/zufuzz/actions/runs/51576830928)
+on `352e25e`, the head of pull request [#123][i123]. Their
+CSVs, manifests, metrics and analyses are in `bench/results/`, the logs in
+the runs' `bench-*` artifacts.
+
+- **Guided against unguided** (`bench/guided.R` on
+  `bench/harnesses/nested.R`, a four-byte nested prefix from the seed
+  `aaaa`): 30 predeclared seeds per arm and engine, each campaign to its
+  first finding or the wall-time budget, the equal-execution verdict read
+  at the execution budget from the same run (`bench/config.R` says why
+  that is the run `-runs`/`-E` would have made). Medians are over all 30
+  campaigns, an unsolved one counted as never; run 51576845141 first,
+  51576830928 in brackets:
+
+  <!-- markdownlint-disable MD013 -->
+  | engine | budget | arm | solved within executions | solved within wall time | median executions to solve | median seconds to solve | exec/s |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | libFuzzer | 200,000 executions, 60 s | guided | 29 (29) | 30 (30) | 60,820.5 (60,820.5) | 7.2 (8.2) | 7,120 (6,990) |
+  | libFuzzer | 200,000 executions, 60 s | unguided | 0 (0) | 0 (0) | never | never | 35,700 (34,100) |
+  | AFL++ | 15,000 executions, 900 s | guided | 21 (22) | 25 (23) | 9,275 (9,275) | 396 (458) | 23.7 (21.0) |
+  | AFL++ | 15,000 executions, 900 s | unguided | 0 (0) | 0 (0) | never | never | 281 (294) |
+  <!-- markdownlint-enable MD013 -->
+
+  An unguided libFuzzer campaign made between 1.55 and 3.67 million
+  executions in its 60 s, an unguided AFL++ one between 210,000 and
+  460,000 in its 900 s; none solved. Per engine, guided against unguided:
+  A12 on seconds to solve 1.0 (1.0) under libFuzzer and 0.92 (0.88) under
+  AFL++, one-sided Fisher p on the solved counts below 10^-8 in every
+  cell. The median executions to solve are identical across the runs
+  because the engines' decisions depend on the seed, not on the machine;
+  only the seconds move. Under AFL++ the guided arm runs at a twelfth to
+  a fourteenth of the unguided arm's rate ([#125][i125]) and still wins
+  on wall time.
+
+  nested.R is a toy: a 2^-32 target that blind mutation essentially
+  never hits. It shows that the feedback steers both engines, not by how
+  much guidance helps on real code.
+- **Per-execution cost** (`bench/engines.R`, seed 1, 100,000 executions
+  under libFuzzer and 10,000 under AFL++; `entry-only` instruments the
+  harness's entry alone), executions per second:
+
+  <!-- markdownlint-disable MD013 -->
+  | harness | libFuzzer instrumented | libFuzzer entry-only | AFL++ instrumented | AFL++ entry-only |
+  | --- | --- | --- | --- | --- |
+  | empty | 53,247 (33,380) | — | 370 (231) | — |
+  | branchy | 885 (536) | 48,711 (31,026) | 19.9 (17.1) | 22.4 (18.2) |
+  | dotcall | 38,686 (23,361) | 39,593 (24,817) | 290 (196) | 25.4 (22.2) |
+  | package | 10,100 (6,487) | 27,367 (16,915) | 259 (183) | 240 (167) |
+  <!-- markdownlint-enable MD013 -->
+
+  On branch-heavy R under libFuzzer, instrumentation costs about 55x
+  (58x), against the 3.9x of the probe row above: most of the cost is
+  outside the probes ([#129][i129]). Under AFL++ even the empty harness
+  runs about 140 times slower than under libFuzzer: the worker protocol's
+  cost, which [#102][i102] put at about 90 ms an execution outside the
+  target on zutoml. `dotcall`'s entry-only arm is slower than its
+  instrumented one under AFL++, which #129 should also explain.
+- **Sustained-run RSS** (`package`, instrumented, 600 s): no growth under
+  AFL++ (75 MB throughout), 0.48 MB (0.83 MB) under libFuzzer, after the
+  first 60 s.
+- **Reproduction.** `Rscript bench/analyse.R --compare=` over the two
+  runs (`bench/results/reproduction.md`): 22 of 32 metrics within
+  `bench/config.R`'s spread, and the script exits 1. All 16
+  guided-against-unguided metrics and both RSS metrics are within it; 10
+  of the 14 per-execution rates are not. The runs landed on different
+  runners (Intel Xeon Platinum 8573C and AMD EPYC 9V45 against AMD EPYC
+  7763 and 9V74, from the manifests), and the second is 36–40% slower on
+  every libFuzzer row, the empty harness included. Ratios within a run
+  agree (branchy, instrumented against entry-only: 55x and 58x). A rate
+  spread that holds across GitHub's runner types is not settled here.
 
 Work per design §14: `bench/` harnesses (empty, branch-heavy R, thin `.Call`,
 one real package); probe, provider, and per-execution overhead measured
@@ -1564,7 +1633,48 @@ artifacts. Pull request [#126][i126]. The decisions are in design §14
 ## Gate C — Useful exploration
 
 **Depends on:** Stages 12, 17
-**Status:** [ ] not passed
+**Status:** [x] passed, with a named deviation (2026-12-24) — guidance is
+shown on branch-heavy R under both engines; on zutoml it found the one
+defect but added no coverage. Profiling the probe and protocol cost moves
+to after 0.1.0 ([#129][i129])
+
+Evidence, from the stages' recorded runs rather than a new one:
+
+- *Wall-time advantage on branch-heavy R, under at least one engine.* Met
+  under both (Stage 12, `bench/results/`, runs 51576845141 and
+  51576830928). On `bench/harnesses/nested.R`, over 30 predeclared seeds
+  per arm: under libFuzzer the guided arm solved 30 of 30 within 60 s
+  (29 within 200,000 executions), median 7.2 s (8.2 s in the second run),
+  and the unguided arm 0 of 30 in about 1.6 to 3.7 million executions a
+  campaign; under AFL++ the guided arm solved 25 (23) of 30 within 900 s,
+  median 396 s (458 s), and the unguided arm 0 of 30. The median
+  executions to solve are the same in both runs (60,820.5 and 9,275), and
+  every guided-against-unguided metric reproduces. nested.R is a 2^-32
+  toy, so this shows that guidance works, not by how much.
+- *Meaningful coverage beyond wrapper entry in the real package.* Met by
+  the letter (Stage 17, `bench/zutoml/results/`). Both arms reach 69 of
+  zutoml's 575 R sites, past the entry point, from the toml-test corpus,
+  and 64 from the one document `a = 1`; every campaign of a cell reaches
+  the same sites, so A12 is 0.5 throughout
+  (`bench/zutoml/results/51598626054/`). zutoml's parser is C, which
+  zufuzz does not instrument. The guided arm found
+  [zutoml#58][zt58] in 5 of its 120 toml-test campaigns (seeds 7, 24 and
+  26), the unguided arm in none of its 120 (one-sided Fisher p ≈ 0.03),
+  although in the equal-wall-time campaigns it made about 17 times the
+  executions.
+
+**Deviation (2026-12-24).** On zutoml, guidance added no coverage: both
+arms reach every site the harness can reach, because the parser is C. The
+real-package condition is met by coverage past the entry point and by a
+finding (zutoml#58) that only the guided arm made, with about a
+seventeenth of the unguided arm's executions. A coverage advantage on a
+real package is not shown. A second Gate C harness, a package whose input
+handling is branchy R code, is named after 0.1.0 ([#130][i130]); zutoml
+stays the target for Gate N once native coverage exists. The cost a
+guided execution pays (about 3.4 ms against 0.22 ms unguided on zutoml,
+and 55x on Stage 12's branch-heavy fixture against the probes' 3.9x) is
+profiled after 0.1.0, before anything touches mutation or scheduling
+([#129][i129]). Decided by the maintainer, 2026-12-24.
 
 Pass when guided search shows a wall-time advantage on branch-heavy R code
 under at least one engine and discovers meaningful coverage beyond wrapper
@@ -2020,4 +2130,8 @@ Each is covered by deterministic automated tests, and items 1, 2, 4, 5, 9, and
 [i122]: https://github.com/pedrobtz/zufuzz/pull/122
 [i126]: https://github.com/pedrobtz/zufuzz/pull/126
 [i127]: https://github.com/pedrobtz/zufuzz/issues/127
+[i123]: https://github.com/pedrobtz/zufuzz/pull/123
+[i125]: https://github.com/pedrobtz/zufuzz/issues/125
+[i129]: https://github.com/pedrobtz/zufuzz/issues/129
+[i130]: https://github.com/pedrobtz/zufuzz/issues/130
 [zt58]: https://github.com/pedrobtz/zutoml/issues/58
