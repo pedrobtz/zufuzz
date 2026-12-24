@@ -754,6 +754,13 @@ test_that("the edge-map helpers follow AFL's formula on a hand-worked run", {
   path <- withr::local_tempfile()
   writeLines(c("000010:1", "000002:2", "000000:255"), path)
   expect_identical(read_showmap(path), c(`0` = 255L, `2` = 2L, `10` = 1L))
+  # afl-showmap prints map[0] less one, AFL++'s sign of life.
+  expect_identical(
+    afl_showmap_view(c(`0` = 1L, `2` = 2L)),
+    c(`2` = 2L)
+  )
+  expect_identical(afl_showmap_view(c(`0` = 3L)), c(`0` = 2L))
+  expect_identical(afl_showmap_view(c(`5` = 1L)), c(`5` = 1L))
 })
 
 expect_showmap_matches_counters <- function(showmap) {
@@ -767,7 +774,7 @@ expect_showmap_matches_counters <- function(showmap) {
     expect_true(all(sites$hits == 1L), info = name)
     expect_identical(
       shown$maps[[name]],
-      afl_edge_map(sort(sites$id)),
+      afl_showmap_view(afl_edge_map(sort(sites$id))),
       info = paste(name, shown$run$stdout, shown$run$stderr)
     )
   }

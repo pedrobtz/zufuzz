@@ -78,6 +78,17 @@ afl_edge_map <- function(ids, map_size = 65536L) {
   stats::setNames(as.integer(counts), names(counts))
 }
 
+# What afl-showmap prints for a map: every entry but one as it is. AFL++'s
+# own instrumentation sets map[0] in every run as a sign of life, so
+# afl-showmap takes one off it before printing (afl-showmap.c,
+# `trace_bits[0] -= 1`), and an entry left at 0 is not printed.
+afl_showmap_view <- function(map) {
+  if ("0" %in% names(map)) {
+    map[["0"]] <- map[["0"]] - 1L
+  }
+  map[map > 0L]
+}
+
 # afl-showmap -r output, one "index:count" line per entry the map holds, as
 # the same named integer vector.
 read_showmap <- function(path) {
