@@ -62,7 +62,11 @@ guided-against-unguided results are recorded (2026-12-24, `bench/results/`),
 and Gate C passed with a named deviation the same day: guidance works on
 branch-heavy R under both engines, but added no coverage on zutoml, whose
 parser is C (#129 profiles the cost, #130 names a second harness, both
-after 0.1.0). Next, in order: 18, 19, 20 (with companion E6), 21.
+after 0.1.0). Stage 18 (Assurance) is done (2026-12-24): the AFL gaps
+are closed against real afl-showmap, afl-fuzz and afl-tmin, Gate B's
+differential runs in `gate-b.yaml`, and #95 and #98 moved after 0.1.0;
+issue #135 (the attached package's exports are not instrumented) is open.
+Next, in order: 19, 20 (with companion E6), 21.
 
 Verified 2026-12-08. The tool works end to end: it instruments R code, runs
 campaigns under AFL++ or run-once anywhere, writes crash artifacts with JSON
@@ -405,9 +409,11 @@ The shared workflows this package calls:
 
 - `R-CMD-check.yaml`: `r-cmd-check.yml` with `nosuggests` on, and a second
   job, `afl-engine`, the only leg with a real engine: one Ubuntu leg whose
-  `pre-install` (`tools/ci/install-afl.sh`) installs AFL++ from apt, so the
-  `engine_available("afl")` tests execute. Every other leg has no engine,
-  the configuration CRAN checks in.
+  `pre-install` (`tools/ci/install-afl-engine.sh`) installs AFL++ from apt,
+  so the `engine_available("afl")` tests execute, and builds the same
+  release's `afl-showmap` with POSIX shared memory, which
+  `ZUFUZZ_AFL_SHOWMAP_POSIX` names for the edge-map test. Every other leg
+  has no engine, the configuration CRAN checks in.
 - `native-checks.yml`: `sanitizers.yml`, `valgrind.yml`, `lto.yml`,
   `gctorture.yml`, `rchk.yml`, `analyzers.yml` and `cran-special.yml` over
   the four C files.
@@ -464,6 +470,10 @@ The package's own, each gated by `changes.yml`:
   plain (`run.R --engine=libfuzzer`), and `compare` runs Gate C's
   guided-against-unguided comparison (`bench/zutoml/`, 30 seeds over six
   jobs). zutoml is not a dependency of zufuzz in either direction.
+- `gate-b.yaml`: Gate B's differential (`bench/gate-b-packages.R`) over
+  digest, withr, glue and vctrs, each of which must show no difference
+  instrumented, and withr and digest with a planted defect, each of which
+  must show one; on dispatch, weekly and in the full profile only.
 
 zufuzz's weekly slot is Saturday 13:00 UTC: R-CMD-check at 13:29,
 coverage at 13:41, native-checks at 13:59, each in the full profile. Run the
