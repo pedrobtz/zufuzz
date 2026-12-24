@@ -276,8 +276,11 @@ inline void number_in_range(Pair &p, double lo, double hi, Tally &t) {
         t.checks[M_NUMBER_IN_RANGE]++;
         return;
     }
-    double range = z_split ? (b / 2.0 - a / 2.0) * 2 : b - a;
-    double tol = range * 0x1p-51 + 4 * ulp(std::fmax(std::fabs(a), std::fabs(b)));
+    // A split range is wider than DBL_MAX, so its tolerance is taken from
+    // the half: doubling the half first made it Inf, and then any value in
+    // [a, b] passed (a mutant that summed the halves survived, #133).
+    double scaled = z_split ? (b / 2.0 - a / 2.0) * 0x1p-50 : (b - a) * 0x1p-51;
+    double tol = scaled + 4 * ulp(std::fmax(std::fabs(a), std::fabs(b)));
     if (!(std::fabs(got - want) <= tol)) {
         fail(p.in, "consume_number_in_range(%.17g, %.17g) = %.17g, LLVM %.17g",
              a, b, got, want);
@@ -375,19 +378,27 @@ inline std::vector<uint8_t> utf8_reference(const uint8_t *s, size_t n) {
 }
 
 inline void utf8(const Input &in, const uint8_t *s, size_t n, Tally &t) {
-    // The input is followed by continuation bytes, so a filter that reads
-    // past its end keeps bytes the reference does not, even in a build
-    // without ASan (mutation testing).
-    std::vector<uint8_t> padded(s, s + n);
-    padded.insert(padded.end(), 4, 0xbf);
-    std::vector<uint8_t> got(n + 5);
-    size_t kept = zf_utf8_filter(padded.data(), n, got.data());
+    // The input is followed by bytes a filter that reads past its end would
+    // keep, so the read shows even in a build without ASan (mutation
+    // testing): continuation bytes for a sequence that reads its tail past
+    // the end, and an ASCII byte for a loop that reads one lead byte past it
+    // (#134), which drops a stray continuation byte.
     std::vector<uint8_t> want = utf8_reference(s, n);
-    if (kept != want.size() || (kept && std::memcmp(got.data(), want.data(), kept))) {
-        fail(in, "the UTF-8 filter kept %zu bytes, the RFC 3629 decoder %zu",
-             kept, want.size());
+    const uint8_t pads[] = {0xbf, 'A'};
+    for (uint8_t pad : pads) {
+        std::vector<uint8_t> padded(s, s + n);
+        padded.insert(padded.end(), 4, pad);
+        std::vector<uint8_t> got(n + 5);
+        size_t kept = zf_utf8_filter(padded.data(), n, got.data());
+        if (kept != want.size() ||
+            (kept && std::memcmp(got.data(), want.data(), kept))) {
+            fail(in,
+                 "the UTF-8 filter kept %zu bytes, the RFC 3629 decoder %zu "
+                 "(input followed by 0x%02x)",
+                 kept, want.size(), pad);
+        }
     }
-    t.d7_dropped += n - kept;
+    t.d7_dropped += n - want.size();
 }
 
 inline void string(Pair &p, double n, Tally &t) {
