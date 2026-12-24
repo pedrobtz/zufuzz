@@ -2,6 +2,35 @@
 
 ## zufuzz 0.0.0.9000
 
+- Sanitizer configurations (roadmap Stage 10):
+
+  - A native finding gets a sidecar (schema 3): the `sanitizer` field
+    holds the report’s kind, category, `SUMMARY:` line and frames, the
+    exit status and signal, and the sanitizer options and preload in
+    effect, read from the campaign’s log under the in-process engine or
+    from one re-run of the artifact under AFL++. The log is saved beside
+    it as `crash-<sha1>.log`, and a bare signal has no fingerprint.
+  - [`replay()`](https://pedrobtz.github.io/zufuzz/reference/replay.md)
+    runs a native finding under the options it recorded, and says when a
+    recorded preload is missing.
+  - [`minimize()`](https://pedrobtz.github.io/zufuzz/reference/minimize.md)
+    refuses a sanitizer finding with the reason, instead of reporting
+    that it no longer reproduces
+    ([\#119](https://github.com/pedrobtz/zufuzz/issues/119)).
+  - `fuzz_file(engine = "afl")` adds `symbolize=0` and
+    `abort_on_error=1` to the sanitizer options it gives `afl-fuzz`,
+    which refused to start on the documented ones
+    ([\#101](https://github.com/pedrobtz/zufuzz/issues/101)).
+  - A clang-built sanitized R, whose runtime is linked into its
+    executable, is read as sanitized
+    ([\#113](https://github.com/pedrobtz/zufuzz/issues/113)).
+  - `docker/Dockerfile` builds the reference image on
+    `rocker/r-devel-ubsan-clang`, with AFL++, the zufuzz.libfuzzer
+    companion and a native fixture; `docker/verify-image.R` checks the
+    worker path and both companion configurations in it.
+    `use_sigaltstack=0` is not needed, and turns a stack overflow into a
+    bare signal.
+
 - Comparison tracing (roadmap Stage 9). Within instrumented closures,
   `==`, `!=`, [`identical()`](https://rdrr.io/r/base/identical.html),
   `%in%`, [`startsWith()`](https://rdrr.io/r/base/startsWith.html),

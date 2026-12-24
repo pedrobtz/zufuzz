@@ -128,22 +128,38 @@ be preloaded or injected.</p>
 <li>
 <code>rocker/r-devel-san</code> — GCC, ASan + UBSan</li>
 <li>
-<code>rocker/r-devel-ubsan-clang</code> — Clang, UBSan</li>
+<code>rocker/r-devel-ubsan-clang</code> — Clang, ASan + UBSan, with
+the runtime linked into R’s executable</li>
 <li>
 <code>wch1/r-debug</code> — supplies <code>RDsan</code> and
 <code>RDcsan</code> binaries</li>
 </ul>
+<p>zufuzz’s own <code>docker/Dockerfile</code> builds on
+<code>rocker/r-devel-ubsan-clang</code> and adds AFL++, the
+zufuzz.libfuzzer companion and a native fixture with one deliberate
+defect of each kind; <code>docker/verify-image.R</code> is the
+end-to-end check of everything on this page, run in CI.</p>
 <p>Install your target package <em>inside</em> the image, so it is
 compiled with the same instrumentation, then run the campaign as
 usual:</p>
-<div class="sourceCode" id="cb1"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" tabindex="-1"></a><span class="va">ASAN_OPTIONS</span><span class="op">=</span>detect_leaks=0:alloc_dealloc_mismatch=0:allocator_may_return_null=1:abort_on_error=1 <span class="dt">\</span></span>
-<span id="cb1-2"><a href="#cb1-2" tabindex="-1"></a><span class="va">UBSAN_OPTIONS</span><span class="op">=</span>print_stacktrace=1:halt_on_error=1 <span class="dt">\</span></span>
+<div class="sourceCode" id="cb1"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" tabindex="-1"></a><span class="va">ASAN_OPTIONS</span><span class="op">=</span>detect_leaks=0:alloc_dealloc_mismatch=0:allocator_may_return_null=1:abort_on_error=1:symbolize=0 <span class="dt">\</span></span>
+<span id="cb1-2"><a href="#cb1-2" tabindex="-1"></a><span class="va">UBSAN_OPTIONS</span><span class="op">=</span>print_stacktrace=1:halt_on_error=1:abort_on_error=1 <span class="dt">\</span></span>
 <span id="cb1-3"><a href="#cb1-3" tabindex="-1"></a><span class="ex">afl-fuzz</span> <span class="at">-i</span> corpus <span class="at">-o</span> out <span class="at">--</span> Rscript harness.R</span></code></pre></div>
-<p><code>zufuzz::sanitizer_options()</code> returns those two strings,
-so you can pass them to a child rather than retyping them:</p>
+<p><code>sanitizer_options()</code> returns the documented set, so you
+can pass it to a child rather than retyping it:</p>
 <div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/fuzz_file.html">fuzz_file</a></span><span class="op">(</span><span class="st">"harness.R"</span>, corpus <span class="op">=</span> <span class="st">"corpus"</span>, engine <span class="op">=</span> <span class="st">"afl"</span>,</span>
 <span>          env <span class="op">=</span> <span class="fu">sanitizer_options</span><span class="op">(</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
+<p>The two additions in the shell line are AFL++’s.
+<code>afl-fuzz</code> refuses to start when <code>ASAN_OPTIONS</code>
+lacks <code>symbolize=0</code>, and records nothing when UBSan exits
+with status 1 instead of aborting. <code><a href="../reference/fuzz_file.html">fuzz_file()</a></code> adds both to
+the environment it gives <code>afl-fuzz</code>, and to nothing else:
+<code><a href="../reference/replay.html">replay()</a></code> and the re-run that describes a finding stay
+symbolized, because a fingerprint needs function names.</p>
+<p>AFL++ steers by R’s branches only. A prefix that only the native code
+checks is invisible to it, and AFL++’s trimming will cut it out of a
+seed; keep such seeds whole with <code>AFL_DISABLE_TRIM=1</code>.</p>
 <div class="section level3">
 <h3 id="why-each-option">Why each option<a class="anchor" aria-label="anchor" href="#why-each-option"></a>
 </h3>
@@ -185,19 +201,33 @@ like a clean run.</p>
 <span><span class="co">#&gt;   sanitized (asan)</span></span>
 <span><span class="co">#&gt;    - runtime mapped into this process: asan</span></span></code></pre></div>
 <p><code>sanitized</code> is <code>TRUE</code> only when the runtime is
-actually mapped into the process — read from
-<code>/proc/self/maps</code>. Build flags and <code>LD_PRELOAD</code>
-are reported as evidence but never counted as proof: they say what was
-asked for, not what happened. On platforms with no <code>/proc</code>,
-the status says <code>unknown</code> rather than guessing in either
-direction.</p>
+actually in the process: mapped as a library, read from
+<code>/proc/self/maps</code>, or linked into the R executable that is
+mapped there. Clang links its runtime into the program, so a clang-built
+sanitized R maps no <code>libasan</code>; its executable names the
+runtime’s entry points instead, and the status says
+<code>runtime linked into the R executable</code>. Build flags and
+<code>LD_PRELOAD</code> are reported as evidence but never counted as
+proof: they say what was asked for, not what happened. On platforms with
+no <code>/proc</code>, the status says <code>unknown</code> rather than
+guessing in either direction.</p>
 </div>
 <div class="section level2">
 <h2 id="what-a-native-finding-looks-like">What a native finding looks like<a class="anchor" aria-label="anchor" href="#what-a-native-finding-looks-like"></a>
 </h2>
 <p>A sanitizer abort kills the process outright, so no R code runs
 afterwards and there is no R condition to record. zufuzz rebuilds the
-finding from the log:</p>
+finding from the log. Each <code>crash-</code> artifact a campaign
+leaves without a sidecar gets one: from the campaign’s own log under the
+in-process engine, where libFuzzer names the artifact after the report,
+and from one re-run of the artifact under AFL++, which keeps none of its
+target’s output. The sidecar’s <code>sanitizer</code> field holds the
+report’s kind, category, <code>SUMMARY:</code> line and frames, the exit
+status and signal, and the sanitizer options and preload in effect; the
+log itself is saved beside the artifact as
+<code>crash-&lt;sha1&gt;.log</code>. <code><a href="../reference/replay.html">replay()</a></code> runs under
+the recorded options, and says so when a recorded preload is missing
+here:</p>
 <div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">res</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/replay.html">replay</a></span><span class="op">(</span><span class="st">"harness.R"</span>, <span class="st">"crash-9c1185a5..."</span><span class="op">)</span></span>
 <span><span class="va">res</span><span class="op">$</span><span class="va">outcome</span></span>
@@ -219,8 +249,12 @@ fingerprint that follows them would match nothing and gate nothing.</p>
 <div class="section level2">
 <h2 id="findings-that-cannot-be-minimized">Findings that cannot be minimized<a class="anchor" aria-label="anchor" href="#findings-that-cannot-be-minimized"></a>
 </h2>
-<p><code><a href="../reference/minimize.html">minimize()</a></code> refuses two kinds of native finding, and the
-refusal is the correct answer rather than a limitation:</p>
+<p><code><a href="../reference/minimize.html">minimize()</a></code> confirms each smaller candidate by the
+fingerprint of an R error, so it does not minimize sanitizer findings in
+this release; it says so rather than reporting that the finding no
+longer reproduces. Two kinds of native finding it would refuse in any
+case, and the refusal is the correct answer rather than a
+limitation:</p>
 <ul>
 <li>
 <strong>A bare signal with no report.</strong> Nothing describes the
@@ -235,6 +269,19 @@ not take effect.</li>
 </ul>
 <p>The artifact is still saved in both cases. It is a real input that
 killed a real process, and it is worth keeping.</p>
+</div>
+<div class="section level2">
+<h2 id="use_sigaltstack0-is-not-needed">
+<code>use_sigaltstack=0</code> is not needed<a class="anchor" aria-label="anchor" href="#use_sigaltstack0-is-not-needed"></a>
+</h2>
+<p>Ruzzy’s documented options include <code>use_sigaltstack=0</code>,
+because Ruby installs a signal stack of its own. R installs one only for
+its own SIGSEGV handler, and zufuzz starts every child with
+<code>R_NO_SEGV_HANDLER=1</code>, so neither is there. Measured in
+zufuzz’s image: a heap overflow is reported the same either way, and a
+stack overflow is reported as <code>stack-overflow</code> with ASan’s
+default and is a bare SIGSEGV, with no report, with
+<code>use_sigaltstack=0</code>. Leave it out.</p>
 </div>
 <div class="section level2">
 <h2 id="what-sanitizers-will-not-catch-in-r">What sanitizers will not catch in R<a class="anchor" aria-label="anchor" href="#what-sanitizers-will-not-catch-in-r"></a>
@@ -290,6 +337,14 @@ ordinary R error — already a finding.</li>
 </table>
 <p>Parsing, fingerprinting and refusing to minimize are pure R and work
 everywhere, including on a report captured on another machine.</p>
+<p>The in-process companion, zufuzz.libfuzzer, runs in a sanitized R too
+(Configuration A), but on a clang-built one it can only detect: the
+runtime in R’s executable defines the coverage callbacks a target’s
+counters bind to, ahead of anything preloaded, so no native coverage
+reaches libFuzzer. The companion’s startup check says so in as many
+words. With R’s branches the only guide, libFuzzer’s input reduction
+cuts a prefix only the native code checks out of a seed, as AFL++’s
+trimming does; pass <code>reduce_inputs = 0</code>.</p>
 <p>Stock R plus a sanitized target package (Configuration B) needs the
 runtime preloaded ahead of R, the way Atheris ships
 <code>asan_with_fuzzer.so</code>, and runs under the in-process
