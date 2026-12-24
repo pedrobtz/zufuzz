@@ -1,0 +1,40 @@
+INFO: zufuzz: reset to SIG_DFL: SIGSEGV SIGILL SIGBUS SIGINT SIGUSR1 SIGUSR2; had a handler: SIGINT SIGUSR1 SIGUSR2
+WARNING: Failed to find function "__sanitizer_acquire_crash_state".
+WARNING: Failed to find function "__sanitizer_print_stack_trace".
+WARNING: Failed to find function "__sanitizer_set_death_callback".
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 7
+INFO: Loaded 1 modules   (16 inline 8-bit counters): 16 [0x5612a4c1e570, 0x5612a4c1e580), 
+INFO: Loaded 1 PC tables (16 PCs): 16 [0x5612a7699cf0,0x5612a7699df0), 
+INFO:        1 files found in /tmp/RtmpQ3x9Lk/bench-campaign-1a2b3c4d5e6f/corpus
+INFO: -max_len is not provided; libFuzzer will not generate inputs larger than 4096 bytes
+INFO: seed corpus: files: 1 min: 4b max: 4b total: 4b rss: 87Mb
+#2	INITED cov: 5 ft: 5 corp: 1/4b exec/s: 0 rss: 88Mb
+#1024	REDUCE cov: 8 ft: 8 corp: 2/5b lim: 4 exec/s: 0 rss: 89Mb L: 1/1 MS: 2 ChangeByte-EraseBytes-
+#3110	NEW    cov: 11 ft: 11 corp: 3/8b lim: 33 exec/s: 0 rss: 90Mb L: 3/3 MS: 3 InsertByte-ChangeBit-CopyPart-
+==zufuzz== Uncaught R error
+  classes:     simpleError, error, condition
+  message:     zufuzz bench: reached the nested prefix
+  call:        classify/1
+  raised by:   stop("zufuzz bench: reached the nested prefix")
+  fingerprint: d1960dc3af7344f02ed9c850c50de357b43fa586
+  artifact:    /tmp/RtmpQ3x9Lk/bench-campaign-1a2b3c4d5e6f/artifacts/crash-2f1c7a3e4c9b5d60a8e1f2b3c4d5e6f708192a3b
+  traceback:
+    test_one_input(bytes)
+    entry(data)
+    classify(data)
+    stop("zufuzz bench: reached the nested prefix")
+==4711== ERROR: libFuzzer: deadly signal
+NOTE: libFuzzer has rudimentary signal handlers.
+      Combine libFuzzer with AddressSanitizer or similar for better crash reports.
+SUMMARY: libFuzzer: deadly signal
+MS: 2 InsertByte-ChangeByte-; base unit: 6e1b9d1b2c0f3a4e5d6c7b8a9f0e1d2c3b4a5968
+0x7a,0x75,0x66,0x7a,0x0a,
+zufz\012
+artifact_prefix='/tmp/RtmpQ3x9Lk/bench-campaign-1a2b3c4d5e6f/artifacts/'; Test unit written to /tmp/RtmpQ3x9Lk/bench-campaign-1a2b3c4d5e6f/artifacts/crash-2f1c7a3e4c9b5d60a8e1f2b3c4d5e6f708192a3b
+Base64: enVmego=
+stat::number_of_executed_units: 26217
+stat::average_exec_per_sec:     4369
+stat::new_units_added:          4
+stat::slowest_unit_time_sec:    0
+stat::peak_rss_mb:              91

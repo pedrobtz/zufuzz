@@ -50,3 +50,27 @@ test_that("fuzzer_stats is read as named numbers, the version as text", {
   expect_identical(s$afl_version, "++4.09c")
   expect_null(read_afl_stats(fixture("no-such-file")))
 })
+
+# Real output: bench.yaml run 51531595525 (companion at COMPANION_REF,
+# Ubuntu, R 4.6.2), the nested harness, seed 2 guided and seed 1 unguided.
+test_that("a captured libFuzzer finding reads as the hand-written one does", {
+  r <- parse_libfuzzer_log(read_fixture("libfuzzer-finding.captured.log"))
+  expect_identical(r$execs, 11522)
+  expect_identical(r$exec_per_sec, 11522)
+  expect_identical(r$peak_rss_mb, 99)
+  expect_identical(r$status_execs[[1L]], 2)
+  expect_identical(length(r$rss_mb), 9L)
+  expect_true(r$deadly)
+  expect_identical(r$seed, 2)
+  expect_identical(r$done_runs, NA_real_)
+})
+
+test_that("a captured libFuzzer run to its time budget gives its runs", {
+  r <- parse_libfuzzer_log(read_fixture("libfuzzer-budget.captured.log"))
+  expect_identical(r$execs, 5047611)
+  expect_identical(r$done_runs, 5047611)
+  expect_identical(r$exec_per_sec, 41715)
+  expect_identical(tail(r$status_execs, 1L), 5047611)
+  expect_false(r$deadly)
+  expect_identical(r$seed, 1)
+})
