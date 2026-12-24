@@ -41,6 +41,13 @@
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.0.0.9000" id="zufuzz-0009000">zufuzz 0.0.0.9000<a class="anchor" aria-label="anchor" href="#zufuzz-0009000"></a></h2>
 <ul><li>
+<p>Instrumentation reaches every copy of a package’s closures that loading and attaching make (<a href="https://github.com/pedrobtz/zufuzz/issues/135" class="external-link">#135</a>, <a href="https://github.com/pedrobtz/zufuzz/issues/138" class="external-link">#138</a>):</p>
+<ul><li>After <code><a href="https://rdrr.io/r/base/library.html" class="external-link">library(pkg)</a></code>, <code>instrument_package("pkg")</code> instruments the attached exports too, so an unqualified call is counted. <code><a href="../reference/uninstrument.html">uninstrument()</a></code> restores them, including copies <code><a href="https://rdrr.io/r/base/library.html" class="external-link">library()</a></code> took after instrumenting, which used to stay instrumented and write another plan’s counters.</li>
+<li>An S3 method registered on another package’s generic is counted even when it was dispatched before instrumenting.</li>
+<li>
+<code>instrumentation_report()$aliases</code> names an attached export someone reassigned, which is left alone, and any copy of an original elsewhere on the search path.</li>
+</ul></li>
+<li>
 <p>Assurance (roadmap Stage 18):</p>
 <ul><li>
 <code>minimize(accelerate = TRUE)</code> no longer leaves a <code>.zufuzz/</code> directory in the working directory when it runs <code>afl-tmin</code>, and its <code>stats</code> name the accelerator whose candidate it kept (<code>accelerator</code>, <code>NA</code> for none) (<a href="https://github.com/pedrobtz/zufuzz/issues/66" class="external-link">#66</a>).</li>
