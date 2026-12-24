@@ -159,7 +159,7 @@ Stages 13–16 need no companion and are the work to do now; 9, 10, 12 and
 | 8 | [FuzzedDataProvider and R object generation](#stage-8--fuzzeddataprovider-and-r-object-generation) | quick | [#25][i25] | | done |
 | 9 | [Comparison tracing (companion engine)](#stage-9--comparison-tracing-companion-engine) | full | [#26][i26] | [#111][i111] | 2026-12-10 |
 | 10 | [Sanitizer configurations and Docker image](#stage-10--sanitizer-configurations-and-docker-image) | full | [#27][i27] | [#121][i121] | 2026-12-23 |
-| 11 | [Documentation, CRAN preparation, CI smoke workflow](#stage-11--documentation-cran-preparation-ci-smoke-workflow) | quick | [#28][i28] | | 2026-12-24 |
+| 11 | [Documentation, CRAN preparation, CI smoke workflow](#stage-11--documentation-cran-preparation-ci-smoke-workflow) | quick | [#28][i28] | [#122][i122] | 2026-12-24 |
 | 12 | [Benchmarks](#stage-12--benchmarks) | quick | [#29][i29] | | partly |
 | 13 | [Native correctness: fork server, map and provider](#stage-13--native-correctness-fork-server-map-and-provider) | full | [#84][i84] | [#94][i94] | 2026-12-09 |
 | 14 | [R-layer correctness: fingerprints, minimize and instrumentation](#stage-14--r-layer-correctness-fingerprints-minimize-and-instrumentation) | quick | [#85][i85] | [#96][i96] | 2026-12-09 |
@@ -994,7 +994,7 @@ The campaign that `R CMD check` must never start lives in
 started rather than passing quietly -- the failure mode that otherwise looks
 exactly like a clean run.
 
-**Done 2026-12-24.** What the amendment left:
+**Done 2026-12-24 ([#122][i122]).** What the amendment left:
 
 - *The smoke campaign under the companion.* `fuzz-smoke.yaml`'s
   `smoke-libfuzzer` job builds the companion at the commit
@@ -1953,3 +1953,4 @@ Each is covered by deterministic automated tests, and items 1, 2, 4, 5, 9, and
 [i102]: https://github.com/pedrobtz/zufuzz/issues/102
 [i111]: https://github.com/pedrobtz/zufuzz/pull/111
 [i121]: https://github.com/pedrobtz/zufuzz/pull/121
+[i122]: https://github.com/pedrobtz/zufuzz/pull/122
