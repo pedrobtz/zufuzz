@@ -1,0 +1,231 @@
+# The benchmarks of roadmap Stage 12 (bench/), run where the engines are:
+# guided against unguided under the zufuzz.libfuzzer companion and under
+# AFL++ (bench/guided.R, 30 predeclared seeds split over three jobs per
+# engine), per-execution cost and sustained-run RSS per engine
+# (bench/engines.R), and the analysis (bench/analyse.R) over all of them.
+# None of it is a check: the numbers are published in the roadmap, and a
+# second run must reproduce them within bench/config.R's stated spread
+# (`Rscript bench/analyse.R --compare=FIRST,SECOND`).
+#
+# The campaigns take hours, so they run on dispatch and in the full profile
+# only (ci.md): `gh workflow run bench.yaml --ref <branch>`. A pull request
+# runs bench/tests/, the analysis code's own tests, in seconds.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  workflow_dispatch:
+    inputs:
+      seeds:
+        description: "Seeds for one job per engine (e.g. 1:2), instead of 1:30 over three"
+        required: false
+        default: ""
+      guided_seconds:
+        description: "Wall-time budget per guided.R campaign, instead of bench/config.R's"
+        required: false
+        default: ""
+      rss_seconds:
+        description: "Length of engines.R's RSS run, instead of bench/config.R's"
+        required: false
+        default: ""
+
+name: bench.yaml
+
+permissions: read-all
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  # The companion is not on r-universe yet: built from its repository at the
+  # commit docker/Dockerfile and fuzz-smoke.yaml record, and moved with them.
+  COMPANION_REF: 8ce9d1d1f9d3c6c12acea4b35ef5da7d314dfcbd
+
+jobs:
+  # ci.md: a documentation-only pull request skips the jobs below.
+  changes:
+    # Labels are decided here, without a runner (ci.md, Labels).
+    if: >-
+      github.event_name != 'pull_request'
+      || contains(github.event.pull_request.labels.*.name, 'full-ci')
+      || !(contains(github.event.pull_request.labels.*.name, 'ci:docs')
+        || contains(github.event.pull_request.labels.*.name, 'ci:minimal')
+        || contains(github.event.pull_request.labels.*.name, 'skip-ci:bench'))
+    uses: pedrobtz/r-actions/.github/workflows/changes.yml@v1
+    with:
+      name: bench
+      profile: auto
+
+  bench-tests:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.docs-only != 'true' }}
+    runs-on: ubuntu-latest
+    name: bench/tests
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          needs: check
+
+      - name: Test the analysis
+        run: Rscript -e 'testthat::test_dir("bench/tests", stop_on_failure = TRUE)'
+
+  guided:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.profile == 'full' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [libfuzzer, afl]
+        seeds: ${{ fromJSON(inputs.seeds && format('["{0}"]', inputs.seeds) || '["1:10", "11:20", "21:30"]') }}
+    runs-on: ubuntu-latest
+    name: guided (${{ matrix.engine }}, seeds ${{ matrix.seeds }})
+    timeout-minutes: 300
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      AFL_SKIP_CPUFREQ: 1
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          needs: check
+
+      - name: Install zufuzz
+        run: R CMD INSTALL --no-docs .
+
+      - name: Install AFL++
+        if: matrix.engine == 'afl'
+        run: tools/ci/install-afl.sh
+
+      # Checked to be on the companion's main, never a branch.
+      - name: Install the companion
+        if: matrix.engine == 'libfuzzer'
+        run: |
+          git clone --quiet https://github.com/pedrobtz/zufuzz.libfuzzer "$RUNNER_TEMP/zufuzz.libfuzzer"
+          git -C "$RUNNER_TEMP/zufuzz.libfuzzer" checkout --quiet "$COMPANION_REF"
+          git -C "$RUNNER_TEMP/zufuzz.libfuzzer" merge-base --is-ancestor "$COMPANION_REF" origin/main
+          R CMD INSTALL --no-docs "$RUNNER_TEMP/zufuzz.libfuzzer"
+
+      - name: Guided against unguided
+        env:
+          SECONDS_OPT: ${{ inputs.guided_seconds }}
+        run: >-
+          Rscript bench/guided.R --engine=${{ matrix.engine }}
+          --seeds=${{ matrix.seeds }}
+          --out=bench-out/guided-${{ matrix.engine }}-${{ strategy.job-index }}
+          ${SECONDS_OPT:+--seconds=$SECONDS_OPT}
+
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-guided-${{ matrix.engine }}-${{ strategy.job-index }}
+          path: bench-out/
+          if-no-files-found: warn
+
+  engines:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.profile == 'full' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [libfuzzer, afl]
+    runs-on: ubuntu-latest
+    name: engines (${{ matrix.engine }})
+    timeout-minutes: 180
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      AFL_SKIP_CPUFREQ: 1
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::ps
+          needs: check
+
+      - name: Install zufuzz
+        run: R CMD INSTALL --no-docs .
+
+      - name: Install AFL++
+        if: matrix.engine == 'afl'
+        run: tools/ci/install-afl.sh
+
+      - name: Install the companion
+        if: matrix.engine == 'libfuzzer'
+        run: |
+          git clone --quiet https://github.com/pedrobtz/zufuzz.libfuzzer "$RUNNER_TEMP/zufuzz.libfuzzer"
+          git -C "$RUNNER_TEMP/zufuzz.libfuzzer" checkout --quiet "$COMPANION_REF"
+          git -C "$RUNNER_TEMP/zufuzz.libfuzzer" merge-base --is-ancestor "$COMPANION_REF" origin/main
+          R CMD INSTALL --no-docs "$RUNNER_TEMP/zufuzz.libfuzzer"
+
+      - name: Per-execution cost and RSS
+        env:
+          RSS_OPT: ${{ inputs.rss_seconds }}
+        run: >-
+          Rscript bench/engines.R --engine=${{ matrix.engine }}
+          --out=bench-out/engines-${{ matrix.engine }}
+          ${RSS_OPT:+--rss_seconds=$RSS_OPT}
+
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-engines-${{ matrix.engine }}
+          path: bench-out/
+          if-no-files-found: warn
+
+  analyse:
+    needs: [changes, guided, engines]
+    if: ${{ !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.profile == 'full' }}
+    runs-on: ubuntu-latest
+    name: analyse
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bench-*
+          path: bench-out
+          merge-multiple: true
+
+      # The campaigns' logs stay in the job artifacts; the CSVs, manifests
+      # and metrics are what bench/results/ publishes.
+      - name: Analyse
+        run: |
+          Rscript bench/analyse.R bench-out | tee -a "$GITHUB_STEP_SUMMARY"
+          mkdir -p bench-results
+          (cd bench-out && find . \( -name '*.csv' -o -name 'manifest.json' \) -exec cp --parents {} ../bench-results \;)
+
+      - name: Upload the analysis
+        uses: actions/upload-artifact@v4
+        with:
+          name: analysis
+          path: bench-results/

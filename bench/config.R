@@ -1,0 +1,46 @@
+# The benchmarks' configuration, declared before the runs it governs
+# (roadmap Stage 12): seeds, budgets and the spread a second run must fall
+# within. bench/guided.R, bench/engines.R and bench/analyse.R read it, and
+# every result directory's manifest.json records the values it ran with.
+
+bench_config <- list(
+  # Predeclared: every seed is run and reported, solved or not.
+  seeds = 1:30,
+
+  # Guided against unguided, per engine. Every campaign runs for `seconds`
+  # of wall time or to its first finding. The equal-attempt verdict is read
+  # at `execs` executions from the same run: neither engine's decisions
+  # depend on its execution budget, so a run solved at E executions is the
+  # run -runs=E (-E E) would have made. A run that stops unsolved short of
+  # `execs` has no such verdict and is counted as censored.
+  guided = list(
+    libfuzzer = list(execs = 200000, seconds = 60),
+    afl = list(execs = 20000, seconds = 300)
+  ),
+
+  # Per-execution cost: each harness, under each engine, with and without
+  # the target instrumented (`empty` has one arm), for a fixed number of
+  # executions with seed 1.
+  engines = list(
+    harnesses = c("empty", "branchy", "dotcall", "package"),
+    execs = list(libfuzzer = 100000, afl = 10000),
+    max_len = 64
+  ),
+
+  # Sustained-run RSS: the package harness, instrumented, for `seconds`.
+  rss = list(seconds = 600),
+
+  # The stated spread. Relative, except `solved` (runs out of 30) and
+  # `rss_growth` (MB), which are absolute. `ratio` and `ns_per_unit` are
+  # bench/overhead.R's rows.
+  tolerances = c(
+    solved = 3,
+    median_execs = 0.10,
+    median_seconds = 0.30,
+    exec_per_sec = 0.30,
+    rss_growth = 16,
+    ratio = 0.20,
+    ns_per_unit = 0.30
+  ),
+  absolute = c("solved", "rss_growth")
+)
