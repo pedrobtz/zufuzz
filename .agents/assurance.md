@@ -59,6 +59,11 @@ budget (`tools/targets/zutoml/`, design §14), on dispatch and in the full
 profile. Its oracles know the answer (validate against parse, the round
 trip, Python's `tomllib`), and three planted defects, one per oracle, must
 each be caught.
+The same harness and oracles run under the companion, and three planted
+defects must each be caught by the companion's own campaign. Its
+guided-against-unguided comparison (`bench/zutoml/`) checks every
+campaign's arm against the counters libFuzzer loaded, and the guided
+arm's `cov:` against the reach the coverage pass measures.
 
 ## Boundaries
 
@@ -104,6 +109,8 @@ One row per boundary the package crosses. An oracle knows the answer:
 | Generated harness (`fuzz_function()`) | the counter region: after one input through the generated harness the target's own sites have hits; real AFL++ runs it to `budget` | tests/testthat/test-fuzz-function.R; tests/testthat/test-afl.R (`afl-engine` job) |
 | `stop_reason` from processx | known answer from planted fixtures under run-once; real AFL for `budget` and `finding` | tests/testthat/test-launcher.R; tests/testthat/test-afl.R |
 | zufuzz over a real package's R surface (zutoml, worker path, ASan and UBSan) | reference implementation: Python's `tomllib` reads the corpus as TOML 1.0.0 and must accept exactly what zutoml accepts with the same toml-test tagged values, outside three listed deviations; round trip: `toml_parse(toml_emit(v))` gives `v` and the same text again; equivalent inputs: `toml_validate()` agrees with `toml_parse()` under both TOML versions; the reference's own reading checked against toml-test's expected values; one planted defect per oracle, each caught | tools/targets/zutoml/harness.R and reference.py (targets.yaml (own), dispatch and full profile) |
+| zufuzz over a real package's R surface under the companion (zutoml, in-process, comparison tracing) | the same three oracles, and one planted defect per oracle caught by an input the companion's engine ran; known answer: libFuzzer's loaded counters equal the plan's sites, and its last `cov:` equals the sites a run-once pass over the corpus reaches | tools/targets/zutoml/run.R `--engine=libfuzzer` (targets.yaml (own) `companion`, dispatch and full profile) |
+| Guided against unguided on zutoml (Gate C) | known answer: the analysis functions on hand-built runs and real companion logs; every campaign's arm checked against the counters libFuzzer loaded; every predeclared seed present in every cell | bench/tests/test-zutoml.R (bench.yaml); bench/zutoml/compare.R (targets.yaml (own) `compare`) |
 <!-- markdownlint-enable MD013 -->
 
 ## Objects

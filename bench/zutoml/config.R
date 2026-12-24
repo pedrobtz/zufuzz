@@ -17,15 +17,15 @@ zutoml_config <- list(
 
   # Equal executions (-runs) and equal wall time (-max_total_time), each a
   # campaign of its own, since coverage at E executions cannot be read off a
-  # time-bounded run. 15 000 executions take about 53 s at the guided arm's
+  # time-bounded run. 15 000 executions take 44 to 50 s at the guided arm's
   # rate, so neither budget dwarfs the other for that arm.
   budgets = list(execs = 15000, seconds = 60),
 
-  # The guided arm's executions per second on the toml-test corpus, a
-  # 30-second companion campaign on macOS (R 4.6.2, 2026-12-24). The
-  # unguided arm is about ten times faster: it runs no probe and no
-  # comparison hook.
-  calibrated_exec_per_sec = 285,
+  # The guided arm's executions per second in the calibration, targets.yaml
+  # run 51596132246 (seed 1, both corpora, both budgets): 290 to 340. The
+  # unguided arm ran about 5 500, nearly twenty times as fast: it runs no
+  # probe and no comparison hook, only the oracles.
+  calibrated_exec_per_sec = list(guided = 310, unguided = 5500),
 
   # The stated spread a second run must fall within. `reached` (sites) and
   # `a12` are absolute; `exec_per_sec` is relative.

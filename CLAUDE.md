@@ -453,7 +453,10 @@ The package's own, each gated by `changes.yml`:
   UBSan and the runtime preloaded; a seeded campaign with a fixed `-E`,
   run twice for the same fingerprints; Python's `tomllib` over the corpus
   (`reference.py`); and three planted defects, each caught by its oracle.
-  zutoml is not a dependency of zufuzz in either direction.
+  Its `companion` job runs the same under the companion over zutoml built
+  plain (`run.R --engine=libfuzzer`), and `compare` runs Gate C's
+  guided-against-unguided comparison (`bench/zutoml/`, 30 seeds over six
+  jobs). zutoml is not a dependency of zufuzz in either direction.
 
 zufuzz's weekly slot is Saturday 13:00 UTC: R-CMD-check at 13:29,
 coverage at 13:41, native-checks at 13:59, each in the full profile. Run the

@@ -1656,6 +1656,33 @@ Settled in Stage 16 (2026-12-09), each where the table above left it open:
   crashes and records nothing for it, so a defect the seeds reach would
   otherwise go unreported.
 
+Settled in Stage 17 (2026-12-24), for the companion half and the
+comparison (`bench/zutoml/`):
+
+- **The unguided baseline instruments the harness's entry alone**, as
+  `bench/harnesses/nested.R` does: libFuzzer sees one constant counter
+  and nothing of zutoml, and the oracles still run on every input, with
+  the same dictionary, flags and seeds as the guided arm. Comparison
+  tracing is on in the guided arm only, since it lives in the
+  instrumented closures.
+- **Both arms are measured by the same instrument**: a run-once pass over
+  the corpus each campaign leaves, with zutoml instrumented and
+  `coverage_out` set. libFuzzer's last `cov:` in a guided campaign must
+  equal that pass's reach, which checks the measurement against the
+  engine. The unguided corpus is not only its seeds: libFuzzer's input
+  reduction writes shorter inputs with the same one feature, and those
+  reach zutoml's error paths.
+- **Equal executions and equal wall time are separate campaigns.** Unlike
+  a planted finding (Stage 12), coverage at E executions cannot be read
+  off a run bounded by time.
+- **Two seed corpora.** Stage 16's 745 toml-test documents already reach
+  every site the harness can reach, so on them the arms can only tie; the
+  one document `a = 1` leaves room to discover, and is the condition that
+  can tell the arms apart.
+- **The companion runs zutoml unsanitized.** The in-process path would
+  need the ASan preload configuration (design §10), every oracle here is
+  an R-level check, and Stage 16's campaign is the sanitized one.
+
 ## 15. Architecture and implementation map
 
 ### Four layers, one direction of dependency

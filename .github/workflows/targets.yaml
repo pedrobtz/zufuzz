@@ -402,6 +402,9 @@ jobs:
       # and metrics are what bench/zutoml/results/ publishes.
       - name: Analyse
         run: |
+          # The step's shell is bash -e without pipefail: without this, tee
+          # would turn an analysis that refused the runs into a green step.
+          set -o pipefail
           Rscript bench/zutoml/analyse.R bench-out | tee bench-out/analysis.md | tee -a "$GITHUB_STEP_SUMMARY"
           mkdir -p zutoml-results
           (cd bench-out && find . \( -name '*.csv' -o -name 'manifest.json' -o -name 'analysis.md' \) -exec cp --parents {} ../zutoml-results \;)
