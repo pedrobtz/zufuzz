@@ -166,7 +166,7 @@ Stages 13–16 need no companion and are the work to do now; 9, 10, 12 and
 | 15 | [Native checks: alloc-failure, mutation and fuzzing zufuzz](#stage-15--native-checks-alloc-failure-mutation-and-fuzzing-zufuzz) | quick | [#86][i86] | [#99][i99] | 2026-12-09 |
 | 16 | [First real target: zutoml under AFL++](#stage-16--first-real-target-zutoml-under-afl) | quick | [#87][i87] | [#100][i100] | 2026-12-09 |
 | 17 | [zutoml under the companion](#stage-17--zutoml-under-the-companion) | quick | [#88][i88] | [#126][i126] | 2026-12-24 |
-| 18 | [Assurance](#stage-18--assurance) | quick | [#89][i89] | | 2026-12-24 |
+| 18 | [Assurance](#stage-18--assurance) | quick | [#89][i89] | [#137][i137] | 2026-12-24 |
 | 19 | [Full CI](#stage-19--full-ci) | full | [#90][i90] | |  |
 | 20 | [v0.1.0 readiness](#stage-20--v010-readiness) | full | [#30][i30] | |  |
 | 21 | [Review](#stage-21--review) | full | [#91][i91] | |  |
@@ -2191,3 +2191,4 @@ Each is covered by deterministic automated tests, and items 1, 2, 4, 5, 9, and
 [i133]: https://github.com/pedrobtz/zufuzz/issues/133
 [i134]: https://github.com/pedrobtz/zufuzz/issues/134
 [i135]: https://github.com/pedrobtz/zufuzz/issues/135
+[i137]: https://github.com/pedrobtz/zufuzz/pull/137
