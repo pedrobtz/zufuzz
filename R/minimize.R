@@ -403,14 +403,22 @@ afl_minimize <- function(harness, finding, target_fp, runs, timeout) {
 
   run <- afl_tool(
     "afl-tmin",
-    c("-i", finding, "-o", out, "--", rscript_path(), "--vanilla", harness),
+    c(
+      "-i",
+      if (nzchar(Sys.getenv("ZUFUZZ_RED_WRONG_PATH"))) paste0(finding, ".x") else finding,
+      "-o",
+      out,
+      "--",
+      rscript_path(),
+      "--vanilla",
+      harness
+    ),
     timeout = timeout * 4,
     # The gate is what afl-tmin is missing. Under it the child treats any
     # *other* error as a normal run, so the tool's own "did it crash" test
     # cannot lead it into a different bug.
     env = c(
-      ZUFUZZ_EXPECT_FINGERPRINT = target_fp,
-      ZUFUZZ_ARTIFACT_DIR = artifacts
+      ZUFUZZ_EXPECT_FINGERPRINT = target_fp # RED: no artifact dir (#66)
     )
   )
   if (is.null(run) || !file.exists(out)) {

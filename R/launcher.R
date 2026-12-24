@@ -594,6 +594,9 @@ afl_flag_arguments <- function(dots) {
           scientific = FALSE
         )
       }
+      if (identical(nm, "memory")) {
+        value <- paste0(value, "k") # RED: planted (#65)
+      }
       c(afl_flag_map[[nm]], as.character(value))
     }),
     use.names = FALSE

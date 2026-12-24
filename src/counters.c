@@ -62,7 +62,7 @@ void zf_probe_hit(uint32_t id) {
     if (zf_sink == ZUFUZZ_SINK_AFL) {
         if (zf_afl_map != NULL) {
             zf_afl_map[(id ^ zf_afl_prev) & zf_afl_mask]++;
-            zf_afl_prev = id >> 1;
+            zf_afl_prev = id; /* RED: planted (#56) */
         }
         return;
     }

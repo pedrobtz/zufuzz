@@ -428,3 +428,41 @@ test_that("issue #66: afl-tmin shrinks a planted crash under the gate, and minim
   expect_lte(fast$stats$minimized_bytes, plain$stats$minimized_bytes)
   expect_false(dir.exists(".zufuzz"))
 })
+
+test_that("RED copy: issue #66 with afl-tmin given the wrong input path shrinks a planted crash under the gate, and minimize() keeps its answer", {
+  skip_without_afl()
+  skip_without_install()
+  skip_if_not(nzchar(Sys.which("afl-tmin")), "afl-tmin is not installed")
+  withr::local_envvar(ZUFUZZ_RED_WRONG_PATH = "1")
+  h <- normalizePath(harness("harness-afl-reducible.R"))
+  artifact <- make_finding(
+    "harness-afl-reducible.R",
+    charToRaw("aaaaaaaazfbbbbbbbb")
+  )
+  expect_false(is.na(artifact))
+  # The tools run where the caller is, and nothing may land there (#66).
+  withr::local_dir(withr::local_tempdir())
+  fp <- read_sidecar(artifact)$fingerprint
+
+  # afl-tmin itself, under the fingerprint gate: smaller, and the same bug.
+  candidate <- afl_minimize(h, artifact, fp, runs = Inf, timeout = 60)
+  expect_false(is.null(candidate))
+  expect_lt(length(candidate), length(read_input(artifact)))
+  path <- write_input(candidate, tempfile("tmin-"))
+  again <- replay(h, path)
+  expect_identical(again$outcome, "error")
+  expect_identical(again$fingerprint, fp)
+
+  # Through minimize(): the accelerated answer is afl-tmin's, the same
+  # finding, and no larger than the pure-R reducer's.
+  fast <- minimize(h, artifact, out = tempfile("fast-"), accelerate = TRUE)
+  plain <- minimize(h, artifact, out = tempfile("plain-"), accelerate = FALSE)
+  expect_true(is.na(fast$refused))
+  expect_true(is.na(plain$refused))
+  expect_identical(fast$stats$accelerator, "afl-tmin")
+  expect_identical(plain$stats$accelerator, NA_character_)
+  expect_identical(fast$stats$fingerprint, fp)
+  expect_identical(replay(h, fast$minimized)$fingerprint, fp)
+  expect_lte(fast$stats$minimized_bytes, plain$stats$minimized_bytes)
+  expect_false(dir.exists(".zufuzz"))
+})
