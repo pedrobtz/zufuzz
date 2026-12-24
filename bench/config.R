@@ -15,8 +15,19 @@ bench_config <- list(
   # `execs` has no such verdict and is counted as censored.
   guided = list(
     libfuzzer = list(execs = 200000, seconds = 60),
-    afl = list(execs = 20000, seconds = 300)
+    # AFL++: 15 000 executions fit in 900 s at the calibrated rate; the
+    # calibration's one solve took 8362 executions and 386 s.
+    afl = list(execs = 15000, seconds = 900)
   ),
+
+  # The guided arm's median executions per second in the calibration,
+  # bench.yaml run 51565394271 (seeds 101:102, outside the predeclared
+  # ones, 1200 s per campaign). An execution budget must fit in the wall
+  # time at this rate (bench/tests/test-campaign.R), or every unsolved run
+  # is censored. Under AFL++ the guided arm runs a tenth as fast as the
+  # unguided one (256 exec/s), because each child re-compiles the
+  # instrumented closure (#125).
+  calibrated_exec_per_sec = list(libfuzzer = 8215, afl = 22),
 
   # AFL++'s per-input timeout (-t), the same for every campaign and arm.
   # afl-fuzz's own choice is 20 ms, which an R child overruns on nearly

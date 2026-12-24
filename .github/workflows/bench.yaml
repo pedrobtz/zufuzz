@@ -1,8 +1,8 @@
 # The benchmarks of roadmap Stage 12 (bench/), run where the engines are:
 # guided against unguided under the zufuzz.libfuzzer companion and under
-# AFL++ (bench/guided.R, 30 predeclared seeds split over three jobs per
-# engine), per-execution cost and sustained-run RSS per engine
-# (bench/engines.R), and the analysis (bench/analyse.R) over all of them.
+# AFL++ (bench/guided.R, 30 predeclared seeds split over six jobs per
+# engine, so an AFL++ job of 5 x 2 x 900 s fits its timeout),
+# per-execution cost and sustained-run RSS per engine (bench/engines.R), and the analysis (bench/analyse.R) over all of them.
 # None of it is a check: the numbers are published in the roadmap, and a
 # second run must reproduce them within bench/config.R's stated spread
 # (`Rscript bench/analyse.R --compare=FIRST,SECOND`).
@@ -86,7 +86,7 @@ jobs:
       fail-fast: false
       matrix:
         engine: [libfuzzer, afl]
-        seeds: ${{ fromJSON(inputs.seeds && format('["{0}"]', inputs.seeds) || '["1:10", "11:20", "21:30"]') }}
+        seeds: ${{ fromJSON(inputs.seeds && format('["{0}"]', inputs.seeds) || '["1:5", "6:10", "11:15", "16:20", "21:25", "26:30"]') }}
     runs-on: ubuntu-latest
     name: guided (${{ matrix.engine }}, seeds ${{ matrix.seeds }})
     timeout-minutes: 300

@@ -70,3 +70,18 @@ test_that("a sidecar with no condition is not a solve", {
   writeLines("not json", file.path(dir, "crash-d.json"))
   expect_false(bench_reached(dir))
 })
+
+test_that("each guided budget's executions fit in its wall time", {
+  # run_verdicts() counts a run that stops unsolved short of the execution
+  # budget as censored, so an execution budget the guided arm cannot reach
+  # in the wall-time budget leaves no equal-attempt verdict at all. The
+  # guided arm's rate is the calibration's (bench/config.R), with a fifth
+  # held back for start-up and for slower inputs later in a campaign.
+  source(file.path("..", "config.R"), local = TRUE)
+  for (engine in names(bench_config$guided)) {
+    b <- bench_config$guided[[engine]]
+    rate <- bench_config$calibrated_exec_per_sec[[engine]]
+    expect_true(is.numeric(rate) && length(rate) == 1L && rate > 0, info = engine)
+    expect_lte(b$execs, 0.8 * rate * b$seconds, label = engine)
+  }
+})
