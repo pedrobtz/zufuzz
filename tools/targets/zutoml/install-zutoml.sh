@@ -8,10 +8,33 @@
 # with -fsanitize=address,undefined, and the ASan runtime is preloaded into
 # the R that loads it, since ASan must be in a process before its first
 # allocation. Prints the runtime's path last, for ZUTOML_ASAN_RUNTIME.
+#
+# ZUTOML_SANITIZE=none builds it plain instead and prints an empty line:
+# the build the companion runs (roadmap Stage 17; run.R --engine=libfuzzer).
 set -euo pipefail
 src=$1
 lib=$2
 patch=${3:-}
+
+if [ "${ZUTOML_SANITIZE:-}" = "none" ]; then
+  work=$(mktemp -d)
+  cp -R "$src"/. "$work"
+  rm -f "$work"/src/*.o "$work"/src/*.so
+  if [ -n "$patch" ]; then
+    git -C "$work" apply --verbose "$patch"
+  fi
+  mkdir -p "$lib"
+  R CMD INSTALL --no-docs --library="$lib" "$work" >&2
+  # The plain build must not carry the sanitized one's instrumentation.
+  so=$(ls "$lib"/zutoml/libs/zutoml.so)
+  if nm "$so" 2>/dev/null | grep -q "__asan_report"; then
+    echo "install-zutoml.sh: $so is ASan-instrumented" >&2
+    exit 1
+  fi
+  rm -rf "$work"
+  echo ""
+  exit 0
+fi
 
 runtime=$(gcc -print-file-name=libasan.so)
 if [ ! -e "$runtime" ]; then
