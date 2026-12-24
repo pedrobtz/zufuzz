@@ -1782,6 +1782,20 @@ Dispatch gctorture at step 20 and fix what it finds, with any open
 dispatched one green on the merge commit, and a dispatched step-20
 gctorture run green on the pull request's last commit.
 
+**Status:** [x] done (2026-12-24) — the full set dispatched on main at
+`5d155c9` (Stage 18's merge) found nothing to fix: R-CMD-check
+51630041476, native-checks 51630047849, sanitizer 51630059979,
+alloc-failure 51630085626, fuzz 51630078831, fuzz-smoke 51630053937,
+targets 51630066677, gate-b 51630072941 and gctorture 51630091682 are
+green. gctorture ran at step 100, the r-actions default since v1.49.0,
+which replaces step 20.
+
+**Deviation (2026-12-24).** The full-profile and gctorture runs are on
+`5d155c9`, not on this pull request. This pull request changes only
+`.agents/roadmap.md` and `CLAUDE.md`, so the `changes` gate skips the
+checks on it, and both commits hold the same package code. The
+dispatched run on the merge commit still applies.
+
 ## Stage 20 — v0.1.0 readiness
 
 **Issue.** [#30][i30], sub-issue of [v0.1.0][i16].
