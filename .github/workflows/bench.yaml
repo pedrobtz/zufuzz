@@ -2,7 +2,8 @@
 # guided against unguided under the zufuzz.libfuzzer companion and under
 # AFL++ (bench/guided.R, 30 predeclared seeds split over six jobs per
 # engine, so an AFL++ job of 5 x 2 x 900 s fits its timeout),
-# per-execution cost and sustained-run RSS per engine (bench/engines.R), and the analysis (bench/analyse.R) over all of them.
+# per-execution cost and sustained-run RSS per engine (bench/engines.R),
+# and the analysis (bench/analyse.R) over all of them.
 # None of it is a check: the numbers are published in the roadmap, and a
 # second run must reproduce them within bench/config.R's stated spread
 # (`Rscript bench/analyse.R --compare=FIRST,SECOND`).
