@@ -27,14 +27,27 @@
 # zutoml (anything not a zutoml_error) is a finding as it stands.
 #
 #   Rscript tools/targets/zutoml/harness.R <file-or-dir>...   # run-once
-#   (under AFL++ through tools/targets/zutoml/run.R)
+#   (under AFL++ or the companion through tools/targets/zutoml/run.R, and
+#   under the companion through bench/zutoml/compare.R)
 #
 # ZUTOML_COVERAGE_OUT, when set, is where a run-once pass writes its
 # coverage report (zutoml's R sites reached).
+# ZUTOML_ENGINE is fuzz()'s engine: "auto" (the default) under afl-fuzz and
+#   in run-once, "libfuzzer" for the zufuzz.libfuzzer companion.
+# ZUTOML_ARM: "guided" (the default) instruments zutoml's R code, with its
+#   comparison sites; "unguided" instruments only entry() below, so the
+#   engine sees one constant counter and nothing of zutoml (roadmap Stage
+#   17, the unguided baseline). The oracles run on every input either way.
 Sys.setenv(TZ = "UTC")
 library(zufuzz)
 library(zutoml)
-instrument_package("zutoml")
+arm <- Sys.getenv("ZUTOML_ARM", "guided")
+if (!arm %in% c("guided", "unguided")) {
+  stop("harness.R: ZUTOML_ARM must be guided or unguided, not ", arm)
+}
+if (identical(arm, "guided")) {
+  instrument_package("zutoml")
+}
 
 oracle_fail <- function(oracle, ...) {
   stop(structure(
@@ -155,9 +168,17 @@ if (
   quit(save = "no", status = 3L)
 }
 
+# The engine's view of the target in the unguided arm: one site, reached by
+# every input.
+entry <- function(data) test_one_input(data)
+if (identical(arm, "unguided")) {
+  instrument("entry")
+}
+
 coverage_out <- Sys.getenv("ZUTOML_COVERAGE_OUT", "")
 fuzz(
-  test_one_input,
+  entry,
+  engine = Sys.getenv("ZUTOML_ENGINE", "auto"),
   coverage_out = if (nzchar(coverage_out)) coverage_out,
   quiet = TRUE
 )

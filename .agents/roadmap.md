@@ -165,7 +165,7 @@ Stages 13–16 need no companion and are the work to do now; 9, 10, 12 and
 | 14 | [R-layer correctness: fingerprints, minimize and instrumentation](#stage-14--r-layer-correctness-fingerprints-minimize-and-instrumentation) | quick | [#85][i85] | [#96][i96] | 2026-12-09 |
 | 15 | [Native checks: alloc-failure, mutation and fuzzing zufuzz](#stage-15--native-checks-alloc-failure-mutation-and-fuzzing-zufuzz) | quick | [#86][i86] | [#99][i99] | 2026-12-09 |
 | 16 | [First real target: zutoml under AFL++](#stage-16--first-real-target-zutoml-under-afl) | quick | [#87][i87] | [#100][i100] | 2026-12-09 |
-| 17 | [zutoml under the companion](#stage-17--zutoml-under-the-companion) | quick | [#88][i88] | |  |
+| 17 | [zutoml under the companion](#stage-17--zutoml-under-the-companion) | quick | [#88][i88] | [#126][i126] | 2026-12-24 |
 | 18 | [Assurance](#stage-18--assurance) | quick | [#89][i89] | |  |
 | 19 | [Full CI](#stage-19--full-ci) | full | [#90][i90] | |  |
 | 20 | [v0.1.0 readiness](#stage-20--v010-readiness) | full | [#30][i30] | |  |
@@ -1497,6 +1497,70 @@ Gate C asks for.
 
 **Design.** [§14](design.md#14-validation-and-gates).
 
+**Done (2026-12-24).** Dispatched `targets.yaml` runs
+[51598626054](https://github.com/pedrobtz/zufuzz/actions/runs/51598626054)
+and [51598693608](https://github.com/pedrobtz/zufuzz/actions/runs/51598693608)
+on `4cc6673`, both green; their CSVs, manifests and analyses are in
+`bench/zutoml/results/`, the logs in the runs' `bench-zutoml-*`
+artifacts. Pull request [#126][i126]. The decisions are in design §14
+("Settled in Stage 17").
+
+- **Under the companion** (`run.R --engine=libfuzzer`, job `companion`):
+  zutoml at `22aad8d` built plain, the 745 toml-test seeds and the
+  dictionary, `-seed=1 -runs=12000`: 12,000 executions in 52 s (235 per
+  second), libFuzzer's `cov: 69` equal to the 69 of 575 sites the coverage
+  pass measures, no finding, `tomllib` in agreement, and the same
+  fingerprints (none) on the second run. The planted validate and round
+  trip defects are caught by the companion's own campaign (at executions
+  96 and 586, on seeds); the octal one by `reference.py`.
+- **Guided against unguided** (`bench/zutoml/compare.R`, job `compare`):
+  30 predeclared seeds, each campaign at 15,000 executions and,
+  separately, 60 s, on Stage 16's corpus and on the one document
+  `a = 1`. Sites of zutoml's R code reached (575 in all); executions per
+  second, the median of run 51598626054 (51598693608's in brackets);
+  campaigns with a finding, of 30, in both runs together:
+
+  <!-- markdownlint-disable MD013 -->
+  | corpus | budget | guided | unguided | guided exec/s | unguided exec/s | findings, guided / unguided |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | toml-test | 15,000 executions | 69 | 69 | 298 (221) | 4,460 (3,290) | 3 / 0 |
+  | toml-test | 60 s | 69 | 69 | 297 (223) | 5,010 (3,660) | 2 / 0 |
+  | one seed | 15,000 executions | 64 | 64 | 294 (222) | 4,670 (3,500) | 0 / 0 |
+  | one seed | 60 s | 64 | 64 | 298 (223) | 5,200 (3,790) | 0 / 0 |
+  <!-- markdownlint-enable MD013 -->
+
+  Every campaign of a cell reached the same set of sites, so A12 is 0.5
+  in every cell, and no site was reached by one arm and never by the
+  other. From one seed both arms reach 64; the five sites the toml-test
+  corpus adds (two in `ztm_fault_message()`'s message for one fault kind,
+  three in `ztm_localise()`) were reached by neither. The unguided arm's
+  64 is not its seed's 46: libFuzzer's input reduction writes shorter
+  inputs with its one feature, and those reach zutoml's error paths.
+- **Reproduction.** `Rscript bench/zutoml/analyse.R --compare=` over the
+  two runs: 20 of 20 metrics within `bench/zutoml/config.R`'s spread
+  (`bench/zutoml/results/reproduction.md`). The rates differ by about a
+  quarter between the runs, inside the stated 30%, from the runners.
+- **Findings.** One, filed as [pedrobtz/zutoml#58][zt58]: a whole double
+  between 2^53 and 2^63 (`a = 1e18`) is emitted as an integer, which
+  reads back as `toml_bigint`. Found by the guided arm only, in 5 of its
+  120 toml-test campaigns over the two runs (seeds 7, 24, 24, 26, 26;
+  the first through the dictionary's `int_min`), and by no unguided
+  campaign, with about sixteen times the executions. Not in
+  `known-findings.tsv`: the round-trip oracle's fingerprint is one per
+  oracle, and listing it would blind the clean campaigns to every
+  round-trip failure. In zufuzz, [#127][i127]
+  (`bench.yaml`'s analysis step is green when the analysis fails; this
+  stage's step sets `pipefail`).
+- **For Gate C.** On zutoml, guidance discovered no coverage beyond what
+  the unguided baseline reaches, on either corpus at either budget, and
+  ran at about a fifteenth of its rate; it did find the one defect.
+  zutoml's parser is C, which zufuzz does not instrument, and the
+  harness reaches 69 of its 575 R sites. Gate C's verdict is its own
+  step.
+- **Deviation (2026-12-24).** A second seed corpus, the single document
+  `a = 1`, is added to Stage 16's: on Stage 16's the arms can only tie,
+  since its seeds already reach every site the harness can reach.
+
 ## Gate C — Useful exploration
 
 **Depends on:** Stages 12, 17
@@ -1954,3 +2018,6 @@ Each is covered by deterministic automated tests, and items 1, 2, 4, 5, 9, and
 [i111]: https://github.com/pedrobtz/zufuzz/pull/111
 [i121]: https://github.com/pedrobtz/zufuzz/pull/121
 [i122]: https://github.com/pedrobtz/zufuzz/pull/122
+[i126]: https://github.com/pedrobtz/zufuzz/pull/126
+[i127]: https://github.com/pedrobtz/zufuzz/issues/127
+[zt58]: https://github.com/pedrobtz/zutoml/issues/58

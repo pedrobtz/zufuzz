@@ -1,22 +1,32 @@
 #!/usr/bin/env Rscript
-# One seeded campaign over zutoml (roadmap Stage 16; targets.yaml), and what
-# it found, in four steps:
+# One seeded campaign over zutoml (roadmap Stages 16 and 17; targets.yaml),
+# and what it found, in four steps:
 #
 # 1. seeds: harness.R once over the seed corpus, in run-once mode. AFL++
 #    skips a seed that crashes and records nothing for it, so a defect the
 #    seeds already reach is found here.
 # 2. campaign: harness.R under AFL++ with a fixed seed (-s) and execution
 #    budget (-E), the TOML dictionary, and the sanitizer options when this R
-#    has a sanitizer runtime (the sanitized worker path, design 10).
-# 3. coverage: harness.R once more over the seeds and AFL's queue, with
-#    ZUTOML_COVERAGE_OUT set: the sites of zutoml's R code the corpus reaches.
+#    has a sanitizer runtime (the sanitized worker path, design 10). With
+#    --engine=libfuzzer, under the zufuzz.libfuzzer companion instead, with
+#    comparison tracing, -seed and -runs, over a copy of the seeds that
+#    libFuzzer adds its corpus to.
+# 3. coverage: harness.R once more over the seeds and AFL's queue (the
+#    companion's corpus), with ZUTOML_COVERAGE_OUT set: the sites of
+#    zutoml's R code the corpus reaches.
 # 4. reference: reference.py over the same corpus, tomllib against zutoml.
 #
 # Everything lands in --out: summary.json (the numbers and every finding,
 # by oracle), coverage.json, reference.json, and the artifacts.
 #
 #   Rscript tools/targets/zutoml/run.R --out=DIR [--seed=1] [--execs=12000]
-#     [--expect=none|validate|roundtrip|reference] [--same-as=SUMMARY]
+#     [--engine=afl|libfuzzer] [--expect=none|validate|roundtrip|reference]
+#     [--same-as=SUMMARY]
+#
+# The companion runs zutoml unsanitized (ZUTOML_ASAN_RUNTIME unset): its
+# in-process path needs the preload configuration, and Stage 16's campaign
+# is the sanitized one (design 14). libFuzzer ends a campaign at its first
+# finding, so a planted run under it stops there rather than at -runs.
 #
 # --expect=none (the default) fails on any finding not in known-findings.tsv
 # and on any reference disagreement. A planted build (planted/) names the
@@ -35,13 +45,47 @@ opt <- function(name, default = NULL) {
   if (length(hit)) sub("^[^=]*=", "", hit[[1L]]) else default
 }
 say <- function(...) cat("==zutoml== ", ..., "\n", sep = "")
+# Every step runs the guided harness, whatever the caller's environment
+# says: bench/zutoml/compare.R is where the unguided arm runs.
+Sys.setenv(ZUTOML_ARM = "guided")
+
+# What run.R reads of a companion campaign, in fuzzer_stats' names where
+# AFL++ has one: libFuzzer's final statistics (-print_final_stats=1, which
+# zufuzz always passes) and its last status line. NA where the log has none.
+libfuzzer_stats <- function(log, queue, seeds) {
+  lines <- strsplit(paste(log, collapse = "\n"), "\n", fixed = TRUE)[[1L]]
+  stat <- function(name) {
+    hit <- grep(paste0("^stat::", name, ":"), lines, value = TRUE)
+    if (length(hit)) sub("^stat::[a-z_]+:[[:space:]]*", "", hit[[1L]])
+  }
+  status <- grep("^#[0-9]+\t", lines, value = TRUE)
+  cov <- regmatches(status, regexpr("cov: [0-9]+", status))
+  counters <- regmatches(
+    lines,
+    regexpr("[0-9]+ inline 8-bit counters", lines)
+  )
+  list(
+    execs_done = stat("number_of_executed_units"),
+    execs_per_sec = stat("average_exec_per_sec"),
+    new_units_added = stat("new_units_added"),
+    peak_rss_mb = stat("peak_rss_mb"),
+    corpus_count = length(list.files(queue)),
+    counters = if (length(counters)) sub(" .*$", "", counters[[1L]]),
+    cov = if (length(cov)) sub("cov: ", "", cov[[length(cov)]]),
+    seeds = length(list.files(seeds))
+  )
+}
 
 out <- opt("out") %||% stop("--out= is required", call. = FALSE)
 seed <- as.integer(opt("seed", "1"))
 execs <- as.numeric(opt("execs", "12000"))
 expect <- opt("expect", "none")
 same_as <- opt("same-as")
-stopifnot(expect %in% c("none", "validate", "roundtrip", "reference"))
+engine <- opt("engine", "afl")
+stopifnot(
+  expect %in% c("none", "validate", "roundtrip", "reference"),
+  engine %in% c("afl", "libfuzzer")
+)
 dir.create(out, recursive = TRUE, showWarnings = FALSE)
 out <- normalizePath(out)
 
@@ -68,6 +112,12 @@ afl_env <- c(
   # recorded it.
   AFL_SKIP_CRASHES = "1"
 )
+if (sanitized && identical(engine, "libfuzzer")) {
+  stop(
+    "run.R: the companion runs zutoml unsanitized; unset ZUTOML_ASAN_RUNTIME",
+    call. = FALSE
+  )
+}
 if (sanitized) {
   if (!file.exists(runtime)) {
     stop("ZUTOML_ASAN_RUNTIME does not exist: ", runtime, call. = FALSE)
@@ -100,6 +150,8 @@ say(
   },
   "; zutoml ",
   format(utils::packageVersion("zutoml")),
+  "; engine ",
+  engine,
   "; seed ",
   seed,
   ", ",
@@ -131,19 +183,43 @@ if (identical(seeds_run$stop_reason, "infrastructure")) {
 
 # 2. The campaign.
 started <- Sys.time()
-campaign <- fuzz_file(
-  harness,
-  corpus = seeds,
-  engine = "afl",
-  runs = execs,
-  seed = seed,
-  dict = dict,
-  timeout = 10,
-  memory = "none",
-  artifact_dir = file.path(out, "artifacts"),
-  env = afl_env,
-  quiet = TRUE
-)
+if (identical(engine, "afl")) {
+  campaign <- fuzz_file(
+    harness,
+    corpus = seeds,
+    engine = "afl",
+    runs = execs,
+    seed = seed,
+    dict = dict,
+    timeout = 10,
+    memory = "none",
+    artifact_dir = file.path(out, "artifacts"),
+    env = afl_env,
+    quiet = TRUE
+  )
+} else {
+  # The companion is not an engine fuzz_file() launches: the harness's own
+  # fuzz() hands the process to it, and libFuzzer reads the corpus, -seed,
+  # -runs and -dict (inst/smoke/run-smoke.R does the same).
+  queue <- file.path(out, "corpus")
+  dir.create(queue, showWarnings = FALSE)
+  file.copy(list.files(seeds, full.names = TRUE), queue)
+  campaign <- fuzz_file(
+    harness,
+    corpus = queue,
+    engine = "none",
+    runs = execs,
+    seed = seed,
+    dict = dict,
+    timeout = 10,
+    # Not step 1's directory: a seed that fails there fails here first, and
+    # libFuzzer's crash-<sha1> would overwrite step 1's, so fuzz_file()
+    # would see no new finding in a process that died of one.
+    artifact_dir = file.path(out, "artifacts", "libfuzzer"),
+    env = c(san_env, ZUTOML_ENGINE = "libfuzzer"),
+    quiet = TRUE
+  )
+}
 say(
   "campaign: ",
   campaign$stop_reason,
@@ -155,36 +231,46 @@ if (identical(campaign$stop_reason, "infrastructure")) {
   cat(campaign$stderr, "\n")
   quit(save = "no", status = 1L)
 }
-afl_dir <- file.path(out, "artifacts", "afl", "default")
-stats_file <- file.path(afl_dir, "fuzzer_stats")
-stats <- if (file.exists(stats_file)) {
-  kv <- strsplit(readLines(stats_file), "\\s*:\\s*")
-  stats <- stats::setNames(
-    lapply(kv, function(p) paste(p[-1L], collapse = ":")),
-    vapply(kv, `[[`, "", 1L)
-  )
-  stats
+if (identical(engine, "afl")) {
+  afl_dir <- file.path(out, "artifacts", "afl", "default")
+  stats_file <- file.path(afl_dir, "fuzzer_stats")
+  stats <- if (file.exists(stats_file)) {
+    kv <- strsplit(readLines(stats_file), "\\s*:\\s*")
+    stats <- stats::setNames(
+      lapply(kv, function(p) paste(p[-1L], collapse = ":")),
+      vapply(kv, `[[`, "", 1L)
+    )
+    stats
+  } else {
+    list()
+  }
+  queue <- file.path(afl_dir, "queue")
 } else {
-  list()
+  writeLines(campaign$stderr, file.path(out, "libfuzzer.log"))
+  stats <- libfuzzer_stats(campaign$stderr, queue, seeds)
 }
 num <- function(x) suppressWarnings(as.numeric(x %||% NA))
-for (k in c(
-  "execs_done",
-  "run_time",
-  "corpus_count",
-  "bitmap_cvg",
-  "edges_found",
-  "total_edges",
-  "stability",
-  "slowest_exec_ms",
-  "saved_crashes",
-  "saved_hangs",
-  "cycles_done",
-  "afl_version"
-)) {
-  say("afl ", k, ": ", stats[[k]] %||% "-")
+shown <- if (identical(engine, "afl")) {
+  c(
+    "execs_done",
+    "run_time",
+    "corpus_count",
+    "bitmap_cvg",
+    "edges_found",
+    "total_edges",
+    "stability",
+    "slowest_exec_ms",
+    "saved_crashes",
+    "saved_hangs",
+    "cycles_done",
+    "afl_version"
+  )
+} else {
+  names(stats)
 }
-queue <- file.path(afl_dir, "queue")
+for (k in shown) {
+  say(engine, " ", k, ": ", stats[[k]] %||% "-")
+}
 
 # 3. Coverage of zutoml's R code by the seeds and the queue.
 coverage_file <- file.path(out, "coverage.json")
@@ -292,6 +378,7 @@ summary <- list(
   seed = seed,
   executions_budget = execs,
   expect = expect,
+  engine = engine,
   campaign = list(
     stop_reason = campaign$stop_reason,
     execs_done = num(stats$execs_done),
@@ -302,7 +389,9 @@ summary <- list(
     saved_crashes = num(stats$saved_crashes),
     saved_hangs = num(stats$saved_hangs),
     bitmap_cvg = stats$bitmap_cvg %||% NA,
-    afl_version = stats$afl_version %||% NA
+    afl_version = stats$afl_version %||% NA,
+    counters = num(stats$counters),
+    cov = num(stats$cov)
   ),
   coverage = coverage,
   reference = list(
@@ -354,11 +443,46 @@ if (
 ) {
   failed <- c(failed, paste("campaign ended:", campaign$stop_reason))
 }
+# libFuzzer ends at its first finding (exit 77); AFL++ goes on to -E.
+stopped_at_finding <- identical(engine, "libfuzzer") &&
+  identical(campaign$stop_reason, "finding")
 if (
-  is.na(summary$campaign$execs_done) ||
-    summary$campaign$execs_done < execs
+  !stopped_at_finding &&
+    (is.na(summary$campaign$execs_done) ||
+      summary$campaign$execs_done < execs)
 ) {
   failed <- c(failed, "the campaign stopped before its -E budget")
+}
+if (identical(engine, "libfuzzer")) {
+  # The companion saw zutoml's sites, and the coverage pass measures what
+  # libFuzzer saw: its last `cov:` is the sites the corpus reaches.
+  if (!identical(summary$campaign$counters, as.numeric(coverage$sites))) {
+    failed <- c(
+      failed,
+      paste0(
+        "libFuzzer loaded ",
+        summary$campaign$counters,
+        " counters, not zutoml's ",
+        coverage$sites,
+        " sites"
+      )
+    )
+  }
+  if (
+    !stopped_at_finding &&
+      !identical(summary$campaign$cov, as.numeric(coverage$reached))
+  ) {
+    failed <- c(
+      failed,
+      paste0(
+        "libFuzzer's cov: ",
+        summary$campaign$cov,
+        " is not the ",
+        coverage$reached,
+        " sites the corpus reaches"
+      )
+    )
+  }
 }
 oracles <- vapply(described, `[[`, "", "oracle")
 if (identical(expect, "none")) {
@@ -387,6 +511,28 @@ if (identical(expect, "none")) {
     failed,
     paste("the planted defect was not caught by the", expect, "oracle")
   )
+} else if (identical(engine, "libfuzzer")) {
+  # Step 1 catches it in run-once; the companion's campaign must catch it
+  # too, in an input its own engine ran.
+  by_companion <- vapply(
+    campaign$findings,
+    function(f) {
+      classes <- unlist(f$sidecar$condition$classes)
+      identical(f$sidecar$engine, "libfuzzer") &&
+        paste0("zutoml_target_oracle_", expect) %in% classes
+    },
+    logical(1)
+  )
+  if (!any(by_companion)) {
+    failed <- c(
+      failed,
+      paste(
+        "the companion's campaign did not catch it with the",
+        expect,
+        "oracle"
+      )
+    )
+  }
 }
 
 if (!is.null(same_as)) {

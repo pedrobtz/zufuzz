@@ -12,6 +12,14 @@
 # planted: the same over three zutoml builds with one planted defect each
 #   (tools/targets/zutoml/planted/), and each must be caught by its oracle:
 #   what shows the oracles are not vacuous.
+# companion (roadmap Stage 17): the campaign, twice, and the three planted
+#   builds again, under the zufuzz.libfuzzer companion with comparison
+#   tracing (run.R --engine=libfuzzer), over zutoml built plain.
+# compare, compare-analyse (Stage 17, Gate C): guided against unguided under
+#   the companion, 30 predeclared seeds over six jobs, on both corpora and
+#   at both budgets of bench/zutoml/config.R; the analysis is
+#   bench/zutoml/analyse.R, and a second run must reproduce it within the
+#   config's spread (`analyse.R --compare=FIRST,SECOND`).
 #
 # On dispatch and in the full profile only (a pull request labelled
 # full-ci): `gh workflow run targets.yaml --ref <branch>`.
@@ -24,6 +32,10 @@ on:
         description: "AFL++ executions (-E) of the clean campaign"
         required: false
         default: "12000"
+      compare_seeds:
+        description: "Seeds for one compare job (e.g. 1:2), instead of 1:30 over six"
+        required: false
+        default: ""
 
 name: targets
 
@@ -38,6 +50,10 @@ env:
   # pedrobtz/zutoml main on 2026-12-09; the planted patches apply to it.
   ZUTOML_REF: 22aad8da348d1aad577837e6d42ca39aefb3a71e
   ZUTOML_SEED: 1
+  # The companion is not on r-universe yet: built from its repository at the
+  # commit docker/Dockerfile, fuzz-smoke.yaml and bench.yaml record, and
+  # moved with them.
+  COMPANION_REF: 8ce9d1d1f9d3c6c12acea4b35ef5da7d314dfcbd
 
 jobs:
   # ci.md: a documentation-only pull request skips the jobs below.
@@ -209,3 +225,193 @@ jobs:
           name: zutoml-planted
           path: zutoml-planted.tar.gz
           if-no-files-found: warn
+
+  companion:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.profile == 'full' }}
+    runs-on: ubuntu-latest
+    name: zutoml (companion)
+    timeout-minutes: 90
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      ZUTOML_EXECS: ${{ inputs.execs || '12000' }}
+      ZUTOML_PLANTED_EXECS: 2000
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/checkout@v6
+        with:
+          repository: pedrobtz/zutoml
+          ref: ${{ env.ZUTOML_REF }}
+          path: zutoml-src
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::zufast
+          needs: check
+
+      - name: Install zufuzz
+        run: R CMD INSTALL --no-docs .
+
+      # Checked to be on the companion's main, never a branch.
+      - name: Install the companion
+        run: |
+          git clone --quiet https://github.com/pedrobtz/zufuzz.libfuzzer "$RUNNER_TEMP/zufuzz.libfuzzer"
+          git -C "$RUNNER_TEMP/zufuzz.libfuzzer" checkout --quiet "$COMPANION_REF"
+          git -C "$RUNNER_TEMP/zufuzz.libfuzzer" merge-base --is-ancestor "$COMPANION_REF" origin/main
+          R CMD INSTALL --no-docs "$RUNNER_TEMP/zufuzz.libfuzzer"
+
+      - name: Install zutoml plain
+        run: ZUTOML_SANITIZE=none tools/targets/zutoml/install-zutoml.sh zutoml-src "$RUNNER_TEMP/lib-clean"
+
+      - name: Campaign under the companion
+        env:
+          R_LIBS: ${{ runner.temp }}/lib-clean
+        run: >-
+          Rscript tools/targets/zutoml/run.R --engine=libfuzzer
+          --out=targets-out/companion-1
+          --seed="$ZUTOML_SEED" --execs="$ZUTOML_EXECS"
+
+      - name: The same campaign again, for determinism
+        env:
+          R_LIBS: ${{ runner.temp }}/lib-clean
+        run: >-
+          Rscript tools/targets/zutoml/run.R --engine=libfuzzer
+          --out=targets-out/companion-2
+          --seed="$ZUTOML_SEED" --execs="$ZUTOML_EXECS"
+          --same-as=targets-out/companion-1/summary.json
+
+      - name: Each planted defect, caught under the companion
+        run: |
+          status=0
+          for oracle in validate roundtrip reference; do
+            echo "::group::planted: $oracle"
+            lib="$RUNNER_TEMP/lib-$oracle"
+            ZUTOML_SANITIZE=none tools/targets/zutoml/install-zutoml.sh zutoml-src "$lib" \
+              "$PWD/tools/targets/zutoml/planted/$oracle.patch"
+            R_LIBS=$lib Rscript tools/targets/zutoml/run.R --engine=libfuzzer \
+              --out="targets-out/companion-planted-$oracle" \
+              --seed="$ZUTOML_SEED" --execs="$ZUTOML_PLANTED_EXECS" \
+              --expect="$oracle" || status=1
+            echo "::endgroup::"
+          done
+          exit $status
+
+      - name: Pack the companion runs
+        if: always()
+        run: tar -czf zutoml-companion.tar.gz targets-out/ || true
+
+      - name: Upload the companion runs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zutoml-companion
+          path: zutoml-companion.tar.gz
+          if-no-files-found: warn
+
+  compare:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.profile == 'full' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        seeds: ${{ fromJSON(inputs.compare_seeds && format('["{0}"]', inputs.compare_seeds) || '["1:5", "6:10", "11:15", "16:20", "21:25", "26:30"]') }}
+    runs-on: ubuntu-latest
+    name: guided against unguided (seeds ${{ matrix.seeds }})
+    timeout-minutes: 180
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/checkout@v6
+        with:
+          repository: pedrobtz/zutoml
+          ref: ${{ env.ZUTOML_REF }}
+          path: zutoml-src
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::zufast
+          needs: check
+
+      - name: Install zufuzz
+        run: R CMD INSTALL --no-docs .
+
+      - name: Install the companion
+        run: |
+          git clone --quiet https://github.com/pedrobtz/zufuzz.libfuzzer "$RUNNER_TEMP/zufuzz.libfuzzer"
+          git -C "$RUNNER_TEMP/zufuzz.libfuzzer" checkout --quiet "$COMPANION_REF"
+          git -C "$RUNNER_TEMP/zufuzz.libfuzzer" merge-base --is-ancestor "$COMPANION_REF" origin/main
+          R CMD INSTALL --no-docs "$RUNNER_TEMP/zufuzz.libfuzzer"
+
+      - name: Install zutoml plain
+        run: ZUTOML_SANITIZE=none tools/targets/zutoml/install-zutoml.sh zutoml-src "$RUNNER_TEMP/lib-clean"
+
+      - name: Guided against unguided
+        env:
+          R_LIBS: ${{ runner.temp }}/lib-clean
+        run: >-
+          Rscript bench/zutoml/compare.R --seeds=${{ matrix.seeds }}
+          --out=bench-out/zutoml-${{ strategy.job-index }}
+
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-zutoml-${{ strategy.job-index }}
+          path: bench-out/
+          if-no-files-found: warn
+
+  compare-analyse:
+    needs: [changes, compare]
+    if: ${{ !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.profile == 'full' }}
+    runs-on: ubuntu-latest
+    name: guided against unguided, analysed
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bench-zutoml-*
+          path: bench-out
+          merge-multiple: true
+
+      # The campaigns' logs stay in the job artifacts; the CSVs, manifests
+      # and metrics are what bench/zutoml/results/ publishes.
+      - name: Analyse
+        run: |
+          # The step's shell is bash -e without pipefail: without this, tee
+          # would turn an analysis that refused the runs into a green step.
+          set -o pipefail
+          Rscript bench/zutoml/analyse.R bench-out | tee bench-out/analysis.md | tee -a "$GITHUB_STEP_SUMMARY"
+          mkdir -p zutoml-results
+          (cd bench-out && find . \( -name '*.csv' -o -name 'manifest.json' -o -name 'analysis.md' \) -exec cp --parents {} ../zutoml-results \;)
+
+      - name: Upload the analysis
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zutoml-analysis
+          path: zutoml-results/
