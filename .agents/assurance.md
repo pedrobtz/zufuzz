@@ -55,7 +55,13 @@ tolerance that was infinite on a split double range; #134, a read of one
 lead byte past the input), and nine are equivalent mutants: `>` against
 `>=` or `<` against `<=` where both sides give the same value (a swap of
 equal bounds, a clamp to the value it already has, a mask of 32 bits on a
-32-bit read, an empty copy). The fuzz reach report's lines no input reaches
+32-bit read, an empty copy). Re-run on Stage 21's branch (51746023181,
+2026-12-25, #168) after a dispatch that timed out in Mull's warm-up and
+reported no mutants at all (51745586412): 169 of 178 killed, the two
+fixed survivors (`fdp.c:195` and `:285`) among them, and the nine
+survivors are those nine. `src/protocol_afl.c` is not mutated: it needs a
+supervisor, which the driver does not have, and the mock-AFL and
+afl-engine tests are its oracle. The fuzz reach report's lines no input reaches
 are the allocation-failure exits, which the driver and `alloc-failure.yaml`
 fail on purpose, and two rounding clamps no input has reached. Of the
 native coverage job's functions no test enters, five run in a forked AFL
