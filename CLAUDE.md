@@ -65,10 +65,10 @@ works on branch-heavy R under both engines, and on zutoml it reaches 117
 sites from one seed where the unguided arm reaches 115, at about a
 sixteenth of its rate (#129 profiles the cost, #130 names a second
 harness, both after 0.1.0). Stage 18 (Assurance) is done (2026-12-24):
-the AFL gaps are closed against real afl-showmap, afl-fuzz and afl-tmin, Gate B's
-differential runs in `gate-b.yaml`, and #95 and #98 moved after 0.1.0;
-issues #135 and #138 (the attached exports and dispatched S3 methods) were fixed
-by rebinding by identity (#140). Stage 19 (Full CI) found nothing to fix
+the AFL gaps are closed against real afl-showmap, afl-fuzz and afl-tmin,
+Gate B's differential runs in `gate-b.yaml`, and #95 and #98 moved after
+0.1.0; issues #135 and #138 (the attached exports and dispatched S3
+methods) were fixed by rebinding by identity (#140). Stage 19 (Full CI) found nothing to fix
 on `5d155c9`. Stage 20 (v0.1.0 readiness) is done (2026-12-25), with a
 deviation: the companion's install from r-universe waits for companion E6,
 after zufuzz 0.1.0 is on r-universe. Next: Stage 21 (Review).

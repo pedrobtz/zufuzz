@@ -930,8 +930,8 @@ Three distinct guarantees, unchanged:
 
 `replay(harness, input)` runs `Rscript harness input` with
 `ZUFUZZ_NO_INSTRUMENT=1` in a fresh process, captures stderr, and returns a
-structured outcome (normal / R error / timeout / signal / sanitizer report) plus fingerprint and
-environment-mismatch notes read from the sidecar. libFuzzer's "run these files
+structured outcome (normal / R error / timeout / signal / sanitizer report)
+plus fingerprint and environment-mismatch notes read from the sidecar. libFuzzer's "run these files
 once" mode makes this trivial. `instrument = TRUE` re-runs instrumented to
 separate history dependence from instrumentation dependence.
 
