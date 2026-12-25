@@ -586,6 +586,12 @@ test_that("a supervisor that closes after the hello ends the worker quietly", {
 
 # -- the input cap --------------------------------------------------------
 
+test_that("issue #163: the AFL input cap is 10^7 bytes", {
+  # A literal, so the cap tests below, which straddle afl_input_cap, cannot
+  # follow a changed constant.
+  expect_identical(afl_input_cap, 1e7)
+})
+
 test_that("stdin and a file give the target the same bytes up to the cap", {
   sizes <- afl_input_cap + c(-1, 0, 1)
   for (n in sizes) {

@@ -405,6 +405,21 @@ test_that("integer hints keep to int64_t's range", {
   expect_identical(got[[2L]][[3L]], as.raw(c(rep(0, 7), 0x40)))
 })
 
+test_that("issue #164: an instrumented comparison straddles int64_t's range", {
+  withr::defer(teardown_counters())
+  le64 <- function(hi) as.raw(c(rep(0, 7), hi))
+  at <- function(v) hints_of(function(n) if (n == 1) 1, v)
+  # -2^63 is int64_t's first value and is sent; 2^63 is past its last.
+  low <- at(-2^63)
+  expect_length(low, 1L)
+  expect_identical(low[[1L]]$a, le64(0x80))
+  high <- at(2^62)
+  expect_length(high, 1L)
+  expect_identical(high[[1L]]$a, le64(0x40))
+  expect_identical(at(2^63), list())
+  expect_identical(at(-2^63 - 2^11), list())
+})
+
 test_that("%in% gives one hint per table entry, up to the bound", {
   withr::defer(teardown_counters())
   expect_identical(

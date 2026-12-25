@@ -180,7 +180,7 @@ One row per limit the package enforces. "Straddled by" is the test of
 | `fuzz_file(runs)` | executions | tests/testthat/test-launcher.R: 1, 2, 3 and `Inf` over three crashing inputs under `engine = "none"` |
 | `fuzz_file(timeout)` under AFL (`-t`) | seconds, passed as milliseconds | tests/testthat/test-launcher.R (the conversion); tests/testthat/test-afl.R (`afl-engine` job: `timeout = 5` over a target taking 0.5 s ends in `budget`) |
 | `comparison_table_max`, 64 table elements (`%in%`, `switch`) | elements | tests/testthat/test-compare.R: 63 and 64 send every element, 65 sends none |
-| Integer hint range, `[-2^63, 2^63)` | values | tests/testthat/test-compare.R: at the C entry point, 2^63 (one past the top) is refused and -2^63 (the first value) and 2^62 are sent |
+| Integer hint range, `[-2^63, 2^63)` | values | tests/testthat/test-compare.R: at the C entry point, 2^63 (one past the top) is refused and -2^63 (the first value) and 2^62 are sent; through an instrumented `==` the same, and -2^63 - 2^11 is not sent (#164) |
 | Byte hint word, 64 bytes (libFuzzer's `Word::kMaxSize`) | bytes | the companion's tools/bridge/driver.cpp "compare": random lengths across 64, padded pairs read back from TORCW |
 | R traceback, 20 frames | frames | tests/testthat/test-fingerprint.R: 19, 20 and 21 frames, directly and through a real recursion |
 | Sanitizer top frames, 5 | frames | tests/testthat/test-sanitizer.R: 4, 5 and 6 package frames in the real capture |

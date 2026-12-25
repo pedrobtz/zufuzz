@@ -31,6 +31,11 @@ test_that("the shared object cannot terminate R or write to its streams", {
   skip_if(instrumented_build(path), "coverage or sanitizer build")
 
   syms <- undefined_symbols(path)
+  # nm reads ELF and Mach-O; only on Windows is an empty list nm's limit
+  # rather than a broken parse, which must fail, not skip (#162).
+  if (.Platform$OS.type != "windows") {
+    expect_gt(length(syms), 0L)
+  }
   skip_if(is.null(syms) || !length(syms), "nm reported no symbols")
 
   # Guard against the check silently passing because parsing broke: a real R
@@ -51,6 +56,11 @@ test_that("the shared object references no engine or sanitizer symbol", {
   skip_if(instrumented_build(path), "coverage or sanitizer build")
 
   syms <- undefined_symbols(path)
+  # nm reads ELF and Mach-O; only on Windows is an empty list nm's limit
+  # rather than a broken parse, which must fail, not skip (#162).
+  if (.Platform$OS.type != "windows") {
+    expect_gt(length(syms), 0L)
+  }
   skip_if(is.null(syms) || !length(syms), "nm reported no symbols")
 
   matched <- unlist(lapply(
