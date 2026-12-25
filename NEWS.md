@@ -24,11 +24,11 @@ First release.
     not one string, whole number or logical is refused (#157).
   * A comparison site reached from inside a comparison hint, as with
     `instrument_all(include_base = TRUE)` under the companion, no longer
-    recurses until the C stack runs out (#156).
+    starts another hint, and another, until the C stack runs out (#156).
   * A fingerprint no longer depends on the locale: a non-ASCII string in
-    the signalling call is written as `\u` escapes, so a finding made in a
-    UTF-8 locale replays under `LC_ALL=C`; `replay()` reports a different
-    locale among its environment mismatches (#158).
+    the call that raised the error is written as `\u` escapes, so a
+    finding made in a UTF-8 locale replays under `LC_ALL=C`; `replay()`
+    reports a different locale among its environment mismatches (#158).
   * A corpus directory's files run in byte order in every locale, so
     `-runs=N` picks the same inputs everywhere (#159).
 
