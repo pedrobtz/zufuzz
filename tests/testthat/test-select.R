@@ -120,6 +120,21 @@ test_that("recursive selection resolves a dependency graph once each", {
   expect_identical(anyDuplicated(nms), 0L)
 })
 
+test_that("recursive selection leaves base and recommended packages alone", {
+  # digest imports utils, which is loaded here: the closure walk reaches it,
+  # and selection must not instrument it (instrument_all() excludes it too).
+  expect_true("utils" %in% package_dependencies("digest"))
+  sel <- select_packages("digest", recursive = TRUE)
+  pkgs <- unique(sub(":::?.*$", "", vapply(sel, function(s) s$name, "")))
+  expect_true("digest" %in% pkgs)
+  expect_length(
+    intersect(pkgs, c(base_package_names, recommended_package_names)),
+    0L
+  )
+  # Named explicitly, a base package is still selected.
+  expect_true(length(select_packages("tools", recursive = TRUE)) > 0L)
+})
+
 test_that("only loaded namespaces are selected", {
   # Selection happens after library(): a namespace that was never loaded has
   # no bindings to replace, so asking for it is a no-op rather than an error.

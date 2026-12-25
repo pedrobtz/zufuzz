@@ -524,7 +524,36 @@ native_finding <- function(log, status = NA_integer_) {
 # The documented option sets (design section 10), with the reason each one is
 # there. They are defaults to pass to a child, not something zufuzz sets for
 # itself: zufuzz never owns a sanitizer.
-#' @noRd
+
+#' Sanitizer options for a fuzzing child
+#'
+#' The `ASAN_OPTIONS` and `UBSAN_OPTIONS` a campaign over a sanitized R
+#' build needs, as a named character vector to pass to
+#' [fuzz_file()]'s `env`. zufuzz sets none of them in its own process: it
+#' never owns a sanitizer.
+#'
+#' Each option is there because a campaign misbehaves without it:
+#' `detect_leaks=0`, because R leaves allocations for the operating system
+#' at exit and every run would end in a leak report; `allocator_may_return_null=1`,
+#' so a huge allocation reaches R's own out-of-memory error instead of
+#' aborting; `abort_on_error=1`, so a report ends in `SIGABRT`, which every
+#' engine records as a crash; and UBSan's `halt_on_error=1`, so the input is
+#' still there when the report is written.
+#'
+#' `fuzz_file(engine = "afl")` adds the `symbolize=0` and UBSan
+#' `abort_on_error=1` that `afl-fuzz` requires to the environment it gives
+#' `afl-fuzz`, and to nothing else: [replay()] stays symbolized, because a
+#' fingerprint needs function names.
+#'
+#' @return A named character vector with elements `ASAN_OPTIONS` and
+#'   `UBSAN_OPTIONS`.
+#' @seealso [sanitizer_status()], and `vignette("sanitizers")`.
+#' @export
+#' @examples
+#' sanitizer_options()
+#' @examplesIf FALSE
+#' fuzz_file("harness.R", corpus = "corpus", engine = "afl",
+#'           env = sanitizer_options())
 sanitizer_options <- function() {
   c(
     # detect_leaks=0: R leaves allocations for the OS at exit on purpose, so
@@ -633,16 +662,42 @@ makevars_evidence <- function() {
   unique(unlist(strsplit(sub("^-fsanitize=", "", san), ",", fixed = TRUE)))
 }
 
-#' What sanitizer, if any, is in effect
+#' Is this R process sanitized?
 #'
-#' @param maps,exe This process's map and executable; other files in tests.
-#' @return A `zufuzz_sanitizer_status`: `sanitized` is TRUE only on definitive
-#'   evidence that the runtime is in this process: mapped as a library, or
-#'   linked into the mapped executable (#113). `evidence` says what was
-#'   actually observed and how, because "probably" is not something a
-#'   campaign report should round up to "yes".
-#' @noRd
-sanitizer_status <- function(
+#' Says whether a sanitizer runtime is in the running process, and what was
+#' observed. The runtime counts as present only when the process itself
+#' shows it: mapped as a library in `/proc/self/maps`, or linked into the R
+#' executable mapped there, as clang links it. Build flags and `LD_PRELOAD`
+#' are reported as evidence but never counted as proof: they say what was
+#' asked for, not what happened.
+#'
+#' On platforms with no `/proc/self/maps` (macOS, Windows) nothing can be
+#' told: `detectable` is `FALSE` and `sanitized` is `FALSE`, which there
+#' means "unknown", not "unsanitized".
+#'
+#' @return A `zufuzz_sanitizer_status`, a list with:
+#'   * `sanitized`: `TRUE` only on definitive evidence that the runtime is in
+#'     this process.
+#'   * `sanitizers`: the runtimes found (`"asan"`, `"ubsan"`, `"tsan"`,
+#'     `"msan"`).
+#'   * `detectable`: whether this platform can answer at all.
+#'   * `configured`: the `-fsanitize=` values R builds packages with, from
+#'     `R CMD config`; a proxy, not proof.
+#'   * `evidence`: what was observed, one line each.
+#'   * `options`: [sanitizer_options()].
+#' @seealso `vignette("sanitizers")`; [fuzz_file()] warns before a
+#'   campaign whose `env` asks for sanitizer options that no runtime will
+#'   honour.
+#' @export
+#' @examples
+#' sanitizer_status()
+sanitizer_status <- function() {
+  read_sanitizer_status()
+}
+
+# The reading behind sanitizer_status(), over any map and executable: the
+# child probe in R/launcher.R reads a fresh R's, and tests read fixtures.
+read_sanitizer_status <- function(
   maps = "/proc/self/maps",
   exe = "/proc/self/exe"
 ) {

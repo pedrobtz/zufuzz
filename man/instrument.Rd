@@ -33,8 +33,10 @@ engines ignore them. \code{FALSE} leaves comparisons as written.}
 
 \item{exclude}{Function names to leave alone, bare or qualified.}
 
-\item{recursive}{Also instrument the package's \code{Imports} and \code{Depends}.
-This is the analogue of Atheris's \code{instrument_imports()}.}
+\item{recursive}{Also instrument the packages \code{pkg} imports or depends
+on, and theirs in turn, except base and recommended packages. Only
+loaded namespaces are instrumented. This is the analogue of Atheris's
+\code{instrument_imports()}.}
 
 \item{include_base}{Also instrument base and recommended packages. Off by
 default: the noise and the cost are rarely worth it.}

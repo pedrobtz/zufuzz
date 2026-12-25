@@ -1,6 +1,31 @@
+## Submission
+
+This is a first submission.
+
+## Test environments
+
+The package's GitHub Actions CI (the shared `r-cmd-check.yml` workflow of
+pedrobtz/r-actions), each leg running `R CMD check --as-cran`:
+
+* ubuntu-latest, R release, with no fuzzing engine installed
+* ubuntu-latest, R release, with AFL++ installed (the only leg that runs the
+  engine-dependent tests)
+* ubuntu-latest, R oldrel-1
+* ubuntu-latest, R release, built with clang
+* ubuntu-latest, R release, built with gcc 16
+* ubuntu-latest, R release, built with clang 23
+* ubuntu-latest, R release, with no Suggests installed
+* macos-latest, R release
+* windows-latest, R release
+
+The native checks over the package's four C files: ASan and UBSan,
+valgrind, rchk, gctorture, LTO, and the compiler analyzers.
+
 ## R CMD check results
 
-0 errors | 0 warnings | 1 note
+0 errors | 0 warnings | 2 notes
+
+* This is a new submission.
 
 ```
 checking R code for possible problems ... NOTE
@@ -25,16 +50,6 @@ still fully reversible.
 We considered routing the call through `get("unlockBinding", baseenv())` to
 avoid the note and decided against it: the note exists to tell you the package
 does binding surgery, and it does.
-
-The other note is `checking CRAN incoming feasibility`, which reports three
-things, all expected of a development snapshot:
-
-* a new submission;
-* `0.0.0.9000` "contains large components" — the development version; a
-  release will carry a normal three-component version;
-* `https://pedrobtz.github.io/zufuzz/` returning 404 — the pkgdown site is
-  published by CI on release, so the URL is correct but not yet live. It will
-  resolve before submission.
 
 ## Notes for the reviewer
 

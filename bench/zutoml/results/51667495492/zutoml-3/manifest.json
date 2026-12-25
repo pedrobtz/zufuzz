@@ -1,0 +1,22 @@
+{
+  "date": "2026-12-24T21:11:18Z",
+  "os": "Linux 7.0.0-1024-azure",
+  "machine": "x86_64",
+  "cpu": "AMD EPYC 9V45 96-Core Processor",
+  "cpus": "4",
+  "r": "R version 4.6.2 (2026-10-29)",
+  "zufuzz": "0.0.0.9001",
+  "companion": "0.0.0.9000",
+  "afl": null,
+  "git": "40f775dafd7e5828f58617358687b91376af7f0b",
+  "run": "51667495492",
+  "script": "zutoml/compare.R",
+  "engine": "libfuzzer",
+  "seeds": [16, 17, 18, 19, 20],
+  "corpora": ["toml-test", "one-seed"],
+  "budgets": ["execs", "seconds"],
+  "budget_execs": 15000,
+  "budget_seconds": 60,
+  "zutoml": "0.1.0.9000",
+  "zutoml_ref": "22aad8da348d1aad577837e6d42ca39aefb3a71e"
+}

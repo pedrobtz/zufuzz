@@ -295,8 +295,13 @@ package_dependencies <- function(pkg, seen = character()) {
 select_packages <- function(pkgs, exclude = character(), recursive = FALSE) {
   pkgs <- setdiff(unique(pkgs), never_instrument)
   if (recursive) {
-    pkgs <- unique(unlist(lapply(pkgs, package_dependencies)))
-    pkgs <- setdiff(pkgs, never_instrument)
+    # The dependencies, but not base or recommended packages: instrumenting
+    # utils or stats along with a target is never what was asked, and
+    # instrument_all() leaves them out by default for the same reason. A
+    # package named itself is kept, whatever it is.
+    deps <- unique(unlist(lapply(pkgs, package_dependencies)))
+    deps <- setdiff(deps, c(base_package_names, recommended_package_names))
+    pkgs <- setdiff(unique(c(pkgs, deps)), never_instrument)
   }
   pkgs <- sort(setdiff(pkgs, exclude))
   # Only what is actually loaded: selection happens after library(), and a

@@ -56,19 +56,22 @@ engine half, recorded with a named deviation (roadmap). Stage 10 (sanitizer
 configurations and the Docker image) is done (2026-12-23), and so is Stage
 11 (documentation and the smoke campaign under both engines, 2026-12-24).
 Stage 17 (zutoml under the companion, and the guided-against-unguided
-comparison on it, `bench/zutoml/`) is done (2026-12-24): the arms reached
-the same sites, and only the guided arm found zutoml#58. Stage 12's
+comparison on it, `bench/zutoml/`) is done (2026-12-24), and its figures
+were re-taken with the #140 fix: 125 of 575 sites from the corpus in both
+arms, and zutoml#58 in 2 of 120 guided campaigns, not significant. Stage 12's
 guided-against-unguided results are recorded (2026-12-24, `bench/results/`),
-and Gate C passed with a named deviation the same day: guidance works on
-branch-heavy R under both engines, but added no coverage on zutoml, whose
-parser is C (#129 profiles the cost, #130 names a second harness, both
-after 0.1.0). Stage 18 (Assurance) is done (2026-12-24): the AFL gaps
-are closed against real afl-showmap, afl-fuzz and afl-tmin, Gate B's
-differential runs in `gate-b.yaml`, and #95 and #98 moved after 0.1.0;
-issue #135 (the attached package's exports are not instrumented) is open.
-Stage 19 (Full CI) found nothing to fix on `5d155c9`. Next, in order: the
-fix for #135 and #138 (rebinding by identity, decided 2026-12-24), 20
-(with companion E6), 21.
+and Gate C passed (re-read 2026-12-25 with the #140 fix, #141): guidance
+works on branch-heavy R under both engines, and on zutoml it reaches 117
+sites from one seed where the unguided arm reaches 115, at about a
+sixteenth of its rate (#129 profiles the cost, #130 names a second
+harness, both after 0.1.0). Stage 18 (Assurance) is done (2026-12-24):
+the AFL gaps are closed against real afl-showmap, afl-fuzz and afl-tmin,
+Gate B's differential runs in `gate-b.yaml`, and #95 and #98 moved after
+0.1.0; issues #135 and #138 (the attached exports and dispatched S3
+methods) were fixed by rebinding by identity (#140). Stage 19 (Full CI) found nothing to fix
+on `5d155c9`. Stage 20 (v0.1.0 readiness) is done (2026-12-25), with a
+deviation: the companion's install from r-universe waits for companion E6,
+after zufuzz 0.1.0 is on r-universe. Next: Stage 21 (Review).
 
 Verified 2026-12-08. The tool works end to end: it instruments R code, runs
 campaigns under AFL++ or run-once anywhere, writes crash artifacts with JSON
@@ -197,7 +200,8 @@ Probes are `.Call(<embedded NativeSymbolInfo>, id)` into a routine with three
 
 Dense site IDs (Stage 2) give every site its own map slot below 64 K sites,
 unlike python-afl's hashing. Edges still collide, as in AFL itself
-(`id ^ prev`), and past 65,536 sites the IDs wrap with no warning.
+(`id ^ prev`), and past the map size (65,536 sites) the IDs wrap, with a
+`zufuzz_map_wrap` warning when AFL attaches.
 
 Conditions are entered only to rewrite comparison calls (`==`, `!=`,
 `identical`, `%in%`, `startsWith`, `endsWith`, string `switch`, fixed

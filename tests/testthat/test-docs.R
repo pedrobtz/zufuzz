@@ -1,14 +1,14 @@
 # README and vignettes show only what a reader can call (roadmap Stage 11).
 #
 # The sanitizers vignette once told readers to call sanitizer_options() and
-# sanitizer_status(), which are internal: every example on the page that
+# sanitizer_status() while they were internal (#120): every example on the page that
 # used them failed with "could not find function". The chunks are
 # eval = FALSE, so building the vignette could not notice.
 
 test_that("the helper finds an internal call and passes an exported one", {
   code <- c(
     "```r",
-    "env <- sanitizer_options()",
+    "env <- afl_sanitizer_options(env)",
     "fuzz_file('h.R', env = env)",
     "#> output",
     "```",
@@ -26,7 +26,7 @@ test_that("the helper finds an internal call and passes an exported one", {
   expect_false(any(grepl("afl-fuzz", shown, fixed = TRUE)))
   expect_setequal(
     unexported_calls(shown),
-    c("sanitizer_options", "counter_probe")
+    c("afl_sanitizer_options", "counter_probe")
   )
 })
 
