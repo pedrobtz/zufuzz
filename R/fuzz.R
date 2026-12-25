@@ -215,7 +215,10 @@ collect_inputs <- function(args) {
   out <- character(0)
   for (a in args) {
     if (dir.exists(a)) {
-      out <- c(out, sort(list.files(a, full.names = TRUE, recursive = FALSE)))
+      # Radix, so the order is by bytes in every locale: under the same
+      # flags, -runs=N must pick the same N inputs everywhere (#159).
+      files <- list.files(a, full.names = TRUE, recursive = FALSE)
+      out <- c(out, sort(files, method = "radix"))
     } else if (file.exists(a)) {
       out <- c(out, a)
     } else {

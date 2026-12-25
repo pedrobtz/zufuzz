@@ -254,3 +254,38 @@ test_that("a real traceback of 19, 20 and 21 frames straddles the cap", {
     )
   }
 })
+
+# -- locale (#158) -----------------------------------------------------------
+
+test_that("issue #158: a non-ASCII constant gives one site in every locale", {
+  skip_if_not(l10n_info()[["UTF-8"]], "this session is not in a UTF-8 locale")
+  call <- quote(stop("valeur caf\u00e9 invalide \u2603"))
+  utf8 <- site_text(call)
+  c_locale <- withr::with_locale(c(LC_CTYPE = "C"), site_text(call))
+  expect_identical(c_locale, utf8)
+  # ASCII, so no locale can write it differently.
+  expect_true(all(utf8ToInt(utf8) < 128L))
+  # An ASCII site is written as before.
+  expect_identical(site_text(quote(stop("plain"))), "stop(\"plain\")")
+})
+
+test_that("issue #158: a finding made in a UTF-8 locale replays under LC_ALL=C", {
+  skip_without_install()
+  skip_if_not(l10n_info()[["UTF-8"]], "this session is not in a UTF-8 locale")
+  found <- make_finding_run("harness-locale.R", as.raw(1))
+  expect_false(is.na(found$artifact))
+  withr::local_envvar(LC_ALL = "C")
+  result <- replay(harness("harness-locale.R"), found$artifact)
+  expect_identical(result$outcome, "error")
+  expect_true(result$confirmed)
+})
+
+test_that("issue #158: a different locale is reported as an environment mismatch", {
+  recorded <- capture_environment()
+  recorded$locale <- "xx_XX.FAKE"
+  expect_match(
+    environment_mismatches(recorded),
+    "^locale: recorded xx_XX.FAKE, now ",
+    all = FALSE
+  )
+})

@@ -50,6 +50,34 @@ test_that("a single file is an input, and a missing one warns", {
   )
 })
 
+test_that("issue #159: a corpus runs in the same order in every locale", {
+  dir <- tempfile("zufuzz-corpus-")
+  dir.create(dir)
+  # C collation puts "B" before "a"; most UTF-8 locales put "a" first.
+  for (name in c("a", "B", "_c", "10", "9")) {
+    writeBin(charToRaw(name), file.path(dir, name))
+  }
+  expected <- file.path(dir, c("10", "9", "B", "_c", "a"))
+  expect_identical(collect_inputs(dir), expected)
+  expect_identical(
+    withr::with_locale(c(LC_COLLATE = "C"), collect_inputs(dir)),
+    expected
+  )
+  # And a UTF-8 locale, where this platform has one by that name.
+  for (loc in c("en_US.UTF-8", "C.UTF-8")) {
+    ok <- suppressWarnings(
+      nzchar(withr::with_locale(c(LC_COLLATE = loc), Sys.getlocale("LC_COLLATE")))
+    )
+    if (ok) {
+      expect_identical(
+        withr::with_locale(c(LC_COLLATE = loc), collect_inputs(dir)),
+        expected,
+        info = loc
+      )
+    }
+  }
+})
+
 test_that("engine flags are not treated as inputs", {
   corpus <- corpus_of(as.raw(1))
   result <- fuzz(

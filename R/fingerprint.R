@@ -45,6 +45,7 @@ normalize_call <- function(cl) {
 zufuzz_frame_pattern <- paste0(
   "^(run_once|run_one_input|fuzz|invoke_target|with_torture|",
   "withCallingHandlers|tryCatch|tryCatchList|tryCatchOne|doTryCatch|",
+  "withRestarts|withOneRestart|doWithOneRestart|",
   "\\.handleSimpleError|h\\(simpleError)\\b"
 )
 
@@ -201,9 +202,41 @@ site_shape <- function(x) {
       !is.raw(x) &&
       (!is.character(x) || isTRUE(nchar(x, type = "bytes") <= 80L))
   ) {
-    return(x)
+    return(if (is.character(x)) ascii_string(x) else x)
   }
   as.name(paste0("<", class(x)[[1L]], ">"))
+}
+
+# deparse() writes a non-ASCII string by the session's locale -- an e-acute
+# as itself under UTF-8, as "\303\251" or "<U+00E9>" under C -- so a site holding
+# one hashed differently by locale and a finding did not replay across them
+# (#158). Such a string is written from its bytes, which no locale changes:
+# each non-ASCII character as \uXXXX, or each byte as \xHH where the bytes
+# are not UTF-8.
+ascii_string <- function(x) {
+  if (is.na(x)) {
+    return(x)
+  }
+  bytes <- charToRaw(x)
+  if (all(bytes < as.raw(0x80))) {
+    return(x)
+  }
+  text <- rawToChar(bytes)
+  if (validUTF8(text)) {
+    cp <- utf8ToInt(text)
+    out <- ifelse(
+      cp < 128L,
+      vapply(cp, intToUtf8, ""),
+      ifelse(cp > 0xFFFF, sprintf("\\U%08x", cp), sprintf("\\u%04x", cp))
+    )
+  } else {
+    out <- ifelse(
+      bytes < as.raw(0x80),
+      vapply(as.integer(bytes), intToUtf8, ""),
+      sprintf("\\x%02x", as.integer(bytes))
+    )
+  }
+  paste(out, collapse = "")
 }
 
 # A bounded traceback: enough to locate the defect, capped so a deep recursion
