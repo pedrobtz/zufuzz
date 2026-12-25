@@ -392,3 +392,45 @@ test_that("issue #74: uninstrument() is refused while libFuzzer holds the region
   expect_true(counter_frozen())
   expect_identical(instrumentation_report()$n_functions, 1L)
 })
+
+# -- a binding the user changed after instrument() (#153) -----------------
+
+test_that("issue #153: uninstrument() leaves a binding the user reassigned", {
+  on.exit(clean_slate(), add = TRUE)
+  v1 <- function(x) if (x) "v1-yes" else "v1-no"
+  v2 <- function(x) if (x) "v2-yes" else "v2-no"
+  f <- v1
+  instrument("f")
+  f <- v2
+  uninstrument()
+  expect_identical(f, v2)
+  expect_identical(f(TRUE), "v2-yes")
+})
+
+test_that("issue #153: instrument() again takes the closure the binding holds now", {
+  on.exit(clean_slate(), add = TRUE)
+  v1 <- function(x) if (x) "v1-yes" else "v1-no"
+  v2 <- function(x) if (x) "v2-yes" else "v2-no"
+  f <- v1
+  instrument("f")
+  f <- v2
+  instrument("f")
+  expect_identical(f(TRUE), "v2-yes")
+  expect_identical(hits_of("f", "if_true"), 1L)
+  # And instrumenting the instrumented copy again is not a new closure.
+  instrument("f")
+  expect_identical(f(FALSE), "v2-no")
+  uninstrument()
+  expect_identical(f, v2)
+})
+
+test_that("issue #153: the latest compare = wins", {
+  on.exit(clean_slate(), add = TRUE)
+  k <- function(x) if (x == "magic") 1 else 2
+  instrument("k", compare = FALSE)
+  expect_identical(instrumentation_report()$n_comparisons, 0L)
+  instrument("k", compare = TRUE)
+  expect_identical(instrumentation_report()$n_comparisons, 1L)
+  instrument("k", compare = FALSE)
+  expect_identical(instrumentation_report()$n_comparisons, 0L)
+})

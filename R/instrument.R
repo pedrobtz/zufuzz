@@ -134,9 +134,12 @@ apply_instrumentation <- function(selections) {
   # first, so a transform that failed at function k left k+1..n instrumented
   # and unrecorded, and kept the failing target for every later call.
   #
-  # New targets are remembered with the closure as it was *before* any
-  # rewriting. Re-resolving later would find the instrumented copy and
-  # instrument it again.
+  # Targets are remembered with the closure as it was *before* any
+  # rewriting, so a selection that resolves to this session's instrumented
+  # copy keeps the recorded original rather than instrumenting it again.
+  # Anything else the binding holds now is new code -- the user reassigned
+  # it, or the namespace was loaded again -- and is what gets instrumented
+  # (#153). The latest `compare` wins either way.
   targets <- state$targets
   skipped <- state$skipped
   for (s in selections) {
@@ -144,7 +147,11 @@ apply_instrumentation <- function(selections) {
       skipped[[s$name]] <- s
       next
     }
-    if (is.null(targets[[s$name]])) {
+    known <- targets[[s$name]]
+    if (!is.null(known) && is_recorded_closure(s, known)) {
+      known$compare <- s$compare
+      targets[[s$name]] <- known
+    } else {
       targets[[s$name]] <- s
     }
   }
@@ -247,6 +254,18 @@ apply_instrumentation <- function(selections) {
   state$jit <- jit_level()
 
   invisible(instrumentation_report())
+}
+
+# Whether a selection resolved to the closure already recorded for its name:
+# the original, or the instrumented copy this session put in its place, in
+# the same environment.
+is_recorded_closure <- function(selection, known) {
+  if (!identical(selection$env, known$env)) {
+    return(FALSE)
+  }
+  replaced <- state$replaced[[known$name]]
+  identical(selection$fn, known$fn) ||
+    (!is.null(replaced) && identical(selection$fn, replaced$instrumented))
 }
 
 # A locked binding is the normal case in a namespace, so unlocking is part of
@@ -427,13 +446,19 @@ uninstrument <- function() {
   n <- 0L
   s3_index <- new.env(parent = emptyenv())
   for (r in state$replaced) {
-    ok <- tryCatch(
-      {
-        replace_binding(r$env, r$binding, r$original)
-        TRUE
-      },
-      error = function(e) FALSE
-    )
+    # Only a binding that still holds the instrumented copy is restored: one
+    # the user has reassigned since keeps the user's value (#153).
+    current <- if (exists(r$binding, envir = r$env, inherits = FALSE)) {
+      get(r$binding, envir = r$env, inherits = FALSE)
+    }
+    ok <- (is.null(r$instrumented) || identical(current, r$instrumented)) &&
+      tryCatch(
+        {
+          replace_binding(r$env, r$binding, r$original)
+          TRUE
+        },
+        error = function(e) FALSE
+      )
     if (ok) {
       n <- n + 1L
     }
