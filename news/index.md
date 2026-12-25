@@ -1,6 +1,38 @@
 # Changelog
 
-## zufuzz 0.0.0.9000
+## zufuzz 0.1.0
+
+First release.
+
+- Release readiness (roadmap Stage 20):
+
+  - [`sanitizer_options()`](https://pedrobtz.github.io/zufuzz/reference/sanitizer_options.md)
+    and
+    [`sanitizer_status()`](https://pedrobtz.github.io/zufuzz/reference/sanitizer_status.md)
+    are exported: the options a campaign over a sanitized R build needs,
+    and whether a sanitizer runtime is really in this process
+    ([\#120](https://github.com/pedrobtz/zufuzz/issues/120)).
+    [`vignette("sanitizers")`](https://pedrobtz.github.io/zufuzz/articles/sanitizers.md)
+    uses them again.
+  - `instrument_package(recursive = TRUE)` no longer instruments base
+    and recommended packages it reaches through the dependency closure,
+    as
+    [`instrument_all()`](https://pedrobtz.github.io/zufuzz/reference/instrument.md)
+    already did not
+    ([\#144](https://github.com/pedrobtz/zufuzz/issues/144)).
+  - [`?fuzz_file`](https://pedrobtz.github.io/zufuzz/reference/fuzz_file.md),
+    [`?fuzz`](https://pedrobtz.github.io/zufuzz/reference/fuzz.md) and
+    the README say what `engine = "auto"` does: run-once, unless the
+    harness is under an AFL++ supervisor; an AFL campaign is asked for
+    by name ([\#142](https://github.com/pedrobtz/zufuzz/issues/142)).
+    [`?fuzz_file`](https://pedrobtz.github.io/zufuzz/reference/fuzz_file.md)
+    and
+    [`?replay`](https://pedrobtz.github.io/zufuzz/reference/replay.md)
+    document their result fields, and
+    [`?r_object`](https://pedrobtz.github.io/zufuzz/reference/r_object.md)
+    no longer claims ALTREP forms or a spec recorded in the sidecar
+    ([\#145](https://github.com/pedrobtz/zufuzz/issues/145),
+    [\#146](https://github.com/pedrobtz/zufuzz/issues/146)).
 
 - Instrumentation reaches every copy of a package’s closures that
   loading and attaching make
@@ -46,8 +78,7 @@
     [`engines()`](https://pedrobtz.github.io/zufuzz/reference/engines.md)
     does not look for the companion yet.
   - [`vignette("sanitizers")`](https://pedrobtz.github.io/zufuzz/articles/sanitizers.md)
-    no longer calls `sanitizer_options()` and `sanitizer_status()`,
-    which are internal; it gives the options as a vector and says what
+    says what
     [`fuzz_file()`](https://pedrobtz.github.io/zufuzz/reference/fuzz_file.md)
     checks.
 

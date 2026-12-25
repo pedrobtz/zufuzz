@@ -1,8 +1,10 @@
 # Describe the objects a campaign should generate
 
 A declarative spec rather than a generator closure, so it can be
-printed, compared, and recorded in a finding's metadata – which is what
-makes a crash report say what kind of object caused it.
+printed, compared, saved beside a harness, and given back to
+[`object_from()`](https://pedrobtz.github.io/zufuzz/reference/object_from.md)
+to render a crash artifact as the object that caused it. A finding's
+sidecar does not record the spec; keep it with the harness.
 
 ## Usage
 
@@ -35,8 +37,9 @@ r_object(
   `"strict"` builds only what base constructors produce. `"nasty"` adds
   the values that are representable and legal but that most code
   forgets: `NA` of every type, `NaN`, `±Inf`, `-0`, zero-length vectors,
-  names, encoding marks, and both ALTREP and materialized forms of the
-  same value. A crash at either level is a defect.
+  names and encoding marks. Every value is materialized: ALTREP forms
+  such as `1:10` are not generated in this release. A crash at either
+  level is a defect.
 
 - names:
 

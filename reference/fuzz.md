@@ -35,13 +35,17 @@ fuzz(
 
 - ...:
 
-  Engine flags. Accepted and validated by the engine. Run-once reads one
-  flag from `args`, libFuzzer's `-runs=N`: run at most N inputs.
+  Engine flags as named arguments, passed to libFuzzer as `-name=value`
+  and validated by it. Under `"none"` and `"afl"` they are ignored: an
+  AFL++ supervisor takes its flags on its own command line. Run-once
+  reads one flag from `args`, libFuzzer's `-runs=N`: run at most N
+  inputs.
 
 - engine:
 
-  Which execution model to use. `"auto"` picks the best available, which
-  with no engine installed is `"none"`.
+  Which execution model to use. `"auto"` is `"afl"` under an attached
+  AFL++ supervisor and `"none"` otherwise; the companion is used only
+  when asked for by name.
 
 - before_each:
 

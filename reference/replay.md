@@ -40,4 +40,25 @@ replay(harness, input, instrument = FALSE, expect = NULL, timeout = 60)
 
 ## Value
 
-A `zufuzz_replay`.
+A `zufuzz_replay`, a list with:
+
+- `outcome`: `"error"` (an R error escaped, and the child wrote its
+  sidecar), `"sanitizer"` (a sanitizer report), `"signal"` (a death with
+  no report), `"timeout"`, `"normal"` (the input ran to completion) or
+  `"infrastructure"` (the harness did not run).
+
+- `fingerprint`: this run's fingerprint, or `NULL`.
+
+- `confirmed`: whether it equals `expected`, the fingerprint asked for.
+
+- `condition`, `traceback`: for `"error"`, from the child's sidecar.
+
+- `native`: for `"sanitizer"` and `"signal"`, the parsed report.
+
+- `status`, `stderr`: the child's exit status and error output.
+
+- `environment_mismatches`: how this session differs from the one the
+  sidecar recorded (R version, platform, OS, package versions), and any
+  recorded preload missing here.
+
+- `harness`, `input`: the paths given.

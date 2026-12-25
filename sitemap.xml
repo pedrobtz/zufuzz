@@ -22,6 +22,8 @@
 <url><loc>https://pedrobtz.github.io/zufuzz/reference/object_from.html</loc></url>
 <url><loc>https://pedrobtz.github.io/zufuzz/reference/r_object.html</loc></url>
 <url><loc>https://pedrobtz.github.io/zufuzz/reference/replay.html</loc></url>
+<url><loc>https://pedrobtz.github.io/zufuzz/reference/sanitizer_options.html</loc></url>
+<url><loc>https://pedrobtz.github.io/zufuzz/reference/sanitizer_status.html</loc></url>
 <url><loc>https://pedrobtz.github.io/zufuzz/reference/uninstrument.html</loc></url>
 <url><loc>https://pedrobtz.github.io/zufuzz/reference/zufuzz-package.html</loc></url>
 </urlset>

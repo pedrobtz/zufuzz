@@ -58,6 +58,16 @@ it without changing which bug it is.
 - [`minimize()`](https://pedrobtz.github.io/zufuzz/reference/minimize.md)
   : Shrink a finding to a smaller input that fails the same way
 
+## Sanitizers
+
+The options a campaign over a sanitized R build needs, and whether the
+runtime is really in the process.
+
+- [`sanitizer_options()`](https://pedrobtz.github.io/zufuzz/reference/sanitizer_options.md)
+  : Sanitizer options for a fuzzing child
+- [`sanitizer_status()`](https://pedrobtz.github.io/zufuzz/reference/sanitizer_status.md)
+  : Is this R process sanitized?
+
 ## Engines
 
 zufuzz contains no engine. These report which are installed and what

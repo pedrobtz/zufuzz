@@ -54,8 +54,10 @@ instrument_all(exclude = character(), include_base = FALSE, compare = TRUE)
 
 - recursive:
 
-  Also instrument the package's `Imports` and `Depends`. This is the
-  analogue of Atheris's `instrument_imports()`.
+  Also instrument the packages `pkg` imports or depends on, and theirs
+  in turn, except base and recommended packages. Only loaded namespaces
+  are instrumented. This is the analogue of Atheris's
+  `instrument_imports()`.
 
 - include_base:
 

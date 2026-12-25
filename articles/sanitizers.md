@@ -57,14 +57,15 @@ UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:abort_on_error=1 \
 afl-fuzz -i corpus -o out -- Rscript harness.R
 ```
 
-From R, pass the same options to the child through `fuzz_file(env =)`:
+From R,
+[`sanitizer_options()`](https://pedrobtz.github.io/zufuzz/reference/sanitizer_options.md)
+gives the same options, and `fuzz_file(env =)` passes them to the child:
 
 ``` r
 
-san <- c(
-  ASAN_OPTIONS = "detect_leaks=0:alloc_dealloc_mismatch=0:allocator_may_return_null=1:abort_on_error=1",
-  UBSAN_OPTIONS = "print_stacktrace=1:halt_on_error=1"
-)
+san <- sanitizer_options()
+san[["UBSAN_OPTIONS"]]
+#> [1] "print_stacktrace=1:halt_on_error=1"
 fuzz_file("harness.R", corpus = "corpus", engine = "afl", env = san)
 ```
 
@@ -133,6 +134,18 @@ fresh R started with that environment is what is asked. On platforms
 with no `/proc` nothing can be told, and
 [`fuzz_file()`](https://pedrobtz.github.io/zufuzz/reference/fuzz_file.md)
 stays silent rather than guessing in either direction.
+
+[`sanitizer_status()`](https://pedrobtz.github.io/zufuzz/reference/sanitizer_status.md)
+asks the same question of the R you are in, and says what it saw:
+
+``` r
+
+sanitizer_status()
+#> <zufuzz sanitizer status>
+#>   sanitized (asan, ubsan)
+#>    - runtime linked into the R executable: asan, ubsan
+#>    - R builds packages with -fsanitize=address,undefined
+```
 
 ## What a native finding looks like
 
