@@ -108,7 +108,7 @@ fuzz_file <- function(
 
   artifact_dir <- artifact_dir %||% tempfile("zufuzz-artifacts-")
   dir.create(artifact_dir, recursive = TRUE, showWarnings = FALSE)
-  before <- artifact_inventory(artifact_dir)
+  before <- artifact_snapshot(artifact_dir)
 
   child_env <- c(
     Sys.getenv(),
@@ -175,7 +175,7 @@ fuzz_file <- function(
   # artifact without one is libFuzzer's, from a process that died of a
   # native finding, under the companion's in-process engine.
   describe_native_findings(
-    setdiff(artifact_inventory(artifact_dir), before),
+    fresh_artifacts(artifact_dir, before),
     artifact_dir,
     harness = path,
     env = env,
@@ -223,17 +223,59 @@ flag_arguments <- function(dots) {
       call. = FALSE
     )
   }
-  paste0("-", nms, "=", vapply(dots, as.character, character(1)))
+  paste0("-", nms, "=", vapply(nms, function(nm) flag_value(dots[[nm]], nm), ""))
+}
+
+# One flag value as an engine reads it. Both engines parse integers with
+# strtol()-like functions that stop at the first non-digit, so a number is
+# written without an exponent ("1e+05" reads as 1) and a logical as 1 or 0
+# ("TRUE" reads as 0) (#157).
+flag_value <- function(value, name) {
+  ok <- is.atomic(value) && length(value) == 1L && !is.na(value)
+  if (ok && is.numeric(value)) {
+    ok <- is.finite(value) && value == round(value)
+  }
+  if (!ok || !(is.numeric(value) || is.logical(value) || is.character(value))) {
+    zufuzz_abort(
+      sprintf(
+        "zufuzz: engine flag `%s` must be one string, whole number or TRUE/FALSE",
+        name
+      ),
+      "zufuzz_bad_argument"
+    )
+  }
+  if (is.logical(value)) {
+    return(if (value) "1" else "0")
+  }
+  if (is.numeric(value)) {
+    return(format(value, scientific = FALSE, trim = TRUE))
+  }
+  value
 }
 
 artifact_inventory <- function(dir) {
   list.files(dir, pattern = "^(crash|timeout|oom)-[0-9a-f]+$")
 }
 
-collect_findings <- function(dir, before) {
-  now <- artifact_inventory(dir)
-  fresh <- setdiff(now, before)
-  lapply(sort(fresh), function(name) {
+# Each artifact's and sidecar's modification time, by artifact name. Names
+# are content-addressed, so a crash found again rewrites a file that was
+# already there: a run's findings are the artifacts that are new *or*
+# rewritten since the snapshot, never the new names alone (#154).
+artifact_snapshot <- function(dir) {
+  names <- artifact_inventory(dir)
+  paths <- file.path(dir, names)
+  stamp <- function(p) sprintf("%.6f", as.numeric(file.mtime(p)))
+  stats::setNames(paste(stamp(paths), stamp(paste0(paths, ".json"))), names)
+}
+
+fresh_artifacts <- function(dir, before, also = character()) {
+  now <- artifact_snapshot(dir)
+  old <- before[names(now)]
+  sort(union(names(now)[is.na(old) | old != now], intersect(also, names(now))))
+}
+
+collect_findings <- function(dir, before, also = character()) {
+  lapply(fresh_artifacts(dir, before, also), function(name) {
     path <- file.path(dir, name)
     sidecar <- read_sidecar(path)
     list(
@@ -614,7 +656,7 @@ afl_flag_arguments <- function(dots) {
           scientific = FALSE
         )
       }
-      c(afl_flag_map[[nm]], as.character(value))
+      c(afl_flag_map[[nm]], flag_value(value, nm))
     }),
     use.names = FALSE
   )
@@ -673,7 +715,7 @@ run_afl_campaign <- function(
   dir.create(artifact_dir, recursive = TRUE, showWarnings = FALSE)
   out_dir <- file.path(artifact_dir, "afl")
   dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
-  before <- artifact_inventory(artifact_dir)
+  before <- artifact_snapshot(artifact_dir)
 
   child_env <- c(
     Sys.getenv(),
@@ -727,17 +769,19 @@ run_afl_campaign <- function(
     ))
   }
 
-  import_afl_findings(out_dir, artifact_dir)
+  # What AFL saved is this campaign's, even where the artifact was already
+  # there from an earlier run and so was not rewritten.
+  imported <- basename(import_afl_findings(out_dir, artifact_dir))
   # `env` as given, not as afl-fuzz needed it: the re-run is outside AFL,
   # and symbolized.
   describe_native_findings(
-    setdiff(artifact_inventory(artifact_dir), before),
+    fresh_artifacts(artifact_dir, before, imported),
     artifact_dir,
     harness = harness,
     env = env,
     engine = "afl"
   )
-  findings <- collect_findings(artifact_dir, before)
+  findings <- collect_findings(artifact_dir, before, imported)
 
   new_result(
     engine = "afl",

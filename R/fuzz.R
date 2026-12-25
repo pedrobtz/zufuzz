@@ -9,15 +9,18 @@
 # everything below the dispatch: the same target invocation, the same escaped
 # error handling, the same sidecar.
 
-# The environment variable lets a caller in another process -- replay(), and
-# the launcher in Stage 5 -- decide where a harness writes its findings,
-# without the harness script having to know or care.
-default_artifact_dir <- function() {
+# The environment variable lets a caller in another process -- fuzz_file(),
+# replay() and minimize() -- decide where a harness writes its findings,
+# without the harness script having to know or care. It outranks the
+# harness's own `artifact_dir`: those callers learn what the child found only
+# by reading that directory, so a harness that wrote elsewhere would report
+# a crash as a clean run (#155).
+default_artifact_dir <- function(artifact_dir = NULL) {
   from_env <- Sys.getenv("ZUFUZZ_ARTIFACT_DIR", unset = "")
   if (nzchar(from_env)) {
     return(from_env)
   }
-  file.path(".zufuzz", "artifacts")
+  artifact_dir %||% file.path(".zufuzz", "artifacts")
 }
 
 #' Run a fuzzing harness
@@ -56,7 +59,9 @@ default_artifact_dir <- function() {
 #'   missing `PROTECT`s in native code fail loudly. Expect a large slowdown;
 #'   restored on exit.
 #' @param artifact_dir Where findings are written. Defaults to
-#'   `.zufuzz/artifacts`.
+#'   `.zufuzz/artifacts`. The environment variable `ZUFUZZ_ARTIFACT_DIR`
+#'   outranks it: [fuzz_file()], [replay()] and [minimize()] set it, and read
+#'   the child's findings from there.
 #' @param coverage_out Path to write a coverage report for this run.
 #' @param quiet Suppress the progress summary.
 #' @return For `engine = "none"`, a `zufuzz_run` summarising the inputs,
@@ -155,7 +160,7 @@ fuzz <- function(
       before_each = before_each,
       rng_seed = rng_seed,
       gc_torture = gc_torture,
-      artifact_dir = artifact_dir %||% default_artifact_dir(),
+      artifact_dir = default_artifact_dir(artifact_dir),
       coverage_out = coverage_out
     ))
   }
@@ -166,7 +171,7 @@ fuzz <- function(
       before_each = before_each,
       rng_seed = rng_seed,
       gc_torture = gc_torture,
-      artifact_dir = artifact_dir %||% default_artifact_dir()
+      artifact_dir = default_artifact_dir(artifact_dir)
     )))
   }
 
@@ -176,7 +181,7 @@ fuzz <- function(
     before_each = before_each,
     rng_seed = rng_seed,
     gc_torture = gc_torture,
-    artifact_dir = artifact_dir %||% default_artifact_dir(),
+    artifact_dir = default_artifact_dir(artifact_dir),
     coverage_out = coverage_out,
     quiet = quiet
   )
