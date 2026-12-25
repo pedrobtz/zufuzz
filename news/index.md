@@ -4,6 +4,56 @@
 
 First release.
 
+- Review (roadmap Stage 21):
+
+  - A target that calls [`stop()`](https://rdrr.io/r/base/stop.html)
+    with a condition that is not an error, which `tryCatch(error =)`
+    does not catch, is now a finding on every engine. Before, run-once
+    raised it out of
+    [`fuzz()`](https://pedrobtz.github.io/zufuzz/reference/fuzz.md), and
+    an AFL++ child reached R’s exit path, deleting the fork server’s
+    [`tempdir()`](https://rdrr.io/r/base/tempfile.html) so that every
+    later input failed. An error in `before_each()` under AFL++ is
+    reported and the child dies of `SIGABRT`, with no artifact
+    ([\#152](https://github.com/pedrobtz/zufuzz/issues/152)).
+  - [`instrument()`](https://pedrobtz.github.io/zufuzz/reference/instrument.md)
+    again instruments the closure a binding holds now: a reassigned
+    function or a reloaded namespace is no longer instrumented as the
+    old code, and
+    [`uninstrument()`](https://pedrobtz.github.io/zufuzz/reference/uninstrument.md)
+    leaves a binding you reassigned since instead of putting the old
+    function back. The latest `compare =` wins
+    ([\#153](https://github.com/pedrobtz/zufuzz/issues/153)).
+  - [`fuzz_file()`](https://pedrobtz.github.io/zufuzz/reference/fuzz_file.md)
+    reports a crash it finds again into a reused `artifact_dir` as a
+    finding, not a clean `budget`
+    ([\#154](https://github.com/pedrobtz/zufuzz/issues/154)).
+  - `ZUFUZZ_ARTIFACT_DIR`, which
+    [`fuzz_file()`](https://pedrobtz.github.io/zufuzz/reference/fuzz_file.md),
+    [`replay()`](https://pedrobtz.github.io/zufuzz/reference/replay.md)
+    and
+    [`minimize()`](https://pedrobtz.github.io/zufuzz/reference/minimize.md)
+    set, now outranks a harness’s own `artifact_dir`, so all three see
+    what the harness found
+    ([\#155](https://github.com/pedrobtz/zufuzz/issues/155)).
+  - Engine flags are written as the engines read them:
+    `max_len = 100000` as `-max_len=100000`, not `1e+05`, and `TRUE` as
+    `1`. A value that is not one string, whole number or logical is
+    refused ([\#157](https://github.com/pedrobtz/zufuzz/issues/157)).
+  - A comparison site reached from inside a comparison hint, as with
+    `instrument_all(include_base = TRUE)` under the companion, no longer
+    starts another hint, and another, until the C stack runs out
+    ([\#156](https://github.com/pedrobtz/zufuzz/issues/156)).
+  - A fingerprint no longer depends on the locale: a non-ASCII string in
+    the call that raised the error is written as `\u` escapes, so a
+    finding made in a UTF-8 locale replays under `LC_ALL=C`;
+    [`replay()`](https://pedrobtz.github.io/zufuzz/reference/replay.md)
+    reports a different locale among its environment mismatches
+    ([\#158](https://github.com/pedrobtz/zufuzz/issues/158)).
+  - A corpus directory’s files run in byte order in every locale, so
+    `-runs=N` picks the same inputs everywhere
+    ([\#159](https://github.com/pedrobtz/zufuzz/issues/159)).
+
 - Release readiness (roadmap Stage 20):
 
   - [`sanitizer_options()`](https://pedrobtz.github.io/zufuzz/reference/sanitizer_options.md)

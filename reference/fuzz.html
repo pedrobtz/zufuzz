@@ -65,7 +65,8 @@
 
 <dl><dt id="arg-test-one-input">test_one_input<a class="anchor" aria-label="anchor" href="#arg-test-one-input"></a></dt>
 <dd><p>A function of one argument, called with a raw vector.
-Its return value is ignored; an escaped error is a finding.</p></dd>
+Its return value is ignored; an escaped error is a finding, and so is
+any condition it raises with <code><a href="https://rdrr.io/r/base/stop.html" class="external-link">stop()</a></code>, an error or not.</p></dd>
 
 
 <dt id="arg-args">args<a class="anchor" aria-label="anchor" href="#arg-args"></a></dt>
@@ -90,7 +91,9 @@ only when asked for by name.</p></dd>
 
 <dt id="arg-before-each">before_each<a class="anchor" aria-label="anchor" href="#arg-before-each"></a></dt>
 <dd><p>A zero-argument function run before each input. Not
-counted as coverage.</p></dd>
+counted as coverage. An error in it is the harness's, not a finding:
+run-once raises it, and an AFL++ child reports it and dies of <code>SIGABRT</code>
+with no artifact.</p></dd>
 
 
 <dt id="arg-rng-seed">rng_seed<a class="anchor" aria-label="anchor" href="#arg-rng-seed"></a></dt>
@@ -106,7 +109,9 @@ restored on exit.</p></dd>
 
 <dt id="arg-artifact-dir">artifact_dir<a class="anchor" aria-label="anchor" href="#arg-artifact-dir"></a></dt>
 <dd><p>Where findings are written. Defaults to
-<code>.zufuzz/artifacts</code>.</p></dd>
+<code>.zufuzz/artifacts</code>. The environment variable <code>ZUFUZZ_ARTIFACT_DIR</code>
+outranks it: <code><a href="fuzz_file.html">fuzz_file()</a></code>, <code><a href="replay.html">replay()</a></code> and <code><a href="minimize.html">minimize()</a></code> set it, and read
+the child's findings from there.</p></dd>
 
 
 <dt id="arg-coverage-out">coverage_out<a class="anchor" aria-label="anchor" href="#arg-coverage-out"></a></dt>

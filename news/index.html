@@ -42,6 +42,20 @@
 <h2 class="pkg-version" data-toc-text="0.1.0" id="zufuzz-010">zufuzz 0.1.0<a class="anchor" aria-label="anchor" href="#zufuzz-010"></a></h2>
 <p>First release.</p>
 <ul><li>
+<p>Review (roadmap Stage 21):</p>
+<ul><li>A target that calls <code><a href="https://rdrr.io/r/base/stop.html" class="external-link">stop()</a></code> with a condition that is not an error, which <code>tryCatch(error =)</code> does not catch, is now a finding on every engine. Before, run-once raised it out of <code><a href="../reference/fuzz.html">fuzz()</a></code>, and an AFL++ child reached R’s exit path, deleting the fork server’s <code><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempdir()</a></code> so that every later input failed. An error in <code>before_each()</code> under AFL++ is reported and the child dies of <code>SIGABRT</code>, with no artifact (<a href="https://github.com/pedrobtz/zufuzz/issues/152" class="external-link">#152</a>).</li>
+<li>
+<code><a href="../reference/instrument.html">instrument()</a></code> again instruments the closure a binding holds now: a reassigned function or a reloaded namespace is no longer instrumented as the old code, and <code><a href="../reference/uninstrument.html">uninstrument()</a></code> leaves a binding you reassigned since instead of putting the old function back. The latest <code>compare =</code> wins (<a href="https://github.com/pedrobtz/zufuzz/issues/153" class="external-link">#153</a>).</li>
+<li>
+<code><a href="../reference/fuzz_file.html">fuzz_file()</a></code> reports a crash it finds again into a reused <code>artifact_dir</code> as a finding, not a clean <code>budget</code> (<a href="https://github.com/pedrobtz/zufuzz/issues/154" class="external-link">#154</a>).</li>
+<li>
+<code>ZUFUZZ_ARTIFACT_DIR</code>, which <code><a href="../reference/fuzz_file.html">fuzz_file()</a></code>, <code><a href="../reference/replay.html">replay()</a></code> and <code><a href="../reference/minimize.html">minimize()</a></code> set, now outranks a harness’s own <code>artifact_dir</code>, so all three see what the harness found (<a href="https://github.com/pedrobtz/zufuzz/issues/155" class="external-link">#155</a>).</li>
+<li>Engine flags are written as the engines read them: <code>max_len = 100000</code> as <code>-max_len=100000</code>, not <code>1e+05</code>, and <code>TRUE</code> as <code>1</code>. A value that is not one string, whole number or logical is refused (<a href="https://github.com/pedrobtz/zufuzz/issues/157" class="external-link">#157</a>).</li>
+<li>A comparison site reached from inside a comparison hint, as with <code>instrument_all(include_base = TRUE)</code> under the companion, no longer starts another hint, and another, until the C stack runs out (<a href="https://github.com/pedrobtz/zufuzz/issues/156" class="external-link">#156</a>).</li>
+<li>A fingerprint no longer depends on the locale: a non-ASCII string in the call that raised the error is written as <code>\u</code> escapes, so a finding made in a UTF-8 locale replays under <code>LC_ALL=C</code>; <code><a href="../reference/replay.html">replay()</a></code> reports a different locale among its environment mismatches (<a href="https://github.com/pedrobtz/zufuzz/issues/158" class="external-link">#158</a>).</li>
+<li>A corpus directory’s files run in byte order in every locale, so <code>-runs=N</code> picks the same inputs everywhere (<a href="https://github.com/pedrobtz/zufuzz/issues/159" class="external-link">#159</a>).</li>
+</ul></li>
+<li>
 <p>Release readiness (roadmap Stage 20):</p>
 <ul><li>
 <code><a href="../reference/sanitizer_options.html">sanitizer_options()</a></code> and <code><a href="../reference/sanitizer_status.html">sanitizer_status()</a></code> are exported: the options a campaign over a sanitized R build needs, and whether a sanitizer runtime is really in this process (<a href="https://github.com/pedrobtz/zufuzz/issues/120" class="external-link">#120</a>). <code><a href="../articles/sanitizers.html">vignette("sanitizers")</a></code> uses them again.</li>

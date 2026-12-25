@@ -25,7 +25,9 @@ fuzz(
 - test_one_input:
 
   A function of one argument, called with a raw vector. Its return value
-  is ignored; an escaped error is a finding.
+  is ignored; an escaped error is a finding, and so is any condition it
+  raises with [`stop()`](https://rdrr.io/r/base/stop.html), an error or
+  not.
 
 - args:
 
@@ -50,7 +52,9 @@ fuzz(
 - before_each:
 
   A zero-argument function run before each input. Not counted as
-  coverage.
+  coverage. An error in it is the harness's, not a finding: run-once
+  raises it, and an AFL++ child reports it and dies of `SIGABRT` with no
+  artifact.
 
 - rng_seed:
 
@@ -66,7 +70,13 @@ fuzz(
 
 - artifact_dir:
 
-  Where findings are written. Defaults to `.zufuzz/artifacts`.
+  Where findings are written. Defaults to `.zufuzz/artifacts`. The
+  environment variable `ZUFUZZ_ARTIFACT_DIR` outranks it:
+  [`fuzz_file()`](https://pedrobtz.github.io/zufuzz/reference/fuzz_file.md),
+  [`replay()`](https://pedrobtz.github.io/zufuzz/reference/replay.md)
+  and
+  [`minimize()`](https://pedrobtz.github.io/zufuzz/reference/minimize.md)
+  set it, and read the child's findings from there.
 
 - coverage_out:
 
