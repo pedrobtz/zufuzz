@@ -159,7 +159,10 @@ test_that("a replay notes a decoding version that differs from the recording", {
   expect_output(print(result), "decoding provider: recorded 0")
 
   # The same artifact under the versions it was made with: no note.
-  sc$decoding <- list(provider = provider_version, generator = generator_version)
+  sc$decoding <- list(
+    provider = provider_version,
+    generator = generator_version
+  )
   path <- write_artifact(bytes, sc, tempfile("zufuzz-decoding-"))
   result <- replay(harness("harness-error.R"), path)
   expect_false(any(grepl("^decoding", result$environment_mismatches)))

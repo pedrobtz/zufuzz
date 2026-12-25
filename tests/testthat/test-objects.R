@@ -442,14 +442,24 @@ test_that("strings reach 16 bytes and names 8, and never more", {
 # 0..16 costs one byte from the back, b %% 17, and its bytes come from the
 # front.
 test_that("object assembly gives the hand-worked objects for given bytes", {
-  logical3 <- r_object("logical", max_len = 3, validity = "strict", names = FALSE)
+  logical3 <- r_object(
+    "logical",
+    max_len = 3,
+    validity = "strict",
+    names = FALSE
+  )
   # Back to front: n = 3 %% 4 = 3, then bools 1, 0, 1.
   expect_identical(
     draw(logical3, bytes = as.raw(c(0x01, 0x00, 0x01, 0x03)))[[1L]],
     structure(c(TRUE, FALSE, TRUE), zufuzz_bytes = as.raw(c(1, 0, 1, 3)))
   )
 
-  integer1 <- r_object("integer", max_len = 1, validity = "strict", names = FALSE)
+  integer1 <- r_object(
+    "integer",
+    max_len = 1,
+    validity = "strict",
+    names = FALSE
+  )
   # n = 1 %% 2 = 1, then 0x80, 0x00, 0x00, 0x07 is 0x80000007 as an int32.
   bytes <- as.raw(c(0x07, 0x00, 0x00, 0x80, 0x01))
   obj <- fuzzed_data_provider(bytes)$consume_object(integer1)

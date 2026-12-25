@@ -908,6 +908,15 @@ output, and the `symbolize=0` it requires leaves frames no fingerprint can
 use. A re-run replaces what the campaign saw only when it says more: a
 report where there was a bare signal.
 
+Schema 4 (2026-12-25, #150) adds `decoding`, `{provider, generator}`:
+the data provider's and the object generator's versions (§11, §15) the
+artifact's bytes were read under. A change to either can make the same
+bytes a different input, so a finding that replays as `normal` may only
+have moved. `replay()` adds a note to its `environment_mismatches`, first
+among them, when either recorded version differs from the running one, and
+never refuses, by the rule the environment already follows: reported, never
+fatal. A sidecar before schema 4 records none and gets no note.
+
 *Not so in 0.1.0 (Stage 20):* `.zufuzz/runs/<run-id>.json` is not written
 and AFL++'s directory is `<artifact_dir>/afl/` (#145); only `crash-`
 artifacts get a sidecar from the log, not `timeout-` or `oom-` (#143); and
@@ -1307,7 +1316,12 @@ corpora and intuitions transfer from Atheris users.
 
 Exhausted input returns zero-length/zero values, never errors. The exact byte
 consumption algorithm is versioned and part of the documented API because it
-determines corpus compatibility across releases. Atheris additionally offers
+determines corpus compatibility across releases: `provider_version` (`R/fdp.R`)
+is 1, the same number as `ZUFUZZ_PROVIDER_VERSION` in `src/zufuzz_core.h`
+(`test-fdp.R` checks the two agree), and every sidecar records it as
+`decoding.provider` (§8; decided 2026-12-25, #150). Any change that makes some
+bytes give a different value bumps it: Rust's `arbitrary` changed its decoding
+between minor releases with no version to say so. Atheris additionally offers
 unsigned, list-in-range, and float-list variants. The list-returning ones
 matter *more* in R than in Python — a vector is the natural R value, not a
 special case — so `consume_int_list()`, `consume_double_list()`, and
@@ -1384,7 +1398,14 @@ otherwise with `zufuzz_bad_argument` (decided 2026-12-09, #41, #76): lists
 nest by recursion, and a depth the bytes could reach overflowed the C stack.
 `draw()` expands a seed to at most 65,536 bytes, computed in doubles. The consumption algorithm
 is versioned alongside the provider's, because it determines whether an old
-corpus still means anything.
+corpus still means anything: `generator_version` (`R/objects.R`) is 1, and the
+sidecar records it as `decoding.generator` (§8). A known-answer fixture pins
+it (#150): `tests/testthat/fixtures/objects/known-answers.rds` holds bytes and
+the exact objects they give under nine specs, compared by `serialize()` so
+`-0` and encoding marks count, beside four objects worked by hand in
+`test-objects.R`. Every other generator test compares `draw()` with itself,
+which a change to the decoding passes. Changing the decoding on purpose means
+bumping a version and regenerating the fixture (`tools/objects/known-answers.R`).
 
 ### Interactive use
 
@@ -1504,9 +1525,15 @@ documents; the parsed statistics and the final stats are after 0.1.0.
 `print()` never labels feature counts "paths". Findings are a distinct stop
 reason so CI cannot mistake one for success.
 
+The companion's `libfuzzer_engine()`, which `fuzz()` hands a campaign to,
+is part of the companion interface, versioned by `companion_api_version`
+(§15). The companion checks it before its first `.Call`; zufuzz does not
+check the companion's.
+
 CI layers:
 
-1. Ordinary `testthat` replays committed regression fixtures with base R.
+1. Ordinary `testthat` replays committed regression fixtures with base R, and
+   compares object assembly with a committed known-answer fixture (§11).
 2. A separate smoke workflow runs `fuzz_file()` with fixed `-runs` and `-seed`
    and fails on `finding` or `infrastructure`.
 3. Scheduled campaigns persist the corpus and upload artifacts and logs.
@@ -1850,18 +1877,45 @@ is a real code path, not a stub.
 
 | Constant | Value | Recorded in |
 | --- | --- | --- |
-| `sidecar_schema_version` (`R/sidecar.R`) | 3 | the sidecar's and the coverage report's `schema` |
+| `sidecar_schema_version` (`R/sidecar.R`) | 4 | the sidecar's and the coverage report's `schema` |
 | `instrumentation_version` (`R/plan.R`) | 2 | the sidecar's `instrumentation.version`, the manifest digest, `instrumentation_report()$version` |
 | `fingerprint_version` (`R/fingerprint.R`) | 2 | folded into the R-error fingerprint |
 | `sanitizer_report_version` (`R/sanitizer.R`) | 2 | folded into the sanitizer fingerprint |
-| `generator_version` (`R/objects.R`) | 1 | `r_object_spec$version` |
+| `generator_version` (`R/objects.R`) | 1 | `r_object_spec$version`, the sidecar's `decoding.generator` |
+| `provider_version` (`R/fdp.R`), `ZUFUZZ_PROVIDER_VERSION` (`src/zufuzz_core.h`) | 1 | the sidecar's `decoding.provider` |
+| `companion_api_version` (`R/fuzz.R`) | 1 (an integer) | nowhere: the companion reads it |
 
-The data provider, the AFL fork-server protocol (fds 198/199, the
-`ZF_FS_*` codes) and the companion interface (the `zufuzz_counter_region`
-and `zufuzz_set_cmp_hook` CCallables, `libfuzzer_engine()`'s formals) carry
-no version: they are frozen as 0.1.0 ships them, and whether to version
-them is open in #150. A change to any row above, or to an unversioned
-interface, is a NEWS entry and a version bump of its own.
+Decided 2026-12-25 (#150). The data provider is versioned like the
+generator, and both are in every sidecar (schema 4, §8), because a decoding
+change otherwise made an old crash replay as `normal` with only a package
+version to say why.
+
+The companion interface is versioned for the companion: the
+`zufuzz_counter_region` and `zufuzz_set_cmp_hook` CCallables, with the
+types and codes `src/zufuzz_core.h` declares for them, and the contract of
+the companion's `libfuzzer_engine()`, its formals and what `fuzz()` passes.
+`R_GetCCallable()` matches by name only and the companion hand-copies the
+types and codes, so a change on either side would otherwise surface as a
+wrong call, not a refusal. `companion_api_version` is an internal integer
+in zufuzz's namespace, and the companion reads it before its first `.Call`
+with `get0("companion_api_version", envir = asNamespace("zufuzz"),
+inherits = FALSE, ifnotfound = 1L)`, so a zufuzz without it reads as 1.
+That is Matrix's pattern: its ABI version, which TMB checks at load against
+the one it was built with. A getter was weighed: an export would add public
+API for one reader, and a CCallable getter fails in `R_GetCCallable()`
+when it is missing, where "missing means 1" needs a lookup that can come
+back empty. It stays out of the sidecar, since it says nothing about what an
+artifact's bytes mean. The companion's check comes with its own release
+work; zufuzz does not check the companion.
+
+The AFL fork-server protocol (fds 198/199, the `ZF_FS_*` codes) stays
+unversioned. AFL++ owns the protocol's version, in its own handshake since
+4.20c, and the `ZF_FS_*` codes never leave one build of zufuzz: R and
+`protocol_afl.c` are compiled and shipped together. The freeze above is
+enough.
+
+A change to any row above, or to the fork-server protocol, is a NEWS entry
+and a version bump of its own.
 
 ### File responsibilities
 
@@ -1872,7 +1926,7 @@ interface, is a NEWS entry and a version bump of its own.
 | `src/counters.c` | Counter region allocation, probe hit routine with the three sink modes, `(start, end)` accessor exported for engines. No engine symbols. |
 | `src/protocol_afl.c` | `shmat` of the AFL bitmap, fork server on fds 198/199, `next_input`, `report`. Leaf routines only; no-ops on Windows. |
 | `src/fdp.c` | Provider cursor and consumption algorithm, including object generation. |
-| `src/init.c` | Routine registration (`R_useDynamicSymbols(FALSE)`, `R_forceSymbols(TRUE)` — so a planted probe cannot be redirected by anything a user can shadow); `R_RegisterCCallable()` of the counter-region accessor for the companion. |
+| `src/init.c` | Routine registration (`R_useDynamicSymbols(FALSE)`, `R_forceSymbols(TRUE)` — so a planted probe cannot be redirected by anything a user can shadow); `R_RegisterCCallable()` of the counter-region accessor and the comparison hook for the companion, whose version is `companion_api_version`. |
 | `R/fuzz.R` | `fuzz()`: engine resolution, run-once mode, the worker loop, escaped-error handling and `pskill`, RNG and GC torture, `coverage_out`. |
 | `R/engines.R` | `engines()`, `engine_available()`, the search order, install hints. |
 | `R/instrument.R` | Planning, transformation, comparison rewriting, binding replacement, report. |

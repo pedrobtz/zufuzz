@@ -55,12 +55,20 @@ fixture <- list(
   generator = ns$generator_version,
   cases = cases
 )
-path <- file.path("tests", "testthat", "fixtures", "objects", "known-answers.rds")
+path <- file.path(
+  "tests",
+  "testthat",
+  "fixtures",
+  "objects",
+  "known-answers.rds"
+)
 saveRDS(fixture, path, version = 2L)
 
 # What the cases reach, so a regenerated fixture that stopped reaching a
 # shape is noticed before it is committed.
-leaves <- function(x) if (is.list(x)) unlist(lapply(x, leaves), FALSE) else list(x)
+leaves <- function(x) {
+  if (is.list(x)) unlist(lapply(x, leaves), FALSE) else list(x)
+}
 all <- unlist(lapply(cases, function(k) leaves(k$object)), recursive = FALSE)
 has <- function(f) sum(vapply(all, function(x) isTRUE(f(x)), logical(1)))
 cat(sprintf("%d cases written to %s\n", length(cases), path))

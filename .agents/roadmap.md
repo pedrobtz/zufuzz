@@ -1892,9 +1892,11 @@ run is green on the merge commit.
   carry no class ([#147][i147]), sidecars write `[]` and `""` where the
   schema says `null` ([#148][i148]), and `fuzz_function(input =
   "string")`'s decoder ([#149][i149]).
-- *Versions.* Frozen as design §15's table records them; whether to
-  version the provider, the fork-server protocol and the companion
-  interface is [#150][i150].
+- *Versions.* Frozen as design §15's table records them. Decided
+  2026-12-25 ([#150][i150]): the provider is versioned and recorded with
+  the generator in the sidecar's `decoding` (schema 4), the companion
+  interface has `companion_api_version` for the companion to check, and the
+  fork-server protocol stays unversioned.
 - *Gate C re-read* ([#141][i141]): Stage 17's re-run with #140, and Gate
   C's plain pass, above.
 - *Release files.* `Version: 0.1.0`, `# zufuzz 0.1.0`, `Language: en-US`,
@@ -1983,7 +1985,7 @@ request:
   test hygiene (#178 to #186), style (#187, #191, #192) and the three
   note roll-ups (#193 to #195). They go to the next version's roadmap.
 - [#150][i150] (versioning the provider, protocol and companion interface)
-  stays with the maintainer.
+  was decided by the maintainer and done in its own pull request.
 
 **CRAN review (2026-12-25).** `pkg-cran-review` found two things to
 resolve, both fixed here: no leg checked CRAN's Windows R-devel flavour

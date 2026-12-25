@@ -35,8 +35,11 @@ no report), \code{"timeout"}, \code{"normal"} (the input ran to completion) or
 \item \code{native}: for \code{"sanitizer"} and \code{"signal"}, the parsed report.
 \item \code{status}, \code{stderr}: the child's exit status and error output.
 \item \code{environment_mismatches}: how this session differs from the one the
-sidecar recorded (R version, platform, OS, package versions), and
-any recorded preload missing here.
+sidecar recorded: first the data provider's or object generator's
+version, when either differs (then the same bytes may be a different
+input, so a \code{"normal"} outcome may only mean the finding moved), then
+R version, platform, OS, locale and package versions, and any
+recorded preload missing here. Each is a note; none stops the replay.
 \item \code{harness}, \code{input}: the paths given.
 }
 }

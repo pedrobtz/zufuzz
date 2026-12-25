@@ -2,6 +2,20 @@
 
 First release.
 
+* Versions (#150):
+  * Sidecars are schema 4: `decoding` records the data provider's and the
+    object generator's versions, both 1, that the artifact's bytes were
+    read under. `replay()` notes, first among its
+    `environment_mismatches`, a version that differs from the running one,
+    since the same bytes may then be a different input, and replays anyway.
+  * Object assembly is checked against a committed fixture of bytes and the
+    exact objects they give, so a change to the decoding fails until a
+    version is bumped.
+  * The interface the zufuzz.libfuzzer companion is built against (its two
+    C entry points and `libfuzzer_engine()`) has a version, 1, for the
+    companion to check. The AFL++ fork-server protocol has none: AFL++
+    versions its own handshake.
+
 * Review (roadmap Stage 21):
   * A target that calls `stop()` with a condition that is not an error,
     which `tryCatch(error =)` does not catch, is now a finding on every
