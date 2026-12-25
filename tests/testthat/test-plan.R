@@ -145,19 +145,32 @@ test_that("paths round-trip to the expression they name", {
   }
   p <- plan_function(f)
   body_expr <- body(f)
+  # The loop below proves nothing over an empty plan (#170).
+  expect_identical(
+    p$sites$kind,
+    c("entry", "block", "if_true", "block", "if_false", "block")
+  )
 
+  nodes <- list()
   for (i in seq_len(nrow(p$sites))) {
     idx <- path_indices(p$sites$path[[i]])
     node <- body_expr
     for (j in idx) {
       node <- node[[j]]
     }
-    # Every planned site must name a real node -- except the absent else,
-    # which is the one position Stage 3 creates rather than finds.
-    if (p$sites$kind[[i]] != "if_false_absent") {
-      expect_false(is.null(node))
-    }
+    nodes[[i]] <- node
   }
+  # Each path names the node its site instruments.
+  expect_identical(nodes[[1L]], body_expr)
+  expect_identical(nodes[[2L]], body_expr[[2L]])
+  expect_identical(nodes[[3L]], quote({
+    "yes"
+  }))
+  expect_identical(nodes[[4L]], "yes")
+  expect_identical(nodes[[5L]], quote({
+    "no"
+  }))
+  expect_identical(nodes[[6L]], "no")
 })
 
 test_that("comparison sites are found in conditions, not counted as coverage", {

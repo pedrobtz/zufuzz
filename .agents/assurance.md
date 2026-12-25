@@ -68,6 +68,19 @@ checks. None of these is a missing oracle.
 `tools/alloc-exercise.R`, and the driver fails each core allocation and
 counts the blocks left.
 
+The C refusals R never reaches through its wrappers (a negative, NA or
+infinite region size, an unknown sink mode, a NULL or wrongly typed AFL
+map, a non-raw provider input) are called directly by
+`tests/testthat/test-counters.R` (#166). Two kinds of branch are left
+unreached, each for a recorded reason. `protocol_afl.c`'s `read()`,
+`write()`, `pipe()` and `fork()` failures need the kernel to fail a call
+on a descriptor the supervisor owns; the mock supervisor can close early,
+which is tested, but not make `read()` return `EIO`, and each such exit
+returns a status word R reports rather than anything held. And the
+`#ifndef NDEBUG` site-id check in `zufuzz_probe()` is built on no leg,
+because R's `Makeconf` always adds `-DNDEBUG`; the release behaviour it
+guards, a dropped out-of-range hit, is what `test-counters.R` asserts.
+
 `targets.yaml` (own) runs zufuzz on a real package: zutoml, built with
 ASan and UBSan, under a seeded AFL++ campaign with a fixed execution
 budget (`tools/targets/zutoml/`, design §14), on dispatch and in the full
