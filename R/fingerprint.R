@@ -45,7 +45,6 @@ normalize_call <- function(cl) {
 zufuzz_frame_pattern <- paste0(
   "^(run_once|run_one_input|fuzz|invoke_target|with_torture|",
   "withCallingHandlers|tryCatch|tryCatchList|tryCatchOne|doTryCatch|",
-  "withRestarts|withOneRestart|doWithOneRestart|",
   "\\.handleSimpleError|h\\(simpleError)\\b"
 )
 

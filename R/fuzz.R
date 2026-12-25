@@ -306,28 +306,33 @@ invoke_target <- function(
   # the fork server's tempdir() (#39). It ends the target just as an error
   # does, so it is a finding. Only stop() counts: a condition that is merely
   # signalled, a warning or a message returns to the target.
+  #
+  # The handler leaves through an internal error that the tryCatch() below
+  # unwraps, not through withRestarts(): that is R code which allocates on
+  # every call, and under gc_torture every allocation before the target is
+  # a full collection.
   stopped <- function(cnd) {
     if (
       !inherits(cnd, "error") &&
         identical(sys.function(sys.nframe() - 1L), base::stop)
     ) {
       capture(cnd)
-      invokeRestart("zufuzz_stopped", cnd)
+      stop(structure(
+        list(message = "", call = NULL, condition = cnd),
+        class = c("zufuzz_stopped", "error", "condition")
+      ))
     }
   }
   cnd <- tryCatch(
-    withRestarts(
-      withCallingHandlers(
-        {
-          test_one_input(bytes)
-          NULL
-        },
-        error = capture,
-        condition = stopped
-      ),
-      zufuzz_stopped = function(cnd) cnd
+    withCallingHandlers(
+      {
+        test_one_input(bytes)
+        NULL
+      },
+      error = capture,
+      condition = stopped
     ),
-    error = function(e) e
+    error = function(e) if (inherits(e, "zufuzz_stopped")) e$condition else e
   )
 
   if (is.null(cnd)) {
