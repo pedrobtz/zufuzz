@@ -1,10 +1,11 @@
 # Stage 10: reading a sanitizer report out of a dead process.
 #
-# Every fixture in tests/testthat/fixtures/sanitizer/ is real output, captured
-# by compiling a deliberate defect and running it -- not written from memory.
-# The linux-*.log four come from gcc and clang under ASan and UBSan, inside a
-# stock R, captured by docker/capture-sanitizer-logs.R (#57); the toolchain is
-# in linux-captured.PROVENANCE. That matters more here than usual: the whole file is a parser,
+# The fixtures in tests/testthat/fixtures/sanitizer/ are real output,
+# captured by compiling a deliberate defect and running it, except the few
+# stage-10.PROVENANCE marks hand-made (#165). The linux-*.log four come from
+# gcc and clang under ASan and UBSan, inside a stock R, captured by
+# docker/capture-sanitizer-logs.R (#57); the toolchain is in
+# linux-captured.PROVENANCE. That matters more here than usual: the whole file is a parser,
 # and a parser tested against invented input only proves it can read what its
 # author imagined. Two of the tests below exist because real output disagreed
 # with what I had assumed.
@@ -791,4 +792,37 @@ test_that("issue #113: the child probe judges the child's executable, as this R 
   ))
   expect_true(child$detectable)
   expect_identical(child$sanitized, length(exe_evidence()) > 0L)
+})
+
+test_that("issue #165: every sanitizer fixture is named in a PROVENANCE file", {
+  dir <- test_path("fixtures", "sanitizer")
+  files <- list.files(dir)
+  provenance <- files[endsWith(files, ".PROVENANCE")]
+  text <- unlist(lapply(file.path(dir, provenance), readLines))
+  named <- vapply(
+    setdiff(files, provenance),
+    function(f) any(grepl(f, text, fixed = TRUE)),
+    logical(1)
+  )
+  expect_identical(names(named)[!named], character(0))
+})
+
+test_that("issue #167: a stack with no package frame keeps its head, not nothing", {
+  frames <- c(
+    "__asan_memcpy+0xeb2 (libclang_rt.asan_osx_dynamic.dylib:x86_64h+0x9c542)",
+    "Rf_eval /tmp/R-4.6.1/src/main/eval.c:1167",
+    "R_execClosure /tmp/R-4.6.1/src/main/eval.c:2389",
+    "bcEval /tmp/R-4.6.1/src/main/eval.c:7515",
+    "memcpy /usr/include/x86_64-linux-gnu/bits/string_fortified.h:29",
+    "__libc_start_main /build/glibc/csu/libc-start.c:332"
+  )
+  expect_true(all(frame_class(frames) != "package"))
+  expect_identical(informative_frames(frames), frames[1:5])
+  log <- c(
+    "==1==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x1",
+    sprintf("    #%d 0x%012x in %s", seq_along(frames) - 1L, seq_along(frames), frames),
+    "SUMMARY: AddressSanitizer: heap-buffer-overflow eval.c:1167 in Rf_eval"
+  )
+  parsed <- parse_sanitizer_log(log)
+  expect_identical(parsed$top_frames, frames[1:5])
 })
