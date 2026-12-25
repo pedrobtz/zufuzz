@@ -270,7 +270,11 @@ out.</p>
 <p>Every object is a pure function of its bytes, so it has an exact
 on-disk form. Keep the interesting ones as corpus seeds with
 <code><a href="../reference/as_seed.html">as_seed()</a></code>, and turn a crash artifact back into the object
-that caused it with <code><a href="../reference/object_from.html">object_from()</a></code>.</p>
+that caused it with <code><a href="../reference/object_from.html">object_from()</a></code>. How bytes become values
+is versioned: each finding’s sidecar records the data provider’s and the
+generator’s versions in its <code>decoding</code> field, and
+<code><a href="../reference/replay.html">replay()</a></code> notes when either differs from the installed one,
+because the same bytes may then be a different input.</p>
 <p>The <code>nasty</code> validity level — the default — includes
 <code>NA</code> of every type, <code>NaN</code>, <code>±Inf</code>,
 <code>-0</code>, zero-length vectors, duplicate and empty names, and

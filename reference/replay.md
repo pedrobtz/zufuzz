@@ -58,7 +58,10 @@ A `zufuzz_replay`, a list with:
 - `status`, `stderr`: the child's exit status and error output.
 
 - `environment_mismatches`: how this session differs from the one the
-  sidecar recorded (R version, platform, OS, package versions), and any
-  recorded preload missing here.
+  sidecar recorded: first the data provider's or object generator's
+  version, when either differs (then the same bytes may be a different
+  input, so a `"normal"` outcome may only mean the finding moved), then
+  R version, platform, OS, locale and package versions, and any recorded
+  preload missing here. Each is a note; none stops the replay.
 
 - `harness`, `input`: the paths given.

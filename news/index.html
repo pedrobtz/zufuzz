@@ -42,6 +42,12 @@
 <h2 class="pkg-version" data-toc-text="0.1.0" id="zufuzz-010">zufuzz 0.1.0<a class="anchor" aria-label="anchor" href="#zufuzz-010"></a></h2>
 <p>First release.</p>
 <ul><li>
+<p>Versions (<a href="https://github.com/pedrobtz/zufuzz/issues/150" class="external-link">#150</a>):</p>
+<ul><li>Sidecars are schema 4: <code>decoding</code> records the data provider’s and the object generator’s versions, both 1, that the artifact’s bytes were read under. <code><a href="../reference/replay.html">replay()</a></code> notes, first among its <code>environment_mismatches</code>, a version that differs from the running one, since the same bytes may then be a different input, and replays anyway.</li>
+<li>Object assembly is checked against a committed fixture of bytes and the exact objects they give, so a change to the decoding fails until a version is bumped.</li>
+<li>The interface the zufuzz.libfuzzer companion is built against (its two C entry points and <code>libfuzzer_engine()</code>) has a version, 1, for the companion to check. The AFL++ fork-server protocol has none: AFL++ versions its own handshake.</li>
+</ul></li>
+<li>
 <p>Review (roadmap Stage 21):</p>
 <ul><li>A target that calls <code><a href="https://rdrr.io/r/base/stop.html" class="external-link">stop()</a></code> with a condition that is not an error, which <code>tryCatch(error =)</code> does not catch, is now a finding on every engine. Before, run-once raised it out of <code><a href="../reference/fuzz.html">fuzz()</a></code>, and an AFL++ child reached R’s exit path, deleting the fork server’s <code><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempdir()</a></code> so that every later input failed. An error in <code>before_each()</code> under AFL++ is reported and the child dies of <code>SIGABRT</code>, with no artifact (<a href="https://github.com/pedrobtz/zufuzz/issues/152" class="external-link">#152</a>).</li>
 <li>

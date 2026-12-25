@@ -110,8 +110,9 @@ basename(res$finding$artifact)
 
 Every finding is bytes on disk plus a JSON sidecar recording the
 condition, a fingerprint, a bounded traceback, the instrumentation
-digest and the versions in play — but never your environment variables,
-because corpora get committed and shared.
+digest and the versions in play, the byte decoding’s among them — but
+never your environment variables, because corpora get committed and
+shared.
 
 Then confirm it in a fresh, uninstrumented process:
 

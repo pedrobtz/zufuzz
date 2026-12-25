@@ -213,6 +213,11 @@ form. Keep the interesting ones as corpus seeds with
 [`as_seed()`](https://pedrobtz.github.io/zufuzz/reference/as_seed.md),
 and turn a crash artifact back into the object that caused it with
 [`object_from()`](https://pedrobtz.github.io/zufuzz/reference/object_from.md).
+How bytes become values is versioned: each finding’s sidecar records the
+data provider’s and the generator’s versions in its `decoding` field,
+and [`replay()`](https://pedrobtz.github.io/zufuzz/reference/replay.md)
+notes when either differs from the installed one, because the same bytes
+may then be a different input.
 
 The `nasty` validity level — the default — includes `NA` of every type,
 `NaN`, `±Inf`, `-0`, zero-length vectors, duplicate and empty names, and

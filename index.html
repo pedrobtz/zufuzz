@@ -127,7 +127,7 @@
 <span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/basename.html" class="external-link">basename</a></span><span class="op">(</span><span class="va">res</span><span class="op">$</span><span class="va">finding</span><span class="op">$</span><span class="va">artifact</span><span class="op">)</span></span>
 <span><span class="co">#&gt; [1] "crash-9c1185a5c5e9fc54612808977ee8f548b2258d31"</span></span></code></pre></div>
-<p>Every finding is bytes on disk plus a JSON sidecar recording the condition, a fingerprint, a bounded traceback, the instrumentation digest and the versions in play — but never your environment variables, because corpora get committed and shared.</p>
+<p>Every finding is bytes on disk plus a JSON sidecar recording the condition, a fingerprint, a bounded traceback, the instrumentation digest and the versions in play, the byte decoding’s among them — but never your environment variables, because corpora get committed and shared.</p>
 <p>Then confirm it in a fresh, uninstrumented process:</p>
 <div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="reference/replay.html">replay</a></span><span class="op">(</span><span class="st">"harness.R"</span>, <span class="va">res</span><span class="op">$</span><span class="va">finding</span><span class="op">$</span><span class="va">artifact</span><span class="op">)</span></span>

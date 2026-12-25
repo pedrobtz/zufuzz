@@ -92,8 +92,11 @@ no report), <code>"timeout"</code>, <code>"normal"</code> (the input ran to comp
 <li><p><code>native</code>: for <code>"sanitizer"</code> and <code>"signal"</code>, the parsed report.</p></li>
 <li><p><code>status</code>, <code>stderr</code>: the child's exit status and error output.</p></li>
 <li><p><code>environment_mismatches</code>: how this session differs from the one the
-sidecar recorded (R version, platform, OS, package versions), and
-any recorded preload missing here.</p></li>
+sidecar recorded: first the data provider's or object generator's
+version, when either differs (then the same bytes may be a different
+input, so a <code>"normal"</code> outcome may only mean the finding moved), then
+R version, platform, OS, locale and package versions, and any
+recorded preload missing here. Each is a note; none stops the replay.</p></li>
 <li><p><code>harness</code>, <code>input</code>: the paths given.</p></li>
 </ul></div>
 
