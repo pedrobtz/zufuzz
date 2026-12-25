@@ -317,8 +317,10 @@ fuzz(
 )
 
 instrument(..., compare = TRUE)         # "pkg::fn", "pkg:::fn", or a bare name in the calling env
-instrument_package(pkg, exclude = character(), recursive = FALSE, compare = TRUE)
-instrument_all(exclude = character(), include_base = FALSE, compare = TRUE)   # zufuzz always excluded
+instrument_package(pkg, exclude = character(), recursive = FALSE,
+                   compare = TRUE)
+instrument_all(exclude = character(), include_base = FALSE,
+               compare = TRUE)          # zufuzz always excluded
 instrumentation_report()                # what was selected, replaced, skipped, and how many sites
 uninstrument()                          # put every original back
 
@@ -340,8 +342,8 @@ replay(harness, input, instrument = FALSE, expect = NULL, timeout = 60)
 minimize(harness, finding, out = NULL, runs = 1000, accelerate = TRUE,
          timeout = 60)
 
-sanitizer_options()                    # the documented ASAN_OPTIONS and UBSAN_OPTIONS (§10)
-sanitizer_status()                     # is a sanitizer runtime in this process (§10)
+sanitizer_options()                    # the ASAN_OPTIONS, UBSAN_OPTIONS of §10
+sanitizer_status()                     # is a sanitizer runtime in this process
 ```
 
 The signatures above are the ones 0.1.0 exports (checked against the
@@ -926,9 +928,9 @@ Three distinct guarantees, unchanged:
 | Finding reproduction | A fresh, uninstrumented process running the recorded harness reproduces the failure. Recorded as confirmed / not confirmed / instrumentation-dependent. |
 | Campaign determinism | Same engine, flags, `-seed`, corpus, and deterministic target → same decisions for a fixed `-runs`. Time budgets and `-jobs` weaken this. |
 
-`replay(harness, input)` runs `Rscript harness input` with `ZUFUZZ_NO_INSTRUMENT=1`
-in a fresh process, captures stderr, and returns a structured outcome
-(normal / R error / timeout / signal / sanitizer report) plus fingerprint and
+`replay(harness, input)` runs `Rscript harness input` with
+`ZUFUZZ_NO_INSTRUMENT=1` in a fresh process, captures stderr, and returns a
+structured outcome (normal / R error / timeout / signal / sanitizer report) plus fingerprint and
 environment-mismatch notes read from the sidecar. libFuzzer's "run these files
 once" mode makes this trivial. `instrument = TRUE` re-runs instrumented to
 separate history dependence from instrumentation dependence.

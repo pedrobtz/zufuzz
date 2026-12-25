@@ -167,12 +167,12 @@ Stages 13–16 need no companion and are the work to do now; 9, 10, 12 and
 | 16 | [First real target: zutoml under AFL++](#stage-16--first-real-target-zutoml-under-afl) | quick | [#87][i87] | [#100][i100] | 2026-12-09 |
 | 17 | [zutoml under the companion](#stage-17--zutoml-under-the-companion) | quick | [#88][i88] | [#126][i126] | 2026-12-24 |
 | 18 | [Assurance](#stage-18--assurance) | quick | [#89][i89] | [#137][i137] | 2026-12-24 |
-| 19 | [Full CI](#stage-19--full-ci) | full | [#90][i90] | |  |
-| 20 | [v0.1.0 readiness](#stage-20--v010-readiness) | full | [#30][i30] | |  |
+| 19 | [Full CI](#stage-19--full-ci) | full | [#90][i90] | [#139][i139] | 2026-12-24 |
+| 20 | [v0.1.0 readiness](#stage-20--v010-readiness) | full | [#30][i30] | | 2026-12-25 |
 | 21 | [Review](#stage-21--review) | full | [#91][i91] | |  |
 <!-- markdownlint-enable MD013 MD060 -->
 
-Gate B and Gate C (each passed with a named deviation), and the companion
+Gate B (passed with a named deviation) and Gate C (passed), and the companion
 track (E0–E3, Gate A, Track N), are below.
 
 ## Stage 0 — Package foundation, CRAN-shaped
@@ -1626,6 +1626,36 @@ artifacts. Pull request [#126][i126]. The decisions are in design §14
   zutoml's parser is C, which zufuzz does not instrument, and the
   harness reaches 69 of its 575 R sites. Gate C's verdict is its own
   step.
+- **Re-run with #140 (2026-12-24, [#141][i141]).** Stage 17's figures
+  above were taken while the attached exports' own bodies went
+  uninstrumented ([#135][i135]), so the harness reached 69 sites where it
+  reaches 125. Dispatched `targets.yaml` runs
+  [51667495492](https://github.com/pedrobtz/zufuzz/actions/runs/51667495492)
+  and [51667511653](https://github.com/pedrobtz/zufuzz/actions/runs/51667511653)
+  on `40f775d` (the #140 merge), both green; results in
+  `bench/zutoml/results/51667495492/` and `.../51667511653/`, 20 of 20
+  metrics within the spread. The companion job's clean campaign reaches
+  125 of 575 sites, with no finding and `tomllib` in agreement. Sites
+  reached, of 575, by every campaign of a cell unless stated; executions
+  per second, the median of 51667495492 (51667511653's in brackets):
+
+  <!-- markdownlint-disable MD013 -->
+  | corpus | budget | guided | unguided | A12 | guided exec/s | unguided exec/s |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | toml-test | 15,000 executions | 125 | 125 | 0.5 | 283 (247) | 4,310 (3,720) |
+  | toml-test | 60 s | 125 | 125 | 0.5 | 267 (248) | 4,770 (4,190) |
+  | one seed | 15,000 executions | 117 | 115 (117 in 2 of 30) | 0.967 | 280 (252) | 4,380 (3,900) |
+  | one seed | 60 s | 117 | 115 (117 in 2 of 30) | 0.967 | 273 (247) | 4,920 (4,200) |
+  <!-- markdownlint-enable MD013 -->
+
+  From one seed the guided arm reaches 117 sites in all 60 of its
+  campaigns over the two runs, and the unguided arm 115 in 56 of 60
+  (Mann-Whitney p ≈ 4e-13 in each run); the two sites are a branch of
+  `toml_emit()` and its block. No site is reached by one arm and never by
+  the other. zutoml#58 (the same fingerprint) was found by 2 of the 120
+  guided toml-test campaigns (seed 22, both budgets, the second run) and
+  by none of the 120 unguided ones: one-sided Fisher p ≈ 0.25, not
+  significant.
 - **Deviation (2026-12-24).** A second seed corpus, the single document
   `a = 1`, is added to Stage 16's: on Stage 16's the arms can only tie,
   since its seeds already reach every site the harness can reach.
@@ -1633,10 +1663,12 @@ artifacts. Pull request [#126][i126]. The decisions are in design §14
 ## Gate C — Useful exploration
 
 **Depends on:** Stages 12, 17
-**Status:** [x] passed, with a named deviation (2026-12-24) — guidance is
-shown on branch-heavy R under both engines; on zutoml it found the one
-defect but added no coverage. Profiling the probe and protocol cost moves
-to after 0.1.0 ([#129][i129])
+**Status:** [x] passed (2026-12-24, re-read 2026-12-25 against the #140
+figures, [#141][i141]) — guidance is shown on branch-heavy R under both
+engines, and on zutoml it reaches more of the real package's R code from
+one seed than the unguided baseline does. Profiling the probe and protocol
+cost moves to after 0.1.0 ([#129][i129]). Decided by the maintainer,
+2026-12-25.
 
 Evidence, from the stages' recorded runs rather than a new one:
 
@@ -1651,30 +1683,33 @@ Evidence, from the stages' recorded runs rather than a new one:
   executions to solve are the same in both runs (60,820.5 and 9,275), and
   every guided-against-unguided metric reproduces. nested.R is a 2^-32
   toy, so this shows that guidance works, not by how much.
-- *Meaningful coverage beyond wrapper entry in the real package.* Met by
-  the letter (Stage 17, `bench/zutoml/results/`). Both arms reach 69 of
-  zutoml's 575 R sites, past the entry point, from the toml-test corpus,
-  and 64 from the one document `a = 1`; every campaign of a cell reaches
-  the same sites, so A12 is 0.5 throughout
-  (`bench/zutoml/results/51598626054/`). zutoml's parser is C, which
-  zufuzz does not instrument. The guided arm found
-  [zutoml#58][zt58] in 5 of its 120 toml-test campaigns (seeds 7, 24 and
-  26), the unguided arm in none of its 120 (one-sided Fisher p ≈ 0.03),
-  although in the equal-wall-time campaigns it made about 17 times the
+- *Meaningful coverage beyond wrapper entry in the real package.* Met
+  (Stage 17's re-run with #140, `targets.yaml` runs 51667495492 and
+  51667511653, `bench/zutoml/results/`). From the toml-test corpus both
+  arms reach 125 of zutoml's 575 R sites, well past the entry point, in
+  every campaign (A12 0.5). From the one document `a = 1` the guided arm
+  reaches 117 in all 60 of its campaigns and the unguided arm 115 in 56
+  of 60, at equal executions and at equal wall time (A12 0.967,
+  Mann-Whitney p ≈ 4e-13, in both runs); no site is reached by one arm
+  and never by the other. zutoml's parser is C, which zufuzz does not
+  instrument. The guided arm found [zutoml#58][zt58] in 2 of its 120
+  toml-test campaigns and the unguided arm in none of its 120 (one-sided
+  Fisher p ≈ 0.25), which is not significant, although in the
+  equal-wall-time campaigns the unguided arm made about 17 times the
   executions.
 
-**Deviation (2026-12-24).** On zutoml, guidance added no coverage: both
-arms reach every site the harness can reach, because the parser is C. The
-real-package condition is met by coverage past the entry point and by a
-finding (zutoml#58) that only the guided arm made, with about a
-seventeenth of the unguided arm's executions. A coverage advantage on a
-real package is not shown. A second Gate C harness, a package whose input
-handling is branchy R code, is named after 0.1.0 ([#130][i130]); zutoml
-stays the target for Gate N once native coverage exists. The cost a
-guided execution pays (about 3.4 ms against 0.22 ms unguided on zutoml,
-and 55x on Stage 12's branch-heavy fixture against the probes' 3.9x) is
+The cost of guidance is large: a guided execution runs at about 250–280
+per second on zutoml against 3,700–4,900 unguided, about a sixteenth, and
+55x on Stage 12's branch-heavy fixture against the probes' 3.9x. It is
 profiled after 0.1.0, before anything touches mutation or scheduling
-([#129][i129]). Decided by the maintainer, 2026-12-24.
+([#129][i129]). A second Gate C harness, a package whose input handling is
+branchy R code, is named after 0.1.0 ([#130][i130]); zutoml stays the
+target for Gate N once native coverage exists.
+
+*Superseded (2026-12-25).* The named deviation of 2026-12-24 (guidance
+added no coverage on zutoml; the real-package condition rested on
+zutoml#58 at p ≈ 0.03) was read at 69 sites, before #140. With the fix
+both of its premises changed, and the maintainer recorded a plain pass.
 
 Pass when guided search shows a wall-time advantage on branch-heavy R code
 under at least one engine and discovers meaningful coverage beyond wrapper
@@ -1834,6 +1869,48 @@ reports no NOTE but the new-submission one and the documented
 `unlockBinding` one, the companion installs from `Additional_repositories`
 on a clean machine, the package claims nothing deferred, and a full-profile
 run is green on the merge commit.
+
+**Done (2026-12-25).** What was settled and found:
+
+- *Exports.* `sanitizer_options()` and `sanitizer_status()` are exported
+  ([#120][i120]), the expert recommendation the maintainer accepted;
+  `sanitizer_status()` takes no arguments, and the reading over another
+  map and executable is the internal `read_sanitizer_status()`.
+  `vignette("sanitizers")` uses them again.
+- *The review against the implementation.* Every export, condition
+  class, result field, sidecar field and documented limitation was read
+  against the code. One behaviour fix: `instrument_package(recursive =
+  TRUE)` instrumented base and recommended packages through the dependency
+  closure ([#144][i144]). Documentation now says what the code does:
+  `fuzz_file(engine = "auto")` never starts an AFL campaign and
+  `"libfuzzer"` is not launchable ([#142][i142]); `?fuzz_file` and
+  `?replay` list their result fields, and `zufuzz_result` lacks design
+  §12's parsed statistics ([#145][i145]); `?r_object` no longer claims
+  ALTREP forms or a spec in the sidecar ([#146][i146]); design §3's
+  signatures match the formals. Open, after 0.1.0: libFuzzer `timeout-`
+  and `oom-` artifacts get no sidecar ([#143][i143]), about 30 refusals
+  carry no class ([#147][i147]), sidecars write `[]` and `""` where the
+  schema says `null` ([#148][i148]), and `fuzz_function(input =
+  "string")`'s decoder ([#149][i149]).
+- *Versions.* Frozen as design §15's table records them; whether to
+  version the provider, the fork-server protocol and the companion
+  interface is [#150][i150].
+- *Gate C re-read* ([#141][i141]): Stage 17's re-run with #140, and Gate
+  C's plain pass, above.
+- *Release files.* `Version: 0.1.0`, `# zufuzz 0.1.0`, `Language: en-US`,
+  the spelling words in `inst/WORDLIST`, and `cran-comments.md` for a
+  first submission. No `Remotes:`: zufuzz has no dependency outside CRAN,
+  so r-universe needs none. `.Rbuildignore` keeps `bench/`, `docker/`,
+  `tools/`, `.agents/` and `.zufuzz/` out of the tarball.
+- *Docker image and benchmarks.* Run by the pull request's full profile
+  (`sanitizer.yaml`'s `docker-image`, `bench.yaml`).
+
+**Deviation (2026-12-25).** "The companion installs from
+`Additional_repositories` on a clean machine" is not met: neither zufuzz
+nor zufuzz.libfuzzer is on pedrobtz.r-universe.dev yet, and the companion
+is not declared in `Suggests`. By the 2026-12-23 amendment, companion E6
+runs after zufuzz 0.1.0 is on r-universe (the portfolio's
+`r-universe-plan.md`), and that is where the install is checked.
 
 ## Stage 21 — Review
 
@@ -2206,3 +2283,14 @@ Each is covered by deterministic automated tests, and items 1, 2, 4, 5, 9, and
 [i134]: https://github.com/pedrobtz/zufuzz/issues/134
 [i135]: https://github.com/pedrobtz/zufuzz/issues/135
 [i137]: https://github.com/pedrobtz/zufuzz/pull/137
+[i139]: https://github.com/pedrobtz/zufuzz/pull/139
+[i141]: https://github.com/pedrobtz/zufuzz/issues/141
+[i142]: https://github.com/pedrobtz/zufuzz/issues/142
+[i143]: https://github.com/pedrobtz/zufuzz/issues/143
+[i144]: https://github.com/pedrobtz/zufuzz/issues/144
+[i145]: https://github.com/pedrobtz/zufuzz/issues/145
+[i146]: https://github.com/pedrobtz/zufuzz/issues/146
+[i147]: https://github.com/pedrobtz/zufuzz/issues/147
+[i148]: https://github.com/pedrobtz/zufuzz/issues/148
+[i149]: https://github.com/pedrobtz/zufuzz/issues/149
+[i150]: https://github.com/pedrobtz/zufuzz/issues/150

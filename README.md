@@ -95,7 +95,8 @@ is looking for.
 ## What you get
 
 ```r
-res <- fuzz_file("harness.R", corpus = "corpus", engine = "afl", time_limit = 60)
+res <- fuzz_file("harness.R", corpus = "corpus", engine = "afl",
+                 time_limit = 60)
 res$stop_reason
 #> [1] "finding"
 
