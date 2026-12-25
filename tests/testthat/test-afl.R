@@ -479,11 +479,11 @@ test_that("issue #152: a child that fails outside tryCatch(error =) dies of SIGA
       args = input,
       env = c(ZUFUZZ_ESCAPE_MODE = mode)
     )
-    # Both children died of SIGABRT (status 6), not exit 1, and the second
+    # Both children died of SIGABRT (signal 6), not exit 1, and the second
     # could still use the tempdir() the first would have deleted.
     expect_identical(
-      res$reads$hex[c(3L, 5L)],
-      c(afl_word(6), afl_word(6)),
+      afl_term_signal(res$reads$hex[c(3L, 5L)]),
+      c(6L, 6L),
       info = mode
     )
     expect_identical(unlist(res$tempdirs), c(TRUE, TRUE), info = mode)
