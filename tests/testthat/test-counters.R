@@ -231,11 +231,12 @@ test_that("probes straddle the region's last site", {
   # Ids n and n + 1 are outside the region: a debug build says so, a release
   # build drops them, and neither touches memory past the region (ASan, in
   # the sanitizer job, sees any write there).
-  # The debug build's error is compiled on no leg (R's Makeconf adds
-  # -DNDEBUG; .agents/assurance.md), so only the release behaviour, the
-  # dropped hit, is asserted (#166).
+  # Only a debug build -- pkgbuild's, under devtools::test() -- raises;
+  # R CMD check builds with -DNDEBUG and drops the hit (#166).
   for (id in c(8, 9)) {
-    counter_probe(id)
+    tryCatch(counter_probe(id), error = function(e) {
+      expect_match(conditionMessage(e), "outside the counter region")
+    })
   }
   expect_identical(counter_hits(), c(integer(7), 1L))
   expect_identical(counter_size(), 8)

@@ -83,9 +83,11 @@ unreached, each for a recorded reason. `protocol_afl.c`'s `read()`,
 on a descriptor the supervisor owns; the mock supervisor can close early,
 which is tested, but not make `read()` return `EIO`, and each such exit
 returns a status word R reports rather than anything held. And the
-`#ifndef NDEBUG` site-id check in `zufuzz_probe()` is built on no leg,
-because R's `Makeconf` always adds `-DNDEBUG`; the release behaviour it
-guards, a dropped out-of-range hit, is what `test-counters.R` asserts.
+`#ifndef NDEBUG` site-id check in `zufuzz_probe()` is built on no CI leg,
+because R's `Makeconf` adds `-DNDEBUG` to every `R CMD INSTALL`; only
+pkgbuild's debug compile under `devtools::test()` builds it, where
+`test-counters.R` asserts its message. On CI the same test asserts the
+release behaviour, a dropped out-of-range hit.
 
 `targets.yaml` (own) runs zufuzz on a real package: zutoml, built with
 ASan and UBSan, under a seeded AFL++ campaign with a fixed execution
