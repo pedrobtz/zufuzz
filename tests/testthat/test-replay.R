@@ -59,7 +59,9 @@ test_that("a history-dependent finding is reported as not confirmed", {
     pattern = "^crash-[0-9a-f]+$",
     full.names = TRUE
   )
-  skip_if(!length(found), "fixture produced no finding")
+  # A campaign that wrote no finding is a failure of run-once, not a reason
+  # to skip (#161).
+  expect_length(found, 1L)
 
   result <- replay(harness("harness-history.R"), found[[1L]])
   expect_identical(result$outcome, "normal")

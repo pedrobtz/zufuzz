@@ -9,15 +9,18 @@
 # everything below the dispatch: the same target invocation, the same escaped
 # error handling, the same sidecar.
 
-# The environment variable lets a caller in another process -- replay(), and
-# the launcher in Stage 5 -- decide where a harness writes its findings,
-# without the harness script having to know or care.
-default_artifact_dir <- function() {
+# The environment variable lets a caller in another process -- fuzz_file(),
+# replay() and minimize() -- decide where a harness writes its findings,
+# without the harness script having to know or care. It outranks the
+# harness's own `artifact_dir`: those callers learn what the child found only
+# by reading that directory, so a harness that wrote elsewhere would report
+# a crash as a clean run (#155).
+default_artifact_dir <- function(artifact_dir = NULL) {
   from_env <- Sys.getenv("ZUFUZZ_ARTIFACT_DIR", unset = "")
   if (nzchar(from_env)) {
     return(from_env)
   }
-  file.path(".zufuzz", "artifacts")
+  artifact_dir %||% file.path(".zufuzz", "artifacts")
 }
 
 #' Run a fuzzing harness
@@ -33,7 +36,8 @@ default_artifact_dir <- function() {
 #'   returns, so `fuzz()` refuses to start one from an interactive session.
 #'
 #' @param test_one_input A function of one argument, called with a raw vector.
-#'   Its return value is ignored; an escaped error is a finding.
+#'   Its return value is ignored; an escaped error is a finding, and so is
+#'   any condition it raises with [stop()], an error or not.
 #' @param args Character vector of inputs: file paths, or directories whose
 #'   files are each run once. Defaults to the command line, so a harness run
 #'   as `Rscript harness.R corpus/` does the obvious thing.
@@ -46,14 +50,18 @@ default_artifact_dir <- function() {
 #'   attached AFL++ supervisor and `"none"` otherwise; the companion is used
 #'   only when asked for by name.
 #' @param before_each A zero-argument function run before each input. Not
-#'   counted as coverage.
+#'   counted as coverage. An error in it is the harness's, not a finding:
+#'   run-once raises it, and an AFL++ child reports it and dies of `SIGABRT`
+#'   with no artifact.
 #' @param rng_seed Integer. When given, R's RNG state is restored to this seed
 #'   before every input, so a target that samples is still reproducible.
 #' @param gc_torture `TRUE`, or an integer step for [gctorture2()]. Makes
 #'   missing `PROTECT`s in native code fail loudly. Expect a large slowdown;
 #'   restored on exit.
 #' @param artifact_dir Where findings are written. Defaults to
-#'   `.zufuzz/artifacts`.
+#'   `.zufuzz/artifacts`. The environment variable `ZUFUZZ_ARTIFACT_DIR`
+#'   outranks it: [fuzz_file()], [replay()] and [minimize()] set it, and read
+#'   the child's findings from there.
 #' @param coverage_out Path to write a coverage report for this run.
 #' @param quiet Suppress the progress summary.
 #' @return For `engine = "none"`, a `zufuzz_run` summarising the inputs,
@@ -152,7 +160,7 @@ fuzz <- function(
       before_each = before_each,
       rng_seed = rng_seed,
       gc_torture = gc_torture,
-      artifact_dir = artifact_dir %||% default_artifact_dir(),
+      artifact_dir = default_artifact_dir(artifact_dir),
       coverage_out = coverage_out
     ))
   }
@@ -163,7 +171,7 @@ fuzz <- function(
       before_each = before_each,
       rng_seed = rng_seed,
       gc_torture = gc_torture,
-      artifact_dir = artifact_dir %||% default_artifact_dir()
+      artifact_dir = default_artifact_dir(artifact_dir)
     )))
   }
 
@@ -173,7 +181,7 @@ fuzz <- function(
     before_each = before_each,
     rng_seed = rng_seed,
     gc_torture = gc_torture,
-    artifact_dir = artifact_dir %||% default_artifact_dir(),
+    artifact_dir = default_artifact_dir(artifact_dir),
     coverage_out = coverage_out,
     quiet = quiet
   )
@@ -207,7 +215,10 @@ collect_inputs <- function(args) {
   out <- character(0)
   for (a in args) {
     if (dir.exists(a)) {
-      out <- c(out, sort(list.files(a, full.names = TRUE, recursive = FALSE)))
+      # Radix, so the order is by bytes in every locale: under the same
+      # flags, -runs=N must pick the same N inputs everywhere (#159).
+      files <- list.files(a, full.names = TRUE, recursive = FALSE)
+      out <- c(out, sort(files, method = "radix"))
     } else if (file.exists(a)) {
       out <- c(out, a)
     } else {
@@ -290,17 +301,38 @@ invoke_target <- function(
     frames <<- sys.calls()
     fns <<- lapply(seq_along(frames), sys.function)
   }
+  # stop() with a condition that is not an error escapes tryCatch(error =)
+  # and halts R (#152): in an AFL child, through the exit path that deletes
+  # the fork server's tempdir() (#39). It ends the target just as an error
+  # does, so it is a finding. Only stop() counts: a condition that is merely
+  # signalled, a warning or a message returns to the target.
+  #
+  # The handler leaves through an internal error that the tryCatch() below
+  # unwraps, not through withRestarts(): that is R code which allocates on
+  # every call, and under gc_torture every allocation before the target is
+  # a full collection.
+  stopped <- function(cnd) {
+    if (
+      !inherits(cnd, "error") &&
+        identical(sys.function(sys.nframe() - 1L), base::stop)
+    ) {
+      capture(cnd)
+      stop(structure(
+        list(message = "", call = NULL, condition = cnd),
+        class = c("zufuzz_stopped", "error", "condition")
+      ))
+    }
+  }
   cnd <- tryCatch(
-    {
-      withCallingHandlers(
-        {
-          test_one_input(bytes)
-          NULL
-        },
-        error = capture
-      )
-    },
-    error = function(e) e
+    withCallingHandlers(
+      {
+        test_one_input(bytes)
+        NULL
+      },
+      error = capture,
+      condition = stopped
+    ),
+    error = function(e) if (inherits(e, "zufuzz_stopped")) e$condition else e
   )
 
   if (is.null(cnd)) {
@@ -311,7 +343,7 @@ invoke_target <- function(
     frames,
     fns,
     base_depth = base_depth,
-    skip = list(capture, base::.handleSimpleError),
+    skip = list(capture, stopped, base::.handleSimpleError),
     cnd = cnd
   )
   fp <- fingerprint_condition(cnd, site = site)
@@ -862,44 +894,29 @@ run_afl_worker <- function(
       break
     }
 
-    bytes <- tryCatch(
-      afl_read_input(),
-      zufuzz_input_too_large = function(e) {
-        message("==zufuzz== ", conditionMessage(e))
-        NULL
+    # Everything a child does after the fork is inside this handler: an
+    # error that reached R's top level would leave through the exit path,
+    # which deletes the fork server's tempdir() and runs exit finalizers
+    # (#39, #152). A failing before_each() or sidecar is the harness's, not
+    # the target's: the child says so and dies of SIGABRT with no artifact.
+    tryCatch(
+      afl_child_run(
+        test_one_input,
+        before_each = before_each,
+        rng_state = rng_state,
+        rng_seed = rng_seed,
+        gc_torture = gc_torture,
+        artifact_dir = artifact_dir
+      ),
+      error = function(e) {
+        message(
+          "==zufuzz== the harness failed outside the target: ",
+          conditionMessage(e)
+        )
+        flush(stderr())
+        tools::pskill(Sys.getpid(), signal_abort)
       }
     )
-    if (is.null(bytes)) {
-      afl_child_exit()
-    }
-    outcome <- with_torture(
-      gc_torture,
-      invoke_target(test_one_input, bytes, before_each, rng_state)
-    )
-
-    if (identical(outcome$kind, "error")) {
-      sidecar <- new_sidecar(
-        bytes,
-        kind = "crash",
-        fingerprint = outcome$fingerprint,
-        traceback = outcome$traceback,
-        harness = harness_path(),
-        rng_seed = rng_seed,
-        engine = "afl"
-      )
-      written <- tryCatch(
-        write_artifact(bytes, sidecar, artifact_dir),
-        error = function(e) NA_character_
-      )
-      report_finding(outcome, written)
-      flush(stderr())
-
-      # The supervisor decides what a crash is by how the child died, so the
-      # child has to actually die of a signal. Raised from R rather than from
-      # compiled code: zufuzz.so is not allowed to abort, and does not need
-      # to be.
-      tools::pskill(Sys.getpid(), signal_abort)
-    }
 
     # A child runs exactly one input. Not persistent mode: that would save a
     # fork per input but doubles the protocol state machine, and for an R
@@ -908,6 +925,57 @@ run_afl_worker <- function(
   }
 
   invisible(attached)
+}
+
+# One forked child's input: read it, run the target, and on a finding write
+# the artifact and die of SIGABRT, as the supervisor counts a crash.
+afl_child_run <- function(
+  test_one_input,
+  before_each,
+  rng_state,
+  rng_seed,
+  gc_torture,
+  artifact_dir
+) {
+  bytes <- tryCatch(
+    afl_read_input(),
+    zufuzz_input_too_large = function(e) {
+      message("==zufuzz== ", conditionMessage(e))
+      NULL
+    }
+  )
+  if (is.null(bytes)) {
+    afl_child_exit()
+  }
+  outcome <- with_torture(
+    gc_torture,
+    invoke_target(test_one_input, bytes, before_each, rng_state)
+  )
+
+  if (identical(outcome$kind, "error")) {
+    sidecar <- new_sidecar(
+      bytes,
+      kind = "crash",
+      fingerprint = outcome$fingerprint,
+      traceback = outcome$traceback,
+      harness = harness_path(),
+      rng_seed = rng_seed,
+      engine = "afl"
+    )
+    written <- tryCatch(
+      write_artifact(bytes, sidecar, artifact_dir),
+      error = function(e) NA_character_
+    )
+    report_finding(outcome, written)
+    flush(stderr())
+
+    # The supervisor decides what a crash is by how the child died, so the
+    # child has to actually die of a signal. Raised from R rather than from
+    # compiled code: zufuzz.so is not allowed to abort, and does not need
+    # to be.
+    tools::pskill(Sys.getpid(), signal_abort)
+  }
+  invisible(NULL)
 }
 
 afl_attach_map <- function() {

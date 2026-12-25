@@ -71,7 +71,12 @@ Gate B's differential runs in `gate-b.yaml`, and #95 and #98 moved after
 methods) were fixed by rebinding by identity (#140). Stage 19 (Full CI) found nothing to fix
 on `5d155c9`. Stage 20 (v0.1.0 readiness) is done (2026-12-25), with a
 deviation: the companion's install from r-universe waits for companion E6,
-after zufuzz 0.1.0 is on r-universe. Next: Stage 21 (Review).
+after zufuzz 0.1.0 is on r-universe. Stage 21 (Review) ran
+`pkg-critical-review` on `eea27c4` (#152 to #195) and fixed its four
+blocking and fourteen required findings in one pull request, among them
+the AFL child's exit path (#152), stale closures (#153), artifact
+bookkeeping (#154, #155) and a mutation job that had reported no mutants
+(#168); the suggestions wait for the next version (roadmap).
 
 Verified 2026-12-08. The tool works end to end: it instruments R code, runs
 campaigns under AFL++ or run-once anywhere, writes crash artifacts with JSON

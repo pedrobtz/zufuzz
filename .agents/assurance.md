@@ -55,7 +55,13 @@ tolerance that was infinite on a split double range; #134, a read of one
 lead byte past the input), and nine are equivalent mutants: `>` against
 `>=` or `<` against `<=` where both sides give the same value (a swap of
 equal bounds, a clamp to the value it already has, a mask of 32 bits on a
-32-bit read, an empty copy). The fuzz reach report's lines no input reaches
+32-bit read, an empty copy). Re-run on Stage 21's branch (51746023181,
+2026-12-25, #168) after a dispatch that timed out in Mull's warm-up and
+reported no mutants at all (51745586412): 169 of 178 killed, the two
+fixed survivors (`fdp.c:195` and `:285`) among them, and the nine
+survivors are those nine. `src/protocol_afl.c` is not mutated: it needs a
+supervisor, which the driver does not have, and the mock-AFL and
+afl-engine tests are its oracle. The fuzz reach report's lines no input reaches
 are the allocation-failure exits, which the driver and `alloc-failure.yaml`
 fail on purpose, and two rounding clamps no input has reached. Of the
 native coverage job's functions no test enters, five run in a forked AFL
@@ -67,6 +73,21 @@ checks. None of these is a missing oracle.
 `alloc-failure.yaml` fails each allocation of
 `tools/alloc-exercise.R`, and the driver fails each core allocation and
 counts the blocks left.
+
+The C refusals R never reaches through its wrappers (a negative, NA or
+infinite region size, an unknown sink mode, a NULL or wrongly typed AFL
+map, a non-raw provider input) are called directly by
+`tests/testthat/test-counters.R` (#166). Two kinds of branch are left
+unreached, each for a recorded reason. `protocol_afl.c`'s `read()`,
+`write()`, `pipe()` and `fork()` failures need the kernel to fail a call
+on a descriptor the supervisor owns; the mock supervisor can close early,
+which is tested, but not make `read()` return `EIO`, and each such exit
+returns a status word R reports rather than anything held. And the
+`#ifndef NDEBUG` site-id check in `zufuzz_probe()` is built on no CI leg,
+because R's `Makeconf` adds `-DNDEBUG` to every `R CMD INSTALL`; only
+pkgbuild's debug compile under `devtools::test()` builds it, where
+`test-counters.R` asserts its message. On CI the same test asserts the
+release behaviour, a dropped out-of-range hit.
 
 `targets.yaml` (own) runs zufuzz on a real package: zutoml, built with
 ASan and UBSan, under a seeded AFL++ campaign with a fixed execution
@@ -180,7 +201,7 @@ One row per limit the package enforces. "Straddled by" is the test of
 | `fuzz_file(runs)` | executions | tests/testthat/test-launcher.R: 1, 2, 3 and `Inf` over three crashing inputs under `engine = "none"` |
 | `fuzz_file(timeout)` under AFL (`-t`) | seconds, passed as milliseconds | tests/testthat/test-launcher.R (the conversion); tests/testthat/test-afl.R (`afl-engine` job: `timeout = 5` over a target taking 0.5 s ends in `budget`) |
 | `comparison_table_max`, 64 table elements (`%in%`, `switch`) | elements | tests/testthat/test-compare.R: 63 and 64 send every element, 65 sends none |
-| Integer hint range, `[-2^63, 2^63)` | values | tests/testthat/test-compare.R: at the C entry point, 2^63 (one past the top) is refused and -2^63 (the first value) and 2^62 are sent |
+| Integer hint range, `[-2^63, 2^63)` | values | tests/testthat/test-compare.R: at the C entry point, 2^63 (one past the top) is refused and -2^63 (the first value) and 2^62 are sent; through an instrumented `==` the same, and -2^63 - 2^11 is not sent (#164) |
 | Byte hint word, 64 bytes (libFuzzer's `Word::kMaxSize`) | bytes | the companion's tools/bridge/driver.cpp "compare": random lengths across 64, padded pairs read back from TORCW |
 | R traceback, 20 frames | frames | tests/testthat/test-fingerprint.R: 19, 20 and 21 frames, directly and through a real recursion |
 | Sanitizer top frames, 5 | frames | tests/testthat/test-sanitizer.R: 4, 5 and 6 package frames in the real capture |

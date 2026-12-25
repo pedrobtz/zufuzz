@@ -231,6 +231,8 @@ test_that("probes straddle the region's last site", {
   # Ids n and n + 1 are outside the region: a debug build says so, a release
   # build drops them, and neither touches memory past the region (ASan, in
   # the sanitizer job, sees any write there).
+  # Only a debug build -- pkgbuild's, under devtools::test() -- raises;
+  # R CMD check builds with -DNDEBUG and drops the hit (#166).
   for (id in c(8, 9)) {
     tryCatch(counter_probe(id), error = function(e) {
       expect_match(conditionMessage(e), "outside the counter region")
@@ -353,4 +355,31 @@ test_that("a region too large to allocate is a zufuzz_alloc_error (#52)", {
   # Well under the cap, a large region still allocates.
   counter_alloc(1e6)
   expect_identical(counter_size(), 1e6)
+})
+
+test_that("issue #166: the C entry points refuse what their R callers never pass", {
+  on.exit(withr_teardown(), add = TRUE)
+  # The region size, below the limit: negative, NA, NaN and infinite.
+  for (n in list(-1, NA_real_, NaN, Inf, -Inf)) {
+    expect_error(
+      .Call(C_zufuzz_region_alloc, n),
+      "non-negative number",
+      info = format(n)
+    )
+  }
+  expect_identical(counter_size(), 0)
+  # A sink mode no engine has, and AFL maps of neither supported shape.
+  expect_error(.Call(C_zufuzz_attach_sink, 9L, NULL, 0), "unknown sink mode")
+  expect_error(
+    .Call(C_zufuzz_attach_sink, 1L, new("externalptr"), 64),
+    "map pointer is NULL"
+  )
+  expect_error(
+    .Call(C_zufuzz_attach_sink, 1L, 1:64, 64),
+    "raw vector or a map pointer"
+  )
+  expect_identical(counter_sink(), "none")
+  # The provider's raw-vector guards.
+  expect_error(.Call(C_zufuzz_fdp_create, 1:3), "needs a raw vector")
+  expect_error(.Call(C_zufuzz_utf8_filter, "x"), "expected a raw vector")
 })

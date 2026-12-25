@@ -50,6 +50,37 @@ test_that("a single file is an input, and a missing one warns", {
   )
 })
 
+test_that("issue #159: a corpus runs in the same order in every locale", {
+  dir <- tempfile("zufuzz-corpus-")
+  dir.create(dir)
+  # C collation puts "B" before "a"; most UTF-8 locales put "a" first.
+  for (name in c("a", "B", "_c", "10", "9")) {
+    writeBin(charToRaw(name), file.path(dir, name))
+  }
+  expected <- file.path(dir, c("10", "9", "B", "_c", "a"))
+  expect_identical(collect_inputs(dir), expected)
+  expect_identical(
+    withr::with_locale(c(LC_COLLATE = "C"), collect_inputs(dir)),
+    expected
+  )
+  # And a UTF-8 locale, where this platform has one by that name.
+  for (loc in c("en_US.UTF-8", "C.UTF-8")) {
+    ok <- suppressWarnings(
+      nzchar(withr::with_locale(
+        c(LC_COLLATE = loc),
+        Sys.getlocale("LC_COLLATE")
+      ))
+    )
+    if (ok) {
+      expect_identical(
+        withr::with_locale(c(LC_COLLATE = loc), collect_inputs(dir)),
+        expected,
+        info = loc
+      )
+    }
+  }
+})
+
 test_that("engine flags are not treated as inputs", {
   corpus <- corpus_of(as.raw(1))
   result <- fuzz(
@@ -94,6 +125,45 @@ test_that("an escaped error becomes an artifact and a sidecar, and run-once cont
   sidecar <- read_sidecar(finding$artifact)
   expect_identical(sidecar$fingerprint, finding$fingerprint)
   expect_identical(basename(finding$artifact), sidecar$artifact)
+})
+
+test_that("issue #152: a condition stop() raises that is not an error is a finding", {
+  corpus <- corpus_of(as.raw(1), as.raw(2))
+  target <- function(data) {
+    if (data[[1L]] == as.raw(1)) {
+      stop(structure(
+        class = c("fixture_condition", "condition"),
+        list(message = "not an error", call = NULL)
+      ))
+    }
+    invisible(NULL)
+  }
+  result <- suppressMessages(fuzz(
+    target,
+    args = corpus,
+    engine = "none",
+    quiet = TRUE,
+    artifact_dir = tempfile()
+  ))
+  # The run went on to the second input and returned.
+  expect_identical(result$inputs, 2L)
+  expect_length(result$findings, 1L)
+  side <- read_sidecar(result$findings[[1L]]$artifact)
+  expect_identical(side$condition$classes, c("fixture_condition", "condition"))
+  expect_identical(side$condition$message, "not an error")
+
+  # A condition merely signalled, or a warning, is not one.
+  quiet <- fuzz(
+    function(data) {
+      signalCondition(simpleCondition("just a signal"))
+      invisible(NULL)
+    },
+    args = corpus,
+    engine = "none",
+    quiet = TRUE,
+    artifact_dir = tempfile()
+  )
+  expect_length(quiet$findings, 0L)
 })
 
 test_that("the diagnostic names the finding", {

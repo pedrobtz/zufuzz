@@ -1,0 +1,17 @@
+The fixtures added with Stage 10's worker path (a23a3d8, #15, 2026-09-12)
+that the linux-captured and image-captured files do not cover. Recorded
+here at Stage 21 (#165) from that commit and from the files themselves; no
+run id was kept for any of them. "Captured" means compiler output, unedited;
+"hand-made" means written in the shape of real output, and a test that
+reads one proves only that the parser reads that shape.
+
+file                          kind        origin
+asan-heap-overflow.log        captured    clang ASan on macOS x86_64 (libclang_rt.asan_osx_dynamic), a heap overflow through memcpy
+asan-heap-overflow-rerun.log  captured    the same program run again: a different pid and ASLR addresses
+asan-glibc-fortified.log      captured    gcc ASan on a GitHub Ubuntu runner, R 4.6.1, docker/fixture/zufuzzasan's consume.c through glibc's fortified memcpy
+ubsan-shift.log               captured    clang UBSan on macOS x86_64, ub.c's shift by 40
+asan-truncated.log            hand-made   the first 6 lines of asan-heap-overflow.log: a report cut off by a process killed mid-write
+lsan-leak.log                 hand-made   a LeakSanitizer report; pid 4242, patterned addresses and a zujson frame show it was not captured. Replace it with a capture when one is made.
+no-report.log                 hand-made   a harness's stderr with no sanitizer report in it
+maps-plain.txt                hand-made   /proc/self/maps of an unsanitized R: patterned addresses and inodes
+maps-sanitized.txt            hand-made   the same with libasan.so.8 mapped

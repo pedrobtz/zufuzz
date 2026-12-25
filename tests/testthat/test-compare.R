@@ -405,6 +405,21 @@ test_that("integer hints keep to int64_t's range", {
   expect_identical(got[[2L]][[3L]], as.raw(c(rep(0, 7), 0x40)))
 })
 
+test_that("issue #164: an instrumented comparison straddles int64_t's range", {
+  withr::defer(teardown_counters())
+  le64 <- function(hi) as.raw(c(rep(0, 7), hi))
+  at <- function(v) hints_of(function(n) if (n == 1) 1, v)
+  # -2^63 is int64_t's first value and is sent; 2^63 is past its last.
+  low <- at(-2^63)
+  expect_length(low, 1L)
+  expect_identical(low[[1L]]$a, le64(0x80))
+  high <- at(2^62)
+  expect_length(high, 1L)
+  expect_identical(high[[1L]]$a, le64(0x40))
+  expect_identical(at(2^63), list())
+  expect_identical(at(-2^63 - 2^11), list())
+})
+
 test_that("%in% gives one hint per table entry, up to the bound", {
   withr::defer(teardown_counters())
   expect_identical(
@@ -575,4 +590,40 @@ test_that("with no hook installed, a site only evaluates its call", {
   f <- function(x) if (x == "zuf") 1 else 2
   expect_identical(instrumented_copy(f)("abc"), 2)
   expect_identical(traced, 0L)
+})
+
+# -- a hint that reaches instrumented code (#156) ----------------------------
+
+test_that("issue #156: a hint through instrumented base code does not recurse", {
+  skip_without_install()
+  # In a child: base::tryCatch() is instrumented there, and cmp_hint() calls
+  # it. Each hint used to re-enter zufuzz_cmp() until the C stack ran out.
+  out <- run_rscript_expr(paste(
+    "lib <- Sys.getenv('ZUFUZZ_TEST_LIB'); .libPaths(c(lib, .libPaths()))",
+    "library(zufuzz)",
+    "g <- function(x) if (x == 'magic') 'hit' else 'miss'",
+    "instrument('g', 'base::tryCatch')",
+    "invisible(.Call(zufuzz:::C_zufuzz_cmp_record, TRUE))",
+    "r <- tryCatch(g('magic'), error = function(e) conditionMessage(e))",
+    "h <- .Call(zufuzz:::C_zufuzz_cmp_record, FALSE)",
+    "cat(r, length(h) > 0L, sep = '|')",
+    sep = "; "
+  ))
+  expect_identical(out, "hit|TRUE")
+})
+
+test_that("issue #156: hints work again after one was left by a jump", {
+  f <- function(x) if (x == "zufuzz") 1 else 2
+  # A hint left by a longjmp rather than a return -- an interrupt, or here a
+  # restart -- must not leave hints switched off for the rest of the run.
+  local({
+    local_mocked_bindings(
+      cmp_hint_send = function(...) invokeRestart("zufuzz_test_jump")
+    )
+    expect_identical(
+      withRestarts(hints_of(f, "abc"), zufuzz_test_jump = function() "jumped"),
+      "jumped"
+    )
+  })
+  expect_identical(hints_of(f, "abc"), list(bytes("bytes", 0, "abc", "zufuzz")))
 })

@@ -191,3 +191,16 @@ test_that("issue #138: an S3 method dispatched before instrumenting is counted",
     unloadNamespace("zfattach")
   }
 })
+
+test_that("issue #153: a namespace loaded again is instrumented afresh", {
+  local_zfattach(attach = FALSE)
+  instrument_package("zfattach")
+  unloadNamespace("zfattach")
+  ns <- loadNamespace("zfattach", lib.loc = zfattach_lib())
+  report <- instrument_package("zfattach")
+  expect_gt(report$n_sites, 0L)
+  # The live namespace holds the probes the report counts.
+  counter_reset()
+  expect_identical(zfattach::classify(1), "pos")
+  expect_identical(hits_of("zfattach:::classify"), 1L)
+})

@@ -276,7 +276,10 @@ is_whole1 <- function(x) {
     !is.object(x) &&
     is.finite(x) &&
     x == trunc(x) &&
-    abs(x) < 2^63
+    # int64_t's range, as the C side checks it: -2^63 is its first value,
+    # and 2^63 is past its last (#164).
+    x >= -2^63 &&
+    x < 2^63
 }
 
 hint_pair <- function(site, a, b, raw) {

@@ -8,9 +8,12 @@
 # Reported, never gated: on demand, `gh workflow run mutation.yaml --ref
 # <branch>`, and read the survivors in the run's summary. CFLAGS is emptied
 # so $MULL_CC's -O0 -g stands; the Makefile compiles each source on its
-# own, as Mull requires. RUNS keeps each mutant's run to about a second:
-# 20,000 inputs per method, and the three-byte UTF-8 inputs only after the
-# lead bytes where RFC 3629's table changes.
+# own, as Mull requires. RUNS keeps each run short: 20,000 inputs per
+# method, and the three-byte UTF-8 inputs only after the lead bytes where
+# RFC 3629's table changes. That is about a second natively, but more than
+# ten under Mull's instrumentation since the driver gained the #133 and #134
+# oracles: the unmutated warm-up run timed out at 10 s and the job reported
+# no mutants at all (run 51745586412, #168), so the timeout is 30 s.
 on:
   workflow_dispatch:
 
@@ -30,5 +33,5 @@ jobs:
       include: |
         .*/src/fdp\.c$
         .*/src/counters\.c$
-      mutant-timeout: 10000
+      mutant-timeout: 30000
       timeout-minutes: 90

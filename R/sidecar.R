@@ -180,7 +180,9 @@ environment_mismatches <- function(recorded, current = capture_environment()) {
     return(character(0))
   }
   out <- character(0)
-  for (field in c("r_version", "platform", "os")) {
+  # The locale too: it decides how messages are translated and how strings
+  # are written, so a finding that fails to replay across two can say why.
+  for (field in c("r_version", "platform", "os", "locale")) {
     was <- recorded[[field]]
     now <- current[[field]]
     if (!is.null(was) && !identical(as.character(was), as.character(now))) {

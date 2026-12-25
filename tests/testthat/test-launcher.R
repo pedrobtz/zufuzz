@@ -145,6 +145,44 @@ test_that("engine flags must be named", {
   expect_identical(flag_arguments(list()), character(0))
 })
 
+test_that("issue #157: flag values are written in the engines' number syntax", {
+  withr::local_options(scipen = 0)
+  # libFuzzer's flag parser stops at the first non-digit, so "1e+05" reads
+  # as 1 and "TRUE" as 0; afl-fuzz's strtoul() reads -s 1e+05 as 1.
+  expect_identical(
+    flag_arguments(list(
+      max_len = 100000,
+      max_total_time = 3e5,
+      use_value_profile = TRUE,
+      only_ascii = FALSE,
+      runs = 7L,
+      dict = "d.txt"
+    )),
+    c(
+      "-max_len=100000",
+      "-max_total_time=300000",
+      "-use_value_profile=1",
+      "-only_ascii=0",
+      "-runs=7",
+      "-dict=d.txt"
+    )
+  )
+  expect_identical(
+    afl_flag_arguments(list(seed = 100000, memory = 2e5)),
+    c("-s", "100000", "-m", "200000")
+  )
+  for (bad in list(c(1, 2), NA, 1.5, NULL, list(1))) {
+    expect_error(
+      flag_arguments(list(max_len = bad)),
+      class = "zufuzz_bad_argument"
+    )
+    expect_error(
+      afl_flag_arguments(list(seed = bad)),
+      class = "zufuzz_bad_argument"
+    )
+  }
+})
+
 test_that("extra environment variables reach the child", {
   skip_without_install()
   # env passthrough is how a sanitized configuration gets its ASAN_OPTIONS.
@@ -406,4 +444,63 @@ test_that("issue #81: a run budget survives the trip through the command line", 
     afl_flag_arguments(list(timeout = 12345)),
     c("-t", "12345000")
   )
+})
+
+test_that("issue #154: a crash found again into the same artifact_dir is a finding", {
+  skip_without_install()
+  art <- tempfile("zufuzz-art-")
+  corpus <- corpus_with(charToRaw("zfMAGIC"))
+  first <- fuzz_file(
+    harness("harness-error.R"),
+    corpus = corpus,
+    artifact_dir = art,
+    quiet = TRUE
+  )
+  second <- fuzz_file(
+    harness("harness-error.R"),
+    corpus = corpus,
+    artifact_dir = art,
+    quiet = TRUE
+  )
+  expect_identical(first$stop_reason, "finding")
+  # The same bytes give the same content-addressed name; the second run
+  # found it all the same.
+  expect_identical(second$stop_reason, "finding")
+  expect_length(second$findings, 1L)
+  expect_identical(second$finding$artifact, first$finding$artifact)
+
+  # An artifact the run did not write is still not this run's.
+  third <- fuzz_file(
+    harness("harness-ok.R"),
+    corpus = corpus,
+    artifact_dir = art,
+    quiet = TRUE
+  )
+  expect_identical(third$stop_reason, "budget")
+  expect_length(third$findings, 0L)
+})
+
+test_that("issue #155: ZUFUZZ_ARTIFACT_DIR outranks a harness's artifact_dir", {
+  skip_without_install()
+  own <- tempfile("zufuzz-own-")
+  # Inherited by every child below: fuzz_file()'s, replay()'s and
+  # minimize()'s.
+  withr::local_envvar(ZUFUZZ_FIXTURE_OWN_DIR = own)
+  result <- fuzz_file(
+    harness("harness-artifact-dir.R"),
+    corpus = corpus_with(charToRaw("zfMAGIC")),
+    quiet = TRUE
+  )
+  expect_identical(result$stop_reason, "finding")
+  expect_length(result$findings, 1L)
+  expect_false(dir.exists(own))
+
+  replayed <- replay(harness("harness-artifact-dir.R"), result$finding$artifact)
+  expect_true(replayed$confirmed)
+  reduced <- minimize(
+    harness("harness-artifact-dir.R"),
+    result$finding$artifact
+  )
+  expect_true(is.na(reduced$refused))
+  expect_false(dir.exists(own))
 })

@@ -180,7 +180,10 @@ test_that("draw() never touches .Random.seed", {
 
 test_that("every drawn object carries the bytes that produced it", {
   spec <- r_object(max_len = 4, max_depth = 1)
-  for (obj in draw(spec, n = 5, seed = 3)) {
+  objs <- draw(spec, n = 5, seed = 3)
+  # The loop below proves nothing over no objects (#170).
+  expect_length(objs, 5L)
+  for (obj in objs) {
     bytes <- attr(obj, "zufuzz_bytes")
     expect_true(is.raw(bytes))
     expect_gt(length(bytes), 0L)

@@ -424,12 +424,36 @@ static SEXP zf_hint_error(SEXP cond, void *data) {
     return R_NilValue;
 }
 
+/* Set while a hint is evaluated. cmp_hint() runs base R, and base R can be
+ * instrumented (instrument_all(include_base = TRUE)): a comparison site
+ * reached from inside a hint only evaluates its call, or each hint would
+ * start another until the C stack ran out, and nested sites would rewrite
+ * the one shared zf_hint_call under the evaluation using it (#156). */
+static int zf_in_hint = 0;
+
+/* cmp_hint() catches its own conditions; R_tryCatchError() is the
+ * backstop, so that a hint can never turn into an error in the target. */
+static SEXP zf_hint_guarded(void *data) {
+    return R_tryCatchError(zf_hint_body, data, zf_hint_error, NULL);
+}
+
+/* Run on a return and on a longjmp (an interrupt) alike, so a hint left
+ * either way neither switches hints off nor keeps the caller's frame and
+ * value reachable from the preserved call. */
+static void zf_hint_done(void *data, Rboolean jump) {
+    (void) jump;
+    for (SEXP a = CDR((SEXP) data); a != R_NilValue; a = CDR(a)) {
+        SETCAR(a, R_NilValue);
+    }
+    zf_in_hint = 0;
+}
+
 SEXP zufuzz_cmp(SEXP site, SEXP info, SEXP call, SEXP rho) {
     if (TYPEOF(rho) != ENVSXP) {
         Rf_error("zufuzz: a comparison site needs its caller's environment");
     }
     SEXP value = PROTECT(Rf_eval(call, rho));
-    if (zf_cmp_hook != NULL) {
+    if (zf_cmp_hook != NULL && !zf_in_hint) {
         if (zf_hint_call == NULL) {
             SEXP name = PROTECT(Rf_mkString("zufuzz"));
             zf_hint_env = R_FindNamespace(name);
@@ -449,13 +473,11 @@ SEXP zufuzz_cmp(SEXP site, SEXP info, SEXP call, SEXP rho) {
         SETCADDR(args, q_call);
         SETCADDDR(args, rho);
         SETCAD4R(args, q_value);
-        /* cmp_hint() catches its own conditions; this is the backstop, so
-         * that a hint can never turn into an error in the target. */
-        R_tryCatchError(zf_hint_body, zf_hint_call, zf_hint_error, NULL);
-        for (SEXP a = args; a != R_NilValue; a = CDR(a)) {
-            SETCAR(a, R_NilValue);
-        }
-        UNPROTECT(2);
+        SEXP cont = PROTECT(R_MakeUnwindCont());
+        zf_in_hint = 1;
+        R_UnwindProtect(zf_hint_guarded, zf_hint_call, zf_hint_done,
+                        zf_hint_call, cont);
+        UNPROTECT(3);
     }
     UNPROTECT(1);
     return value;

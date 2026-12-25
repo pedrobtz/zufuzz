@@ -89,6 +89,13 @@ afl_word <- function(n) {
   paste(format(as.raw(c(n %% 256, (n %/% 256) %% 256, 0, 0))), collapse = "")
 }
 
+# The signal that ended a child, from the hex status word the mock AFL++
+# read: the low seven bits of a wait() status. Linux sets 0x80 when the
+# child dumped core, so a SIGABRT reads 0x86 there and 0x06 on macOS.
+afl_term_signal <- function(hex) {
+  bitwAnd(strtoi(substr(hex, 1L, 2L), 16L), 0x7fL)
+}
+
 skip_without_mock_afl <- function() {
   skip_on_os("windows")
   skip_if(
