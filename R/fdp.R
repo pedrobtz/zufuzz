@@ -9,6 +9,12 @@
 # implementation detail: it determines whether a corpus recorded today still
 # means the same thing after an upgrade.
 
+# The version of that algorithm (#150), recorded in every sidecar's
+# `decoding` beside `generator_version`. Bumped by any change that makes some
+# bytes give a different value, and kept equal to ZUFUZZ_PROVIDER_VERSION in
+# src/zufuzz_core.h, which test-fdp.R checks.
+provider_version <- "1"
+
 #' Turn fuzzed bytes into typed values
 #'
 #' A harness receives one raw vector. Most targets want more than one value

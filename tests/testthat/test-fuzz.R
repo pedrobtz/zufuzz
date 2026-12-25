@@ -723,3 +723,28 @@ test_that("issue #72: a before_each that errors unwinds fuzz()'s state", {
   expect_false(state$in_fuzz)
   expect_identical(get(".Random.seed", envir = globalenv()), before)
 })
+
+# #150: the companion reads this before its first .Call, and an older zufuzz
+# without it is read as 1, so the read below is the companion's own.
+test_that("the companion interface is version 1, read as the companion does", {
+  expect_identical(companion_api_version, 1L)
+  expect_identical(
+    get0(
+      "companion_api_version",
+      envir = asNamespace("zufuzz"),
+      inherits = FALSE,
+      ifnotfound = 1L
+    ),
+    1L
+  )
+  # What the companion gets from a zufuzz that predates the constant.
+  expect_identical(
+    get0(
+      "companion_api_version",
+      envir = asNamespace("stats"),
+      inherits = FALSE,
+      ifnotfound = 1L
+    ),
+    1L
+  )
+})

@@ -64,6 +64,7 @@ SEXP zufuzz_cmp_is_hooked(void);
 void zufuzz_counters_unload(void);
 
 /* fdp.c -- the byte-to-value mapping, shared by the provider and draw(). */
+SEXP zufuzz_fdp_version(void);
 SEXP zufuzz_fdp_create(SEXP data_);
 SEXP zufuzz_fdp_remaining(SEXP ptr);
 SEXP zufuzz_fdp_consumed(SEXP ptr);

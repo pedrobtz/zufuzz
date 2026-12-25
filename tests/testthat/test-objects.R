@@ -428,3 +428,93 @@ test_that("strings reach 16 bytes and names 8, and never more", {
     expect_lte(max(lens(any_bytes, names)), 8L)
   }
 })
+
+# #150: known answers for object assembly. Every test above compares the
+# generator with itself (same bytes, same object), which a change to the
+# decoding passes. These pin what given bytes become, so such a change fails
+# here until generator_version or provider_version is bumped and the fixture
+# regenerated.
+#
+# The first four are worked by hand from the documented algorithm (test-fdp.R
+# has it): with one type on offer the type costs no byte; a length in 0..1 or
+# 0..3 and a bool cost one byte each, from the back; a 32-bit integer costs
+# four from the back, the first taken most significant; a string's length in
+# 0..16 costs one byte from the back, b %% 17, and its bytes come from the
+# front.
+test_that("object assembly gives the hand-worked objects for given bytes", {
+  logical3 <- r_object(
+    "logical",
+    max_len = 3,
+    validity = "strict",
+    names = FALSE
+  )
+  # Back to front: n = 3 %% 4 = 3, then bools 1, 0, 1.
+  expect_identical(
+    draw(logical3, bytes = as.raw(c(0x01, 0x00, 0x01, 0x03)))[[1L]],
+    structure(c(TRUE, FALSE, TRUE), zufuzz_bytes = as.raw(c(1, 0, 1, 3)))
+  )
+
+  integer1 <- r_object(
+    "integer",
+    max_len = 1,
+    validity = "strict",
+    names = FALSE
+  )
+  # n = 1 %% 2 = 1, then 0x80, 0x00, 0x00, 0x07 is 0x80000007 as an int32.
+  bytes <- as.raw(c(0x07, 0x00, 0x00, 0x80, 0x01))
+  obj <- fuzzed_data_provider(bytes)$consume_object(integer1)
+  expect_identical(obj, -2147483641L)
+
+  character1 <- r_object(
+    "character",
+    max_len = 1,
+    validity = "strict",
+    names = FALSE
+  )
+  # n = 1, length 2 %% 17 = 2, then "hi" from the front.
+  bytes <- c(charToRaw("hi"), as.raw(c(0x02, 0x01)))
+  expect_identical(
+    fuzzed_data_provider(bytes)$consume_object(character1),
+    "hi"
+  )
+
+  nested <- r_object(
+    c("list", "logical"),
+    max_len = 1,
+    max_depth = 1,
+    validity = "strict",
+    names = FALSE
+  )
+  # Type 1 + 0 %% 2 = list, n = 1; inside, at the depth limit, logical is the
+  # only type and costs nothing, n = 1, then bool 1.
+  bytes <- as.raw(c(0x01, 0x01, 0x01, 0x00))
+  expect_identical(
+    fuzzed_data_provider(bytes)$consume_object(nested),
+    list(TRUE)
+  )
+})
+
+test_that("object assembly gives the recorded objects for the fixture's bytes", {
+  fixture <- readRDS(test_path("fixtures", "objects", "known-answers.rds"))
+  # The fixture was made under these versions. Bumping one is the deliberate
+  # way to change the decoding, and it means regenerating the fixture with
+  # tools/objects/known-answers.R.
+  expect_identical(fixture$provider, provider_version)
+  expect_identical(fixture$generator, generator_version)
+  expect_gte(length(fixture$cases), 50L)
+
+  for (i in seq_along(fixture$cases)) {
+    case <- fixture$cases[[i]]
+    spec <- do.call(r_object, case$spec)
+    got <- fuzzed_data_provider(case$bytes)$consume_object(spec)
+    expect_identical(got, case$object, info = paste("case", i))
+    # identical() takes -0 for 0 and ignores encoding marks; serialize() does
+    # neither, and version 2 writes no native-encoding header, so this
+    # compares the same in every locale.
+    expect_identical(
+      serialize(got, NULL, version = 2L),
+      serialize(case$object, NULL, version = 2L),
+      info = paste("case", i)
+    )
+  }
+})

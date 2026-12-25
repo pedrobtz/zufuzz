@@ -360,6 +360,11 @@ static zufuzz_fdp *fdp_from(SEXP ptr) {
     return fdp;
 }
 
+/* The mapping's version, for the R face to check its own against. */
+SEXP zufuzz_fdp_version(void) {
+    return Rf_ScalarInteger(ZUFUZZ_PROVIDER_VERSION);
+}
+
 SEXP zufuzz_fdp_create(SEXP data_) {
     if (TYPEOF(data_) != RAWSXP) {
         Rf_error("zufuzz: a data provider needs a raw vector");

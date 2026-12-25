@@ -83,6 +83,44 @@ test_that("environment mismatches are reported, never fatal", {
   expect_identical(environment_mismatches(NULL), character(0))
 })
 
+# #150: what the bytes meant when the finding was made. A change to the
+# provider or the generator makes an old artifact a different input, and
+# without this a replay could only say that the package version differs.
+test_that("a sidecar is schema 4 and records the decoding versions", {
+  sc <- new_sidecar(as.raw(1:3), "crash")
+  expect_identical(sc$schema, "4")
+  expect_identical(sc$decoding, list(provider = "1", generator = "1"))
+  expect_identical(sc$decoding$provider, provider_version)
+  expect_identical(sc$decoding$generator, generator_version)
+  expect_true("decoding" %in% sidecar_required_fields)
+
+  path <- write_artifact(as.raw(1:3), sc, withr::local_tempdir())
+  json <- jsonlite::read_json(paste0(path, ".json"))
+  expect_identical(json$schema, "4")
+  expect_identical(json$decoding, list(provider = "1", generator = "1"))
+})
+
+test_that("a decoding mismatch is a note, never a refusal", {
+  same <- list(provider = provider_version, generator = generator_version)
+  expect_identical(decoding_mismatches(same), character(0))
+  # A sidecar from before schema 4 records nothing to compare.
+  expect_identical(decoding_mismatches(NULL), character(0))
+
+  expect_identical(
+    decoding_mismatches(list(provider = "0", generator = generator_version)),
+    sprintf(
+      "decoding provider: recorded 0, now %s; the bytes may not mean what they meant",
+      provider_version
+    )
+  )
+  notes <- decoding_mismatches(list(provider = "0", generator = "7"))
+  expect_length(notes, 2L)
+  expect_match(notes[[1L]], "^decoding provider: recorded 0, now 1;")
+  expect_match(notes[[2L]], "^decoding generator: recorded 7, now 1;")
+  # Half a record compares the half there is.
+  expect_length(decoding_mismatches(list(generator = "7")), 1L)
+})
+
 test_that("a sidecar written without a fingerprint is still well formed", {
   # Native crashes and timeouts have no R condition to fingerprint; the
   # sidecar still has to be readable.
