@@ -144,10 +144,16 @@ after <- run_examples(pkg, tops)
 t_inst <- proc.time()[["elapsed"]] - t0
 reached <- sum(getFromNamespace("coverage_sites", "zufuzz")()$hits > 0L)
 
-# The closing control run, on the original closures.
-for (r in replaced) {
-  if (r$name %in% planted_exports) {
-    replace_binding(attached, r$binding, r$instrumented)
+# The closing control run, on the original closures. Since #153,
+# uninstrument() leaves alone a binding that no longer holds the
+# instrumented closure, so the planted ones go back to the instrumented
+# closure in the namespace as well as in the attached env.
+if (identical(opts$plant, "invisible")) {
+  for (r in replaced) {
+    replace_binding(r$env, r$binding, r$instrumented)
+    if (r$name %in% planted_exports) {
+      replace_binding(attached, r$binding, r$instrumented)
+    }
   }
 }
 uninstrument()

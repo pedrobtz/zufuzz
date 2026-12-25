@@ -168,8 +168,8 @@ Stages 13–16 need no companion and are the work to do now; 9, 10, 12 and
 | 17 | [zutoml under the companion](#stage-17--zutoml-under-the-companion) | quick | [#88][i88] | [#126][i126] | 2026-12-24 |
 | 18 | [Assurance](#stage-18--assurance) | quick | [#89][i89] | [#137][i137] | 2026-12-24 |
 | 19 | [Full CI](#stage-19--full-ci) | full | [#90][i90] | [#139][i139] | 2026-12-24 |
-| 20 | [v0.1.0 readiness](#stage-20--v010-readiness) | full | [#30][i30] | | 2026-12-25 |
-| 21 | [Review](#stage-21--review) | full | [#91][i91] | |  |
+| 20 | [v0.1.0 readiness](#stage-20--v010-readiness) | full | [#30][i30] | [#151][i151] | 2026-12-25 |
+| 21 | [Review](#stage-21--review) | full | [#91][i91] | [#196][i196] | 2026-12-25 |
 <!-- markdownlint-enable MD013 MD060 -->
 
 Gate B (passed with a named deviation) and Gate C (passed), and the companion
@@ -2368,3 +2368,5 @@ Each is covered by deterministic automated tests, and items 1, 2, 4, 5, 9, and
 [i168]: https://github.com/pedrobtz/zufuzz/issues/168
 [i169]: https://github.com/pedrobtz/zufuzz/issues/169
 [i170]: https://github.com/pedrobtz/zufuzz/issues/170
+[i151]: https://github.com/pedrobtz/zufuzz/pull/151
+[i196]: https://github.com/pedrobtz/zufuzz/pull/196
