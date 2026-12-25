@@ -820,7 +820,12 @@ test_that("issue #167: a stack with no package frame keeps its head, not nothing
   expect_identical(informative_frames(frames), frames[1:5])
   log <- c(
     "==1==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x1",
-    sprintf("    #%d 0x%012x in %s", seq_along(frames) - 1L, seq_along(frames), frames),
+    sprintf(
+      "    #%d 0x%012x in %s",
+      seq_along(frames) - 1L,
+      seq_along(frames),
+      frames
+    ),
     "SUMMARY: AddressSanitizer: heap-buffer-overflow eval.c:1167 in Rf_eval"
   )
   parsed <- parse_sanitizer_log(log)

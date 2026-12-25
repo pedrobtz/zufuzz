@@ -66,7 +66,10 @@ test_that("issue #159: a corpus runs in the same order in every locale", {
   # And a UTF-8 locale, where this platform has one by that name.
   for (loc in c("en_US.UTF-8", "C.UTF-8")) {
     ok <- suppressWarnings(
-      nzchar(withr::with_locale(c(LC_COLLATE = loc), Sys.getlocale("LC_COLLATE")))
+      nzchar(withr::with_locale(
+        c(LC_COLLATE = loc),
+        Sys.getlocale("LC_COLLATE")
+      ))
     )
     if (ok) {
       expect_identical(

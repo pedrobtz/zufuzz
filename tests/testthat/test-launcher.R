@@ -497,7 +497,10 @@ test_that("issue #155: ZUFUZZ_ARTIFACT_DIR outranks a harness's artifact_dir", {
 
   replayed <- replay(harness("harness-artifact-dir.R"), result$finding$artifact)
   expect_true(replayed$confirmed)
-  reduced <- minimize(harness("harness-artifact-dir.R"), result$finding$artifact)
+  reduced <- minimize(
+    harness("harness-artifact-dir.R"),
+    result$finding$artifact
+  )
   expect_true(is.na(reduced$refused))
   expect_false(dir.exists(own))
 })

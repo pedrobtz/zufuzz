@@ -223,7 +223,12 @@ flag_arguments <- function(dots) {
       call. = FALSE
     )
   }
-  paste0("-", nms, "=", vapply(nms, function(nm) flag_value(dots[[nm]], nm), ""))
+  paste0(
+    "-",
+    nms,
+    "=",
+    vapply(nms, function(nm) flag_value(dots[[nm]], nm), "")
+  )
 }
 
 # One flag value as an engine reads it. Both engines parse integers with

@@ -35,6 +35,15 @@ jobs:
       # only knitr, rmarkdown and testthat, so this checks that nothing
       # else leaks in.
       nosuggests: true
+      # r-actions' default runners plus Windows R-devel, CRAN's Windows
+      # flavour, which no other leg checks (the containers cover Linux
+      # R-devel). The full profile only; quick runs keep their default.
+      runners: >-
+        [{"os": "macos-latest", "r": "release"},
+         {"os": "windows-latest", "r": "release"},
+         {"os": "windows-latest", "r": "devel"},
+         {"os": "ubuntu-latest", "r": "release"},
+         {"os": "ubuntu-latest", "r": "oldrel-1"}]
       # Quick on pull requests; full on the schedule, a manual dispatch and a
       # pull request labelled `full-ci`.
       profile: auto

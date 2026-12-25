@@ -19,7 +19,8 @@ fuzz(
 }
 \arguments{
 \item{test_one_input}{A function of one argument, called with a raw vector.
-Its return value is ignored; an escaped error is a finding.}
+Its return value is ignored; an escaped error is a finding, and so is
+any condition it raises with \code{\link[=stop]{stop()}}, an error or not.}
 
 \item{args}{Character vector of inputs: file paths, or directories whose
 files are each run once. Defaults to the command line, so a harness run
@@ -36,7 +37,9 @@ attached AFL++ supervisor and \code{"none"} otherwise; the companion is used
 only when asked for by name.}
 
 \item{before_each}{A zero-argument function run before each input. Not
-counted as coverage.}
+counted as coverage. An error in it is the harness's, not a finding:
+run-once raises it, and an AFL++ child reports it and dies of \code{SIGABRT}
+with no artifact.}
 
 \item{rng_seed}{Integer. When given, R's RNG state is restored to this seed
 before every input, so a target that samples is still reproducible.}
@@ -46,7 +49,9 @@ missing \code{PROTECT}s in native code fail loudly. Expect a large slowdown;
 restored on exit.}
 
 \item{artifact_dir}{Where findings are written. Defaults to
-\code{.zufuzz/artifacts}.}
+\code{.zufuzz/artifacts}. The environment variable \code{ZUFUZZ_ARTIFACT_DIR}
+outranks it: \code{\link[=fuzz_file]{fuzz_file()}}, \code{\link[=replay]{replay()}} and \code{\link[=minimize]{minimize()}} set it, and read
+the child's findings from there.}
 
 \item{coverage_out}{Path to write a coverage report for this run.}
 

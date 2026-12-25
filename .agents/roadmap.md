@@ -1936,6 +1936,61 @@ and a full-profile run green on the default branch, whose head becomes the
 release commit. No pull request closes the Review issue; the review skills
 do. The submission follows and is tracked in its own issue.
 
+**Critical review (2026-12-25, on `eea27c4`).** `pkg-critical-review`'s
+four passes (code, behaviour, tests, style) filed #152 to #195: four
+blocking, fourteen required, and the rest suggestions, questions and three
+roll-ups of notes. The blocking and required ones are fixed in one pull
+request:
+
+- *Blocking.* A non-error condition raised by `stop()`, and an error in
+  `before_each()`, reached R's exit path in a forked AFL child and deleted
+  the fork server's `tempdir()` ([#152][i152]). `instrument()` kept the
+  first closure it saw for a name, so a reassigned binding or a reloaded
+  namespace was instrumented as old code ([#153][i153]). A crash found
+  again into a reused `artifact_dir` read as a clean `budget`
+  ([#154][i154]), and a harness's own `artifact_dir` hid its findings from
+  `fuzz_file()`, `replay()` and `minimize()` ([#155][i155]).
+- *Required, code and behaviour.* A comparison hint through instrumented
+  base code recursed until the C stack ran out ([#156][i156]); engine flags
+  were written as `1e+05` and `TRUE` ([#157][i157]); a non-ASCII string in
+  a site hashed differently by locale ([#158][i158]); a corpus sorted by
+  locale ([#159][i159]). The fingerprint version stays `2`: only sites
+  holding non-ASCII strings change, and none was ever released.
+- *Required, tests.* Two skips reachable from the failure they guard
+  ([#161][i161], [#162][i162]); a cap test that mirrored the constant
+  ([#163][i163]); the integer hint range on the R path ([#164][i164]);
+  fixture provenance ([#165][i165]); the C refusals R never reaches
+  ([#166][i166]); the frame fallback ([#167][i167]); a mutation job that
+  had been reporting no mutants at all ([#168][i168]); a self-fuzzing
+  campaign that could pass having run nothing ([#169][i169]); two loops
+  that passed over nothing ([#170][i170]).
+
+**Deferred, with why each can wait.**
+
+- [#169][i169]'s other half, a durable provider corpus: the corpus lives
+  in r-actions `fuzz.yml`'s actions cache, and persisting it is that
+  workflow's to change. A lapsed cache is not silent: the reach floor of 93
+  fails the job when the corpus falls back to the seeds.
+- The question [#160][i160] (unsymbolized ASan frames): the parser's
+  behaviour was shown only on hand-written text, and the launcher's own
+  configuration symbolizes reports outside AFL; it needs a real capture
+  before anything changes.
+- The suggestions and questions, #171 to #195, none a wrong result in a
+  released path: argument validation that refuses less than it should
+  (#171, a sibling of #97), sidecar robustness (#172, with #147 and #148),
+  diagnostics (#173, #174, #177), questions about libFuzzer's corpus walk,
+  `engines()`, selection and swallowed errors (#175, #188, #189, #190),
+  test hygiene (#178 to #186), style (#187, #191, #192) and the three
+  note roll-ups (#193 to #195). They go to the next version's roadmap.
+- [#150][i150] (versioning the provider, protocol and companion interface)
+  stays with the maintainer.
+
+**CRAN review (2026-12-25).** `pkg-cran-review` found two things to
+resolve, both fixed here: no leg checked CRAN's Windows R-devel flavour
+(now in `R-CMD-check.yaml`'s full-profile runners), and
+`cran-comments.md` named the containers as R-release and had no method
+references section.
+
 ## After 0.1.0
 
 Work moved out of 0.1.0 with a dated reason. It is planned again in the
@@ -2294,3 +2349,22 @@ Each is covered by deterministic automated tests, and items 1, 2, 4, 5, 9, and
 [i148]: https://github.com/pedrobtz/zufuzz/issues/148
 [i149]: https://github.com/pedrobtz/zufuzz/issues/149
 [i150]: https://github.com/pedrobtz/zufuzz/issues/150
+[i152]: https://github.com/pedrobtz/zufuzz/issues/152
+[i153]: https://github.com/pedrobtz/zufuzz/issues/153
+[i154]: https://github.com/pedrobtz/zufuzz/issues/154
+[i155]: https://github.com/pedrobtz/zufuzz/issues/155
+[i156]: https://github.com/pedrobtz/zufuzz/issues/156
+[i157]: https://github.com/pedrobtz/zufuzz/issues/157
+[i158]: https://github.com/pedrobtz/zufuzz/issues/158
+[i159]: https://github.com/pedrobtz/zufuzz/issues/159
+[i160]: https://github.com/pedrobtz/zufuzz/issues/160
+[i161]: https://github.com/pedrobtz/zufuzz/issues/161
+[i162]: https://github.com/pedrobtz/zufuzz/issues/162
+[i163]: https://github.com/pedrobtz/zufuzz/issues/163
+[i164]: https://github.com/pedrobtz/zufuzz/issues/164
+[i165]: https://github.com/pedrobtz/zufuzz/issues/165
+[i166]: https://github.com/pedrobtz/zufuzz/issues/166
+[i167]: https://github.com/pedrobtz/zufuzz/issues/167
+[i168]: https://github.com/pedrobtz/zufuzz/issues/168
+[i169]: https://github.com/pedrobtz/zufuzz/issues/169
+[i170]: https://github.com/pedrobtz/zufuzz/issues/170

@@ -7,16 +7,15 @@ This is a first submission.
 The package's GitHub Actions CI (the shared `r-cmd-check.yml` workflow of
 pedrobtz/r-actions), each leg running `R CMD check --as-cran`:
 
-* ubuntu-latest, R release, with no fuzzing engine installed
-* ubuntu-latest, R release, with AFL++ installed (the only leg that runs the
-  engine-dependent tests)
-* ubuntu-latest, R oldrel-1
-* ubuntu-latest, R release, built with clang
-* ubuntu-latest, R release, built with gcc 16
-* ubuntu-latest, R release, built with clang 23
-* ubuntu-latest, R release, with no Suggests installed
 * macos-latest, R release
 * windows-latest, R release
+* windows-latest, R-devel
+* ubuntu-latest, R release, with no fuzzing engine installed
+* ubuntu-latest, R oldrel-1
+* ubuntu-latest, R release, with AFL++ installed (the only leg that runs the
+  engine-dependent tests)
+* the `clang23`, `ubuntu-clang` and `ubuntu-gcc16` R-devel containers
+* `nosuggests` (no Suggests installed) and `nold`
 
 The native checks over the package's four C files: ASan and UBSan,
 valgrind, rchk, gctorture, LTO, and the compiler analyzers.
@@ -64,3 +63,9 @@ Engines are optional and external, declared in `SystemRequirements`. The
 package installs, loads, and checks with none of them present, which is the
 configuration checked on all platforms. No test or example starts a fuzzing
 campaign, downloads anything, or writes outside `tempdir()`.
+
+## Method references
+
+There is no published method to cite in the Description. zufuzz applies
+coverage-guided fuzzing, as the AFL++ and libFuzzer engines do, to R code;
+it implements no algorithm from a paper of its own.

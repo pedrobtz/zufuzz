@@ -163,13 +163,19 @@ test_that("paths round-trip to the expression they name", {
   # Each path names the node its site instruments.
   expect_identical(nodes[[1L]], body_expr)
   expect_identical(nodes[[2L]], body_expr[[2L]])
-  expect_identical(nodes[[3L]], quote({
-    "yes"
-  }))
+  expect_identical(
+    nodes[[3L]],
+    quote({
+      "yes"
+    })
+  )
   expect_identical(nodes[[4L]], "yes")
-  expect_identical(nodes[[5L]], quote({
-    "no"
-  }))
+  expect_identical(
+    nodes[[5L]],
+    quote({
+      "no"
+    })
+  )
   expect_identical(nodes[[6L]], "no")
 })
 

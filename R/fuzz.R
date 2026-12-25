@@ -307,8 +307,10 @@ invoke_target <- function(
   # does, so it is a finding. Only stop() counts: a condition that is merely
   # signalled, a warning or a message returns to the target.
   stopped <- function(cnd) {
-    if (!inherits(cnd, "error") &&
-      identical(sys.function(sys.nframe() - 1L), base::stop)) {
+    if (
+      !inherits(cnd, "error") &&
+        identical(sys.function(sys.nframe() - 1L), base::stop)
+    ) {
       capture(cnd)
       invokeRestart("zufuzz_stopped", cnd)
     }
