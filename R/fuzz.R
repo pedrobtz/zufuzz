@@ -541,6 +541,17 @@ print.zufuzz_run <- function(x, ...) {
 # DESCRIPTION does not declare.
 companion_package <- "zufuzz.libfuzzer"
 
+# The version of the interface the companion is built against (#150): the
+# `zufuzz_counter_region` and `zufuzz_set_cmp_hook` CCallables, with the
+# types and codes zufuzz_core.h declares for them, and the contract of the
+# companion's `libfuzzer_engine()` that fuzz() calls below. R_GetCCallable()
+# matches by name only, so the companion reads this before its first .Call,
+# with get0(ifnotfound = 1L): a zufuzz without it is version 1. Bumped by
+# any change to that interface; it is not recorded in sidecars, because it
+# says nothing about what an artifact's bytes mean. Matrix's ABI version,
+# which TMB checks, is the pattern.
+companion_api_version <- 1L
+
 # The companion's engine: its internal `libfuzzer_engine()`, found by name in
 # its namespace, which is loaded but not attached. Design section 15: the
 # companion depends on zufuzz, never the reverse, so zufuzz reaches it only

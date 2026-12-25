@@ -130,3 +130,37 @@ test_that("a replay prints its outcome", {
   input <- write_input(charToRaw("harmless"), tempfile("zufuzz-in-"), "seed")
   expect_output(print(replay(harness("harness-ok.R"), input)), "zufuzz replay")
 })
+
+# #150: a finding recorded under another provider or generator version may
+# replay as `normal` only because its bytes now mean something else. replay()
+# says so beside the outcome, and never refuses: the bytes are still worth
+# looking at.
+test_that("a replay notes a decoding version that differs from the recording", {
+  skip_without_install()
+  bytes <- charToRaw("harmless")
+  sc <- new_sidecar(bytes, "crash")
+  sc$decoding <- list(provider = "0", generator = generator_version)
+  path <- write_artifact(bytes, sc, tempfile("zufuzz-decoding-"))
+
+  result <- replay(harness("harness-error.R"), path)
+
+  expect_identical(result$outcome, "normal")
+  expect_true(
+    sprintf(
+      "decoding provider: recorded 0, now %s; the bytes may not mean what they meant",
+      provider_version
+    ) %in%
+      result$environment_mismatches
+  )
+  expect_false(any(grepl(
+    "^decoding generator",
+    result$environment_mismatches
+  )))
+  expect_output(print(result), "decoding provider: recorded 0")
+
+  # The same artifact under the versions it was made with: no note.
+  sc$decoding <- list(provider = provider_version, generator = generator_version)
+  path <- write_artifact(bytes, sc, tempfile("zufuzz-decoding-"))
+  result <- replay(harness("harness-error.R"), path)
+  expect_false(any(grepl("^decoding", result$environment_mismatches)))
+})

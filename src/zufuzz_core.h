@@ -24,6 +24,12 @@ extern "C" {
 
 /* -- the data provider (fdp.c) ------------------------------------------ */
 
+/* The version of the byte-to-value mapping below (#150, design section 11).
+ * Bumped by any change that makes some bytes give a different value; the R
+ * face's provider_version (R/fdp.R) is the same number, and the sidecar
+ * records it as decoding.provider. */
+#define ZUFUZZ_PROVIDER_VERSION 1
+
 typedef struct {
     uint8_t *data;
     size_t len;

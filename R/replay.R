@@ -44,8 +44,11 @@ rscript_path <- function() {
 #'   * `native`: for `"sanitizer"` and `"signal"`, the parsed report.
 #'   * `status`, `stderr`: the child's exit status and error output.
 #'   * `environment_mismatches`: how this session differs from the one the
-#'     sidecar recorded (R version, platform, OS, package versions), and
-#'     any recorded preload missing here.
+#'     sidecar recorded: first the data provider's or object generator's
+#'     version, when either differs (then the same bytes may be a different
+#'     input, so a `"normal"` outcome may only mean the finding moved), then
+#'     R version, platform, OS, locale and package versions, and any
+#'     recorded preload missing here. Each is a note; none stops the replay.
 #'   * `harness`, `input`: the paths given.
 #' @export
 replay <- function(
@@ -104,7 +107,10 @@ replay <- function(
   outcome$confirmed <- !is.null(expect) &&
     identical(outcome$fingerprint, expect)
   outcome$expected <- expect
+  # The decoding first: it is the one that can change what the input is, and
+  # print() shows only the first five.
   outcome$environment_mismatches <- c(
+    decoding_mismatches(recorded$decoding),
     environment_mismatches(recorded$environment),
     recorded_env$notes
   )

@@ -33,7 +33,7 @@ test_that("a native death under the in-process engine gets a sidecar, a log and 
   expect_identical(basename(result$findings[[1L]]$artifact), name)
 
   sidecar <- read_sidecar(file.path(out, name))
-  expect_identical(sidecar$schema, "3")
+  expect_identical(sidecar$schema, "4")
   expect_identical(sidecar$kind, "crash")
   expect_identical(sidecar$engine, "libfuzzer")
   expect_null(sidecar$fingerprint)

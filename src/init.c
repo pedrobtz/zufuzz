@@ -27,6 +27,7 @@ static const R_CallMethodDef call_methods[] = {
     {"zufuzz_is_frozen", (DL_FUNC) &zufuzz_is_frozen, 0},
     {"zufuzz_thaw", (DL_FUNC) &zufuzz_thaw, 0},
     {"zufuzz_region_via_ccallable", (DL_FUNC) &zufuzz_region_via_ccallable, 0},
+    {"zufuzz_fdp_version", (DL_FUNC) &zufuzz_fdp_version, 0},
     {"zufuzz_fdp_create", (DL_FUNC) &zufuzz_fdp_create, 1},
     {"zufuzz_fdp_remaining", (DL_FUNC) &zufuzz_fdp_remaining, 1},
     {"zufuzz_fdp_consumed", (DL_FUNC) &zufuzz_fdp_consumed, 1},

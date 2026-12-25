@@ -543,3 +543,12 @@ test_that("Markus Kuhn's stress file loses exactly its invalid sequences (#63)",
     expect_false(has(kept, bad), info = paste(bad, collapse = " "))
   }
 })
+
+# #150: the byte-to-value mapping carries a version, recorded in every
+# sidecar's `decoding`. It is written twice, once beside the R face and once
+# beside the C core that is the mapping, and the two must not drift.
+test_that("the provider's version is 1, in R and in the C provider", {
+  expect_identical(provider_version, "1")
+  expect_identical(.Call(C_zufuzz_fdp_version), 1L)
+  expect_identical(provider_version, as.character(.Call(C_zufuzz_fdp_version)))
+})

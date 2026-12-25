@@ -8,7 +8,9 @@
 # corpus gets committed, attached to issues and shared, and process
 # environments hold credentials.
 
-sidecar_schema_version <- "3"
+# Schema 4 (#150) adds `decoding`, the provider and generator versions the
+# artifact's bytes were read under.
+sidecar_schema_version <- "4"
 
 #' SHA-1 of raw bytes, matching libFuzzer's artifact naming
 #'
@@ -111,6 +113,9 @@ new_sidecar <- function(
       jit = absent_na(report$jit)
     ),
     rng_seed = rng_seed,
+    # What these bytes meant (schema 4, #150): a change to either version
+    # can make the same artifact a different input.
+    decoding = list(provider = provider_version, generator = generator_version),
     environment = capture_environment(),
     # A native finding's report, read from the log of the process that died
     # (schema 3, design section 8); null for an R error.
@@ -164,6 +169,7 @@ sidecar_required_fields <- c(
   "traceback",
   "harness",
   "instrumentation",
+  "decoding",
   "environment"
 )
 
@@ -198,6 +204,35 @@ environment_mismatches <- function(recorded, current = capture_environment()) {
       if (!identical(was, now)) {
         out <- c(out, sprintf("package %s: recorded %s, now %s", p, was, now))
       }
+    }
+  }
+  out
+}
+
+# A provider or generator other than the one that wrote the sidecar (#150).
+# The same bytes may then be a different input, so a finding that replays as
+# `normal` may only have moved. Reported, never fatal, like the environment:
+# the bytes are still worth looking at. A sidecar before schema 4 records
+# none, and gives no note.
+#' @noRd
+decoding_mismatches <- function(
+  recorded,
+  current = list(provider = provider_version, generator = generator_version)
+) {
+  out <- character(0)
+  for (field in c("provider", "generator")) {
+    was <- recorded[[field]]
+    now <- current[[field]]
+    if (!is.null(was) && !identical(as.character(was), as.character(now))) {
+      out <- c(
+        out,
+        sprintf(
+          "decoding %s: recorded %s, now %s; the bytes may not mean what they meant",
+          field,
+          was,
+          now
+        )
+      )
     }
   }
   out

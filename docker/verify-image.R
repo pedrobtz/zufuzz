@@ -158,7 +158,7 @@ check_finding <- function(run, replay_env, category = "heap-buffer-overflow") {
     "named crash-<sha1>"
   )
   s <- crash$sidecar$sanitizer
-  check(identical(crash$sidecar$schema, "3"), "its sidecar is schema 3")
+  check(identical(crash$sidecar$schema, "4"), "its sidecar is schema 4")
   check(
     identical(s$kind, "asan"),
     sprintf("the sidecar records an ASan report (kind %s)", format(s$kind))
