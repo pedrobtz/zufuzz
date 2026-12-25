@@ -457,6 +457,48 @@ test_that("issue #39: a forked child leaves the parent's tempdir and finalizers 
   expect_identical(res$status, 0L)
 })
 
+test_that("issue #152: a child that fails outside tryCatch(error =) dies of SIGABRT", {
+  skip_without_mock_afl()
+  input <- write_input(charToRaw("abc"), tempfile("mock-in-"))
+  steps <- list(
+    mock_read(), # hello
+    mock_send(afl_word(0)),
+    mock_read(), # pid
+    mock_read(), # status
+    mock_tempdir(),
+    mock_send(afl_word(0)),
+    mock_read(),
+    mock_read(),
+    mock_tempdir(),
+    mock_close()
+  )
+  for (mode in c("condition", "before_each")) {
+    res <- run_mock_afl(
+      steps,
+      harness = test_path("fixtures", "harness-afl-escape.R"),
+      args = input,
+      env = c(ZUFUZZ_ESCAPE_MODE = mode)
+    )
+    # Both children died of SIGABRT (status 6), not exit 1, and the second
+    # could still use the tempdir() the first would have deleted.
+    expect_identical(
+      res$reads$hex[c(3L, 5L)],
+      c(afl_word(6), afl_word(6)),
+      info = mode
+    )
+    expect_identical(unlist(res$tempdirs), c(TRUE, TRUE), info = mode)
+    artifacts <- list.files(
+      file.path(dirname(res$out), "artifacts"),
+      pattern = "^crash-[0-9a-f]{40}$"
+    )
+    # A target's condition is a finding; a failing before_each is the
+    # harness's, and is reported without an artifact.
+    expect_length(artifacts, if (mode == "condition") 1L else 0L)
+    expect_identical(res$status, 0L, info = mode)
+  }
+  expect_match(res$output, "the fixture's setup failed")
+})
+
 test_that("each forked child starts its AFL edges from prev == 0", {
   skip_without_mock_afl()
   input <- write_input(charToRaw("abc"), tempfile("mock-in-"))

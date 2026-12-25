@@ -96,6 +96,45 @@ test_that("an escaped error becomes an artifact and a sidecar, and run-once cont
   expect_identical(basename(finding$artifact), sidecar$artifact)
 })
 
+test_that("issue #152: a condition stop() raises that is not an error is a finding", {
+  corpus <- corpus_of(as.raw(1), as.raw(2))
+  target <- function(data) {
+    if (data[[1L]] == as.raw(1)) {
+      stop(structure(
+        class = c("fixture_condition", "condition"),
+        list(message = "not an error", call = NULL)
+      ))
+    }
+    invisible(NULL)
+  }
+  result <- suppressMessages(fuzz(
+    target,
+    args = corpus,
+    engine = "none",
+    quiet = TRUE,
+    artifact_dir = tempfile()
+  ))
+  # The run went on to the second input and returned.
+  expect_identical(result$inputs, 2L)
+  expect_length(result$findings, 1L)
+  side <- read_sidecar(result$findings[[1L]]$artifact)
+  expect_identical(side$condition$classes, c("fixture_condition", "condition"))
+  expect_identical(side$condition$message, "not an error")
+
+  # A condition merely signalled, or a warning, is not one.
+  quiet <- fuzz(
+    function(data) {
+      signalCondition(simpleCondition("just a signal"))
+      invisible(NULL)
+    },
+    args = corpus,
+    engine = "none",
+    quiet = TRUE,
+    artifact_dir = tempfile()
+  )
+  expect_length(quiet$findings, 0L)
+})
+
 test_that("the diagnostic names the finding", {
   artifacts <- tempfile()
   corpus <- corpus_of(as.raw(1))
