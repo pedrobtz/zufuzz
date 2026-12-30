@@ -18,6 +18,9 @@
 #' @param args Extra arguments passed through to the harness.
 #' @param ... Engine flags, as named arguments. `timeout` is in seconds on
 #'   every engine; under `"afl"` it becomes afl-fuzz's `-t` in milliseconds.
+#'   Under `"none"` it is the per-input timeout, 25 seconds unless given
+#'   (`Inf` for none): an input still running after it is stopped and
+#'   becomes a `timeout-<sha1>` finding.
 #' @param engine Which engine to run under. `"none"` runs each input of
 #'   `corpus` and `args` once. `"afl"` starts an `afl-fuzz` campaign and needs
 #'   AFL++ (see [engines()]). `"auto"` is `"none"` in this release: it never
@@ -26,6 +29,19 @@
 #'   under the zufuzz.libfuzzer companion, call `fuzz(engine = "libfuzzer")`
 #'   in the harness and launch it with `engine = "none"`, which hands the
 #'   process to the companion.
+#' @details
+#' **Hangs and deaths under `"none"`.**
+#' Run-once writes the input it is about to run to `inflight-<pid>-<n>` in
+#' the artifact directory and removes it when the input returns.
+#' `fuzz_file()` watches that file. An input that runs past `timeout` is
+#' stopped by killing the child, and becomes `timeout-<sha1>`. An input that
+#' ends the R process (a segfault, a fatal sanitizer report, a C stack
+#' overflow, `quit()`) becomes `crash-<sha1>`, described from one re-run of
+#' it. Either artifact holds exactly the input's bytes, has a sidecar and is
+#' reported among `findings`, and the rest of the inputs then run in a fresh
+#' child. A timeout's fingerprint is the same for every timeout: nothing
+#' says where it hung. Reaching `time_limit` is not a finding, and what was
+#' in flight then is discarded.
 #' @param time_limit Seconds before the campaign is stopped, or `Inf`.
 #' @param runs Maximum inputs to try, or `Inf`. Under `"none"` the harness
 #'   runs at most this many of its inputs; under `"afl"` it is `-E`.
@@ -106,6 +122,18 @@ fuzz_file <- function(
     ))
   }
 
+  # The per-input timeout (#205): seconds, as everywhere in zufuzz, and Inf
+  # for none. It is the launcher's to enforce, so a harness that hands its
+  # process to the companion is given only a timeout the caller gave.
+  dots <- list(...)
+  timeout <- run_once_timeout
+  if ("timeout" %in% names(dots)) {
+    timeout <- check_seconds(dots$timeout, "timeout", allow_inf = TRUE)
+    if (!is.finite(timeout)) {
+      dots$timeout <- NULL
+    }
+  }
+
   artifact_dir <- artifact_dir %||% tempfile("zufuzz-artifacts-")
   dir.create(artifact_dir, recursive = TRUE, showWarnings = FALSE)
   before <- artifact_snapshot(artifact_dir)
@@ -131,36 +159,23 @@ fuzz_file <- function(
     path,
     corpus,
     args,
-    flag_arguments(list(...)),
+    flag_arguments(dots),
     budget_flag
   )
   argv <- argv[!is.na(argv) & nzchar(argv)]
 
   started <- Sys.time()
-  run <- tryCatch(
-    processx::run(
-      rscript_path(),
-      argv,
-      env = child_env,
-      error_on_status = FALSE,
-      # processx wants a time interval, and treats Inf as "no limit"; NULL is
-      # rejected outright.
-      timeout = if (is.finite(time_limit)) time_limit else Inf,
-      stderr_to_stdout = FALSE,
-      # A target's own children die with it, even those in a process group
-      # of their own, when the run ends, times out or is interrupted (#73).
-      cleanup_tree = TRUE
-    ),
-    # Ctrl-C in the caller must not leave an orphan; processx kills the child
-    # when the run is interrupted, and this turns it into a result rather than
-    # an error escaping into the caller's session.
-    interrupt = function(cnd) {
-      structure(list(interrupted = TRUE), class = "zufuzz_interrupted")
-    }
+  run <- run_once_supervised(
+    argv,
+    child_env,
+    artifact_dir,
+    time_limit = time_limit,
+    timeout = timeout,
+    harness = path
   )
   elapsed <- as.numeric(difftime(Sys.time(), started, units = "secs"))
 
-  if (inherits(run, "zufuzz_interrupted")) {
+  if (isTRUE(run$interrupted)) {
     return(new_result(
       engine = resolved,
       stop_reason = "interrupted",
@@ -171,6 +186,17 @@ fuzz_file <- function(
     ))
   }
 
+  # An input that killed its child is described the way a native finding
+  # is, from one re-run of it (design section 8), and as run-once's.
+  describe_native_findings(
+    run$died,
+    artifact_dir,
+    harness = path,
+    env = env,
+    engine = "none",
+    child_env = child_env,
+    timeout = if (is.finite(timeout)) timeout + 60 else 300
+  )
   # A run-once harness writes a sidecar for every artifact it writes; an
   # artifact without one is libFuzzer's, from a process that died of a
   # native finding, under the companion's in-process engine.
@@ -200,6 +226,175 @@ fuzz_file <- function(
     quiet = quiet
   )
   result
+}
+
+# -- run-once under a watchdog (#205, #208) ------------------------------------
+#
+# Run-once writes the input it is running to `inflight-<pid>-<n>` in its
+# artifact directory and removes it when the input returns (R/fuzz.R). The
+# launcher polls for that file. One that stays longer than `timeout` is a
+# hang: the child is killed and the input becomes `timeout-<sha1>`. One
+# left behind by a child that ended on its own is a death: the input
+# becomes `crash-<sha1>`, described afterwards like any native finding.
+# Either way the batch resumes in a fresh child after that input
+# (ZUFUZZ_RESUME_AFTER), until a child ends with nothing in flight or the
+# time limit is reached. A child killed for the time limit or by an
+# interrupt is not a finding, and what it had in flight is discarded.
+#
+# Decided 2026-12-30 (#205): 25 seconds by default, the companion's
+# `-timeout=25`, so a hang ends a run-once batch as it ends a campaign.
+run_once_timeout <- 25
+
+# How often the watchdog looks, in seconds. A timeout fires at most this
+# late.
+run_once_poll <- 0.05
+
+run_once_supervised <- function(
+  argv,
+  child_env,
+  artifact_dir,
+  time_limit,
+  timeout,
+  harness
+) {
+  deadline <- if (is.finite(time_limit)) Sys.time() + time_limit
+  out <- character(0)
+  err <- character(0)
+  died <- character(0)
+  resume <- 0L
+  status <- NA_integer_
+  ran_out <- FALSE
+  proc <- NULL
+  # Whatever ends this function, no child outlives it.
+  on.exit(
+    if (!is.null(proc) && proc$is_alive()) proc$kill_tree(),
+    add = TRUE
+  )
+  discard_in_flight <- function(pid) {
+    unlink(list.files(
+      artifact_dir,
+      pattern = inflight_pattern(pid),
+      full.names = TRUE
+    ))
+  }
+  interrupted <- tryCatch(
+    {
+      repeat {
+        # Always set, so a value in the caller's environment cannot make
+        # the first child skip anything.
+        env <- child_env
+        env[["ZUFUZZ_RESUME_AFTER"]] <- as.character(resume)
+        stdout_file <- tempfile("zufuzz-stdout-")
+        stderr_file <- tempfile("zufuzz-stderr-")
+        proc <- processx::process$new(
+          rscript_path(),
+          argv,
+          env = env,
+          stdout = stdout_file,
+          stderr = stderr_file,
+          # A target's own children die with it, even those in a process
+          # group of their own, when the run ends, times out or is
+          # interrupted (#73).
+          cleanup_tree = TRUE
+        )
+        pid <- proc$get_pid()
+        pattern <- inflight_pattern(pid)
+        held <- character(0)
+        held_since <- NULL
+        hung <- FALSE
+        while (proc$is_alive()) {
+          proc$wait(run_once_poll * 1000)
+          if (!proc$is_alive()) {
+            break
+          }
+          now <- Sys.time()
+          if (!is.null(deadline) && now >= deadline) {
+            ran_out <- TRUE
+            break
+          }
+          now_held <- list.files(artifact_dir, pattern = pattern)
+          if (!identical(now_held, held)) {
+            held <- now_held
+            held_since <- now
+          } else if (
+            length(held) &&
+              as.numeric(difftime(now, held_since, units = "secs")) > timeout
+          ) {
+            hung <- TRUE
+            break
+          }
+        }
+        if (proc$is_alive()) {
+          proc$kill_tree()
+        }
+        proc$wait()
+        status <- proc$get_exit_status()
+        out <- c(out, read_text(stdout_file))
+        err <- c(err, read_text(stderr_file))
+        unlink(c(stdout_file, stderr_file))
+
+        if (ran_out) {
+          discard_in_flight(pid)
+          break
+        }
+        left <- list.files(artifact_dir, pattern = pattern, full.names = TRUE)
+        if (!length(left)) {
+          break
+        }
+        # One input at a time is in flight; the last one is the one that
+        # was running.
+        positions <- as.integer(sub(pattern, "\\1", basename(left)))
+        bytes <- read_input(left[[which.max(positions)]])
+        unlink(left)
+        if (hung) {
+          sidecar <- new_sidecar(
+            bytes,
+            kind = "timeout",
+            harness = harness,
+            engine = "none",
+            extra = list(timeout = timeout)
+          )
+          sidecar$fingerprint <- fingerprint_timeout()$digest
+          write_artifact(bytes, sidecar, artifact_dir)
+        } else {
+          # Bytes only: describe_native_findings() writes the sidecar, from
+          # one re-run of the input.
+          name <- artifact_name(bytes, "crash")
+          writeBin(bytes, file.path(artifact_dir, name))
+          unlink(paste0(file.path(artifact_dir, name), ".json"))
+          died <- c(died, name)
+        }
+        resume <- max(positions)
+      }
+      FALSE
+    },
+    # Ctrl-C in the caller must not leave an orphan, nor an error escaping
+    # into the caller's session.
+    interrupt = function(cnd) {
+      if (!is.null(proc) && proc$is_alive()) {
+        proc$kill_tree()
+      }
+      if (!is.null(proc)) {
+        discard_in_flight(proc$get_pid())
+      }
+      TRUE
+    }
+  )
+  list(
+    interrupted = interrupted,
+    status = status,
+    stdout = paste(out, collapse = ""),
+    stderr = paste(err, collapse = ""),
+    timeout = ran_out,
+    died = unique(died)
+  )
+}
+
+read_text <- function(path) {
+  if (!file.exists(path) || !file.info(path)$size) {
+    return("")
+  }
+  rawToChar(readBin(path, "raw", file.info(path)$size))
 }
 
 # libFuzzer's spelling of a run budget, which run-once reads back with
@@ -442,7 +637,8 @@ describe_native_findings <- function(
   engine,
   child_env = env,
   log = NULL,
-  status = NA_integer_
+  status = NA_integer_,
+  timeout = 300
 ) {
   for (name in names[startsWith(names, "crash-")]) {
     path <- file.path(artifact_dir, name)
@@ -460,7 +656,7 @@ describe_native_findings <- function(
       # the input does. It replaces what the campaign saw only when it says
       # more: a report where there was a bare signal, or anything where there
       # was nothing.
-      again <- rerun_artifact(harness, path, env)
+      again <- rerun_artifact(harness, path, env, timeout = timeout)
       found <- if (!is.null(again)) native_finding(again$stderr, again$status)
       if (
         !is.null(found) &&

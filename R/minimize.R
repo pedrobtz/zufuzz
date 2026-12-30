@@ -177,7 +177,12 @@ refuse_to_minimize <- function(recorded) {
     return("this finding has no fingerprint, so sameness cannot be checked")
   }
   if (identical(recorded$kind, "timeout")) {
-    return("a timeout has no fingerprint to preserve while shrinking")
+    # Every timeout has the same fingerprint (#205), so it cannot tell one
+    # hang from another while shrinking.
+    return(paste(
+      "a timeout's fingerprint says nothing about where it hung,",
+      "so there is nothing to preserve while shrinking"
+    ))
   }
   NULL
 }

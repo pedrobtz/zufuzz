@@ -32,13 +32,15 @@ rscript_path <- function() {
 #'   the artifact's sidecar; give it explicitly to check against something
 #'   else.
 #' @param timeout Seconds before the child is killed. Every `timeout` in
-#'   zufuzz is in seconds.
+#'   zufuzz is in seconds. Left out for a `timeout-` artifact whose sidecar
+#'   records the per-input timeout it was found with, that one is used.
 #' @return A `zufuzz_replay`, a list with:
 #'   * `outcome`: `"error"` (an R error escaped, and the child wrote its
 #'     sidecar), `"sanitizer"` (a sanitizer report), `"signal"` (a death with
 #'     no report), `"timeout"`, `"normal"` (the input ran to completion) or
 #'     `"infrastructure"` (the harness did not run).
-#'   * `fingerprint`: this run's fingerprint, or `NULL`.
+#'   * `fingerprint`: this run's fingerprint, or `NULL`. A `"timeout"` has
+#'   the fingerprint every timeout has, which a recorded timeout confirms.
 #'   * `confirmed`: whether it equals `expected`, the fingerprint asked for.
 #'   * `condition`, `traceback`: for `"error"`, from the child's sidecar.
 #'   * `native`: for `"sanitizer"` and `"signal"`, the parsed report.
@@ -69,6 +71,14 @@ replay <- function(
   recorded <- read_sidecar(input)
   if (is.null(expect) && !is.null(recorded)) {
     expect <- recorded$fingerprint
+  }
+  # A timeout reproduces under the timeout it was found with (#205).
+  if (
+    missing(timeout) &&
+      identical(recorded$kind, "timeout") &&
+      is.numeric(recorded$extra$timeout)
+  ) {
+    timeout <- recorded$extra$timeout
   }
 
   out_dir <- tempfile("zufuzz-replay-")
@@ -171,10 +181,12 @@ classify_replay <- function(run, out_dir) {
     ))
   }
 
+  # A hang has no description, only its kind (#205), and that is what a
+  # recorded timeout's fingerprint is.
   if (isTRUE(run$timeout)) {
     return(list(
       outcome = "timeout",
-      fingerprint = NULL,
+      fingerprint = fingerprint_timeout()$digest,
       status = run$status,
       stderr = run$stderr
     ))

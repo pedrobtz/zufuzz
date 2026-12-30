@@ -68,7 +68,11 @@ The entry point a harness script calls. What it does depends on the engine:
 \itemize{
 \item \code{"none"} — run each listed input once and return. No engine needed, works
 everywhere, and never terminates the process. This is how \code{\link[=replay]{replay()}} runs
-an artifact and how coverage over a corpus is reported.
+an artifact and how coverage over a corpus is reported. Each input is
+written to \verb{inflight-<pid>-<n>} in \code{artifact_dir} while it runs, so an
+input that kills the process (a native crash, say) is left on disk; run
+the harness through \code{\link[=fuzz_file]{fuzz_file()}} to have it, and any input that hangs,
+made into an artifact and the rest of the inputs run.
 \item \code{"afl"}, \code{"libfuzzer"} — a campaign. These require an engine that is not
 part of this package: an AFL++ supervisor, or the zufuzz.libfuzzer
 companion package, which runs libFuzzer in this process. A campaign never
