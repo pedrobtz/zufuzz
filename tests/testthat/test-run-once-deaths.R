@@ -139,6 +139,8 @@ test_that("#208: an input that kills R leaves a crash artifact, and the batch go
   expect_identical(died$kind, "crash")
   expect_identical(died$sidecar$engine, "none")
   expect_identical(died$sidecar$sha1, bytes_digest(fatal))
+  # A death, not the fixture's "pskill() did not end this process" error.
+  expect_null(died$sidecar$condition)
   expect_identical(sidecar_missing_fields(died$sidecar), character(0))
 
   # The input after the death ran in a fresh child: its R error is the
