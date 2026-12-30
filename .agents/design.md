@@ -452,6 +452,63 @@ the end, write `coverage_out` if requested and return. This is what `replay()`
 and `coverage_out` are built on, it runs inside `R CMD check`, and it is the
 whole of Windows.
 
+**Hangs and deaths (decided 2026-12-30, #205, #208).** Run-once never kills
+its own process, but its target can: a C stack overflow, a fatal sanitizer
+report, a segfault, `quit()`. And a target can hang where R never checks
+for an interrupt (`iconv()` in R PR#19207). So before each input the child
+writes its bytes to `inflight-<pid>-<n>` in `artifact_dir` (written beside
+and renamed into place; `n` is the input's position in the list after
+`-runs=N`), and removes the file when the input returns, by error or by
+unwinding as well. A process that dies of an input leaves the file holding
+exactly the bytes that killed it, whoever started it; the directory is
+created for it and removed again when the run leaves it empty.
+
+`fuzz_file()` is what turns the file into a finding, because only a process
+outside the child can stop a hang and outlive a death. It polls the
+artifact directory every 50 ms while the child runs:
+
+| What it sees | What it writes | Then |
+| --- | --- | --- |
+| the same `inflight-` file for longer than `timeout` | kills the child's tree; `timeout-<sha1>` and its sidecar (kind `timeout`, engine `none`, `extra.timeout` the limit in seconds, fingerprint `fingerprint_timeout()`) | a fresh child resumes after that input |
+| an `inflight-` file left by a child that ended by itself | `crash-<sha1>`, described by `describe_native_findings()` from one re-run (engine `none`, `sanitizer.log` `re-run`) | a fresh child resumes after that input |
+| `time_limit` reached, or an interrupt | nothing; the file is discarded | the run ends as `budget` or `interrupted` |
+| a child that ends with nothing in flight | nothing | the run ends |
+
+The resumed child is told how many inputs to skip by
+`ZUFUZZ_RESUME_AFTER=<n>`, an environment variable like
+`ZUFUZZ_ARTIFACT_DIR`, so the command line stays the caller's. Every
+restart moves past at least one input, so a batch of N inputs starts at
+most N + 1 children, and `-runs=N` still counts the whole batch.
+
+- **The timeout** is `fuzz_file(timeout =)`, the engine flag that is
+  already seconds on every engine (§3), checked by `check_seconds()` with
+  `Inf` for none. Its default under run-once is 25 seconds, the same as the
+  companion's `-timeout=25`, so a hang ends a batch the way it ends a
+  campaign. It is still passed on as `-timeout=N`, which a harness that
+  hands its process to the companion gives to libFuzzer; such a child
+  writes no `inflight-` file, so the watchdog never acts on it.
+- **A timeout's fingerprint is the kind alone.** The child is killed
+  without being asked where it was, so nothing about the hang is known but
+  that it happened; every timeout is one finding class, apart from every R
+  error and native report. `replay()` gives a `"timeout"` outcome that
+  fingerprint, so a recorded timeout is confirmed, and when called without
+  `timeout` it uses the sidecar's `extra.timeout`. `minimize()` still
+  refuses timeouts. Open: interrupting the child first and reading its
+  stack would give an R-level hang a site, as libFuzzer's alarm cannot.
+- **A death is described by a re-run, not by the campaign's stderr.** The
+  child's stderr holds every input's output up to the death, and a report
+  that an earlier input printed and survived (#209) would be taken for the
+  death's. One re-run of the single input says what it does; it is the
+  same rule as AFL++'s imports (§8). The re-run is given the per-input
+  timeout plus 60 seconds for R to start. Splitting the stderr by input,
+  which #209 needs, is left to #209.
+- **A direct run** (`Rscript harness.R corpus/`) has no watchdog: a hang
+  hangs, and a death leaves the `inflight-` file for the user to find.
+- **Windows.** processx kills a child there as everywhere, and a death
+  leaves the file the same way; there is no signal to record, so the
+  sidecar of a death has no `sanitizer` report and `replay()` reads the
+  death as `infrastructure`.
+
 ### Worker (`zufuzz` + an external AFL++ supervisor, Linux and macOS)
 
 The child half of AFL's protocol, implemented in `src/protocol_afl.c` and
@@ -866,6 +923,7 @@ fuzz/
     crash-<sha1>.json                 # R errors: written by the loop (worker, run-once) or the bridge (companion)
     crash-<sha1>.log                  # stderr captured by fuzz_file()/replay()
     timeout-<sha1>, oom-<sha1>        # sidecar written by the launcher from the log
+    inflight-<pid>-<n>                # run-once: the input running now; left only by a death (§4)
   runs/<run-id>.json                  # fuzz_file() campaign record
   afl/<run-id>/                       # AFL++'s own -o directory (queue/, crashes/, hangs/), kept verbatim
   bin/<harness-sha1>.sh               # re-exec wrapper (companion only)
@@ -1504,7 +1562,7 @@ and none of them is the ground truth:
 | Evidence, checked in this order | `stop_reason` |
 | --- | --- |
 | a new `crash-` artifact (companion) or `crashes/id:*` (AFL++) | `finding` |
-| a new `timeout-`/`oom-` artifact or `hangs/id:*` | `finding` (kind `timeout` / `oom`) |
+| a new `timeout-`/`oom-` artifact or `hangs/id:*`, run-once's included (§4) | `finding` (kind `timeout` / `oom`) |
 | the child was interrupted by the caller | `interrupted` |
 | no artifact, and the engine's normal-completion signature is present (libFuzzer's final stats and exit 0; `afl-fuzz`'s exit after `-E`/time limit) | `budget` |
 | anything else (harness failed to load, missing package, bad flag, engine not found after all) | `infrastructure` |

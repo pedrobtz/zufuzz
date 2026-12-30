@@ -164,6 +164,9 @@ and object generator, the launcher, the R-side reproduction tooling, and the
   positional file, run the closure under `tryCatch`, record hits, write
   `coverage_out`, **return**. Never kills the process. `replay()` is built on
   it, and it is what makes coverage reporting testable inside `R CMD check`.
+  Each input sits in `inflight-<pid>-<n>` while it runs, so `fuzz_file()`
+  can stop a hang at its per-input `timeout` and name an input that killed
+  R, then resume the batch in a fresh child (design §4, #205, #208).
 - **Worker** (`engine = "afl"`, Linux/macOS): `shmat` AFL's 64 KiB bitmap,
   deferred fork server on fds 198/199, then a `repeat` loop **in R**. An
   escaped error writes the sidecar and calls
