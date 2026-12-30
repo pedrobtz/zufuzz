@@ -100,6 +100,22 @@ fingerprint_condition <- function(cnd, kind = "r_error", site = "") {
   parts
 }
 
+# A run-once input that outlived fuzz_file()'s per-input timeout (#205). The
+# launcher kills the child without asking it where it was, so nothing about
+# the hang is known but that it happened: the fingerprint is the kind alone,
+# and every timeout is the same finding. It keeps timeouts apart from every
+# R error and native report, and lets replay() confirm one. minimize()
+# refuses timeouts whatever their fingerprint.
+fingerprint_timeout <- function() {
+  parts <- list(version = fingerprint_version, kind = "timeout")
+  parts$digest <- digest::digest(
+    paste(c(fingerprint_version, "timeout"), collapse = "\n"),
+    algo = "sha1",
+    serialize = FALSE
+  )
+  parts
+}
+
 # Where a condition was raised, as code. The stack captured while the error
 # is being signalled holds, innermost last: the code under test, then the
 # library frames that raise (stop(), rlang::abort(), a base closure that

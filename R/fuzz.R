@@ -29,7 +29,11 @@ default_artifact_dir <- function(artifact_dir = NULL) {
 #'
 #' * `"none"` — run each listed input once and return. No engine needed, works
 #'   everywhere, and never terminates the process. This is how [replay()] runs
-#'   an artifact and how coverage over a corpus is reported.
+#'   an artifact and how coverage over a corpus is reported. Each input is
+#'   written to `inflight-<pid>-<n>` in `artifact_dir` while it runs, so an
+#'   input that kills the process (a native crash, say) is left on disk; run
+#'   the harness through [fuzz_file()] to have it, and any input that hangs,
+#'   made into an artifact and the rest of the inputs run.
 #' * `"afl"`, `"libfuzzer"` — a campaign. These require an engine that is not
 #'   part of this package: an AFL++ supervisor, or the zufuzz.libfuzzer
 #'   companion package, which runs libFuzzer in this process. A campaign never
@@ -426,11 +430,34 @@ run_once <- function(
   findings <- list()
   counter_reset()
 
-  for (path in inputs) {
+  # The input in flight is on disk while it runs (#208), so a process that
+  # dies of it leaves it behind. A directory made only to hold it goes again.
+  created <- missing_directories(artifact_dir)
+  dir.create(artifact_dir, recursive = TRUE, showWarnings = FALSE)
+  on.exit(remove_if_empty(created), add = TRUE)
+
+  # A child that fuzz_file() restarts after a hang or a death skips the
+  # inputs its predecessor already ran. The positions stay those of the whole
+  # list, so the in-flight file names the same input in every child.
+  skip <- resume_after()
+  positions <- seq_along(inputs)
+  if (skip > 0L) {
+    positions <- positions[positions > skip]
+    inputs <- inputs[positions]
+  }
+
+  for (i in seq_along(inputs)) {
+    path <- inputs[[i]]
     bytes <- read_input(path)
-    outcome <- with_torture(
-      gc_torture,
-      invoke_target(test_one_input, bytes, before_each, rng_state)
+    inflight <- hold_in_flight(bytes, artifact_dir, positions[[i]])
+    outcome <- tryCatch(
+      with_torture(
+        gc_torture,
+        invoke_target(test_one_input, bytes, before_each, rng_state)
+      ),
+      # Unwinding is not dying: an error in before_each, or an interrupt,
+      # leaves nothing behind to be read as a crash.
+      finally = unlink(inflight)
     )
     if (identical(outcome$kind, "error")) {
       sidecar <- new_sidecar(
@@ -470,6 +497,57 @@ run_once <- function(
     print(result)
   }
   invisible(result)
+}
+
+# -- the input in flight (#205, #208) -----------------------------------------
+#
+# Run-once writes each input to `inflight-<pid>-<n>` in the artifact
+# directory before running it, `n` its position among the inputs, and
+# removes it when the input returns. A process that dies of an input leaves
+# the file, holding exactly the bytes that killed it; fuzz_file() reads it
+# to name a hang or a death, and turns it into the artifact. Written under
+# another name and renamed, so a reader never sees half an input.
+inflight_pattern <- function(pid = "[0-9]+") {
+  sprintf("^inflight-%s-([0-9]+)$", pid)
+}
+
+hold_in_flight <- function(bytes, dir, position) {
+  path <- file.path(dir, sprintf("inflight-%d-%d", Sys.getpid(), position))
+  tmp <- paste0(path, ".tmp")
+  writeBin(bytes, tmp)
+  if (!file.rename(tmp, path)) {
+    unlink(tmp)
+  }
+  path
+}
+
+# ZUFUZZ_RESUME_AFTER, set by fuzz_file() when it restarts a child: the
+# number of inputs already run.
+resume_after <- function() {
+  value <- Sys.getenv("ZUFUZZ_RESUME_AFTER", unset = "")
+  n <- suppressWarnings(as.integer(value))
+  if (!nzchar(value) || is.na(n) || n < 0L) 0L else n
+}
+
+# The directories dir.create(recursive = TRUE) would make for `dir`, deepest
+# first.
+missing_directories <- function(dir) {
+  out <- character(0)
+  while (!dir.exists(dir) && !identical(dirname(dir), dir)) {
+    out <- c(out, dir)
+    dir <- dirname(dir)
+  }
+  out
+}
+
+remove_if_empty <- function(dirs) {
+  for (d in dirs) {
+    if (
+      dir.exists(d) && !length(list.files(d, all.files = TRUE, no.. = TRUE))
+    ) {
+      unlink(d, recursive = TRUE)
+    }
+  }
 }
 
 # The script R is running, when there is one. Recorded in a sidecar so a

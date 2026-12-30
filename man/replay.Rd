@@ -20,7 +20,8 @@ the artifact's sidecar; give it explicitly to check against something
 else.}
 
 \item{timeout}{Seconds before the child is killed. Every \code{timeout} in
-zufuzz is in seconds.}
+zufuzz is in seconds. Left out for a \verb{timeout-} artifact whose sidecar
+records the per-input timeout it was found with, that one is used.}
 }
 \value{
 A \code{zufuzz_replay}, a list with:
@@ -29,7 +30,8 @@ A \code{zufuzz_replay}, a list with:
 sidecar), \code{"sanitizer"} (a sanitizer report), \code{"signal"} (a death with
 no report), \code{"timeout"}, \code{"normal"} (the input ran to completion) or
 \code{"infrastructure"} (the harness did not run).
-\item \code{fingerprint}: this run's fingerprint, or \code{NULL}.
+\item \code{fingerprint}: this run's fingerprint, or \code{NULL}. A \code{"timeout"} has
+the fingerprint every timeout has, which a recorded timeout confirms.
 \item \code{confirmed}: whether it equals \code{expected}, the fingerprint asked for.
 \item \code{condition}, \code{traceback}: for \code{"error"}, from the child's sidecar.
 \item \code{native}: for \code{"sanitizer"} and \code{"signal"}, the parsed report.

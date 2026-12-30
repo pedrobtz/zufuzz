@@ -25,7 +25,10 @@ fuzz_file(
 \item{args}{Extra arguments passed through to the harness.}
 
 \item{...}{Engine flags, as named arguments. \code{timeout} is in seconds on
-every engine; under \code{"afl"} it becomes afl-fuzz's \code{-t} in milliseconds.}
+every engine; under \code{"afl"} it becomes afl-fuzz's \code{-t} in milliseconds.
+Under \code{"none"} it is the per-input timeout, 25 seconds unless given
+(\code{Inf} for none): an input still running after it is stopped and
+becomes a \verb{timeout-<sha1>} finding.}
 
 \item{engine}{Which engine to run under. \code{"none"} runs each input of
 \code{corpus} and \code{args} once. \code{"afl"} starts an \code{afl-fuzz} campaign and needs
@@ -78,4 +81,18 @@ exit status second.
 The way to start a campaign from a live session or from CI: the harness
 runs in its own process, so a finding that kills that process is a result
 rather than the end of yours.
+}
+\details{
+\strong{Hangs and deaths under \code{"none"}.}
+Run-once writes the input it is about to run to \verb{inflight-<pid>-<n>} in
+the artifact directory and removes it when the input returns.
+\code{fuzz_file()} watches that file. An input that runs past \code{timeout} is
+stopped by killing the child, and becomes \verb{timeout-<sha1>}. An input that
+ends the R process (a segfault, a fatal sanitizer report, a C stack
+overflow, \code{quit()}) becomes \verb{crash-<sha1>}, described from one re-run of
+it. Either artifact holds exactly the input's bytes, has a sidecar and is
+reported among \code{findings}, and the rest of the inputs then run in a fresh
+child. A timeout's fingerprint is the same for every timeout: nothing
+says where it hung. Reaching \code{time_limit} is not a finding, and what was
+in flight then is discarded.
 }
