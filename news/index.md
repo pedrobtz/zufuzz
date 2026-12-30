@@ -1,5 +1,23 @@
 # Changelog
 
+## zufuzz (development version)
+
+- [`fuzz_file()`](https://pedrobtz.github.io/zufuzz/reference/fuzz_file.md)
+  under run-once stops an input that runs past a per-input `timeout`, in
+  seconds and 25 by default, and records it as a `timeout-<sha1>`
+  finding holding that input, with a sidecar and a fingerprint shared by
+  every timeout; the rest of the inputs then run in a fresh child.
+  [`replay()`](https://pedrobtz.github.io/zufuzz/reference/replay.md)
+  confirms a recorded timeout, under the timeout it was found with
+  ([\#205](https://github.com/pedrobtz/zufuzz/issues/205)).
+- Run-once writes each input to `inflight-<pid>-<n>` in the artifact
+  directory while it runs, so an input that kills R (a segfault, a fatal
+  sanitizer report, a C stack overflow) is no longer lost.
+  [`fuzz_file()`](https://pedrobtz.github.io/zufuzz/reference/fuzz_file.md)
+  turns it into a `crash-<sha1>` finding described from one re-run, and
+  runs the inputs after it; a harness run directly leaves the file
+  ([\#208](https://github.com/pedrobtz/zufuzz/issues/208)).
+
 ## zufuzz 0.1.0
 
 First release.

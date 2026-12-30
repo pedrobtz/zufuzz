@@ -132,7 +132,11 @@ invisibly. Other engines do not return.</p>
 
 <ul><li><p><code>"none"</code> — run each listed input once and return. No engine needed, works
 everywhere, and never terminates the process. This is how <code><a href="replay.html">replay()</a></code> runs
-an artifact and how coverage over a corpus is reported.</p></li>
+an artifact and how coverage over a corpus is reported. Each input is
+written to <code>inflight-&lt;pid&gt;-&lt;n&gt;</code> in <code>artifact_dir</code> while it runs, so an
+input that kills the process (a native crash, say) is left on disk; run
+the harness through <code><a href="fuzz_file.html">fuzz_file()</a></code> to have it, and any input that hangs,
+made into an artifact and the rest of the inputs run.</p></li>
 <li><p><code>"afl"</code>, <code>"libfuzzer"</code> — a campaign. These require an engine that is not
 part of this package: an AFL++ supervisor, or the zufuzz.libfuzzer
 companion package, which runs libFuzzer in this process. A campaign never

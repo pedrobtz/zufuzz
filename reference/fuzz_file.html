@@ -83,7 +83,10 @@ rather than the end of yours.</p>
 
 <dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>
 <dd><p>Engine flags, as named arguments. <code>timeout</code> is in seconds on
-every engine; under <code>"afl"</code> it becomes afl-fuzz's <code>-t</code> in milliseconds.</p></dd>
+every engine; under <code>"afl"</code> it becomes afl-fuzz's <code>-t</code> in milliseconds.
+Under <code>"none"</code> it is the per-input timeout, 25 seconds unless given
+(<code>Inf</code> for none): an input still running after it is stopped and
+becomes a <code>timeout-&lt;sha1&gt;</code> finding.</p></dd>
 
 
 <dt id="arg-engine">engine<a class="anchor" aria-label="anchor" href="#arg-engine"></a></dt>
@@ -143,6 +146,21 @@ exit status second.</p></li>
 <li><p><code>artifact_dir</code>: where the artifacts are.</p></li>
 <li><p><code>stdout</code>, <code>stderr</code>: the child's output.</p></li>
 </ul></div>
+    <div class="section level2">
+    <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
+    <p><strong>Hangs and deaths under <code>"none"</code>.</strong>
+Run-once writes the input it is about to run to <code>inflight-&lt;pid&gt;-&lt;n&gt;</code> in
+the artifact directory and removes it when the input returns.
+<code>fuzz_file()</code> watches that file. An input that runs past <code>timeout</code> is
+stopped by killing the child, and becomes <code>timeout-&lt;sha1&gt;</code>. An input that
+ends the R process (a segfault, a fatal sanitizer report, a C stack
+overflow, <code><a href="https://rdrr.io/r/base/quit.html" class="external-link">quit()</a></code>) becomes <code>crash-&lt;sha1&gt;</code>, described from one re-run of
+it. Either artifact holds exactly the input's bytes, has a sidecar and is
+reported among <code>findings</code>, and the rest of the inputs then run in a fresh
+child. A timeout's fingerprint is the same for every timeout: nothing
+says where it hung. Reaching <code>time_limit</code> is not a finding, and what was
+in flight then is discarded.</p>
+    </div>
 
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>
     </nav></aside></div>

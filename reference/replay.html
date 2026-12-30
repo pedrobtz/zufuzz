@@ -77,7 +77,8 @@ else.</p></dd>
 
 <dt id="arg-timeout">timeout<a class="anchor" aria-label="anchor" href="#arg-timeout"></a></dt>
 <dd><p>Seconds before the child is killed. Every <code>timeout</code> in
-zufuzz is in seconds.</p></dd>
+zufuzz is in seconds. Left out for a <code>timeout-</code> artifact whose sidecar
+records the per-input timeout it was found with, that one is used.</p></dd>
 
 </dl></div>
     <div class="section level2">
@@ -86,7 +87,8 @@ zufuzz is in seconds.</p></dd>
 sidecar), <code>"sanitizer"</code> (a sanitizer report), <code>"signal"</code> (a death with
 no report), <code>"timeout"</code>, <code>"normal"</code> (the input ran to completion) or
 <code>"infrastructure"</code> (the harness did not run).</p></li>
-<li><p><code>fingerprint</code>: this run's fingerprint, or <code>NULL</code>.</p></li>
+<li><p><code>fingerprint</code>: this run's fingerprint, or <code>NULL</code>. A <code>"timeout"</code> has
+the fingerprint every timeout has, which a recorded timeout confirms.</p></li>
 <li><p><code>confirmed</code>: whether it equals <code>expected</code>, the fingerprint asked for.</p></li>
 <li><p><code>condition</code>, <code>traceback</code>: for <code>"error"</code>, from the child's sidecar.</p></li>
 <li><p><code>native</code>: for <code>"sanitizer"</code> and <code>"signal"</code>, the parsed report.</p></li>

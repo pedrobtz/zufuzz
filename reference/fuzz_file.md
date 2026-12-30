@@ -39,6 +39,9 @@ fuzz_file(
 
   Engine flags, as named arguments. `timeout` is in seconds on every
   engine; under `"afl"` it becomes afl-fuzz's `-t` in milliseconds.
+  Under `"none"` it is the per-input timeout, 25 seconds unless given
+  (`Inf` for none): an input still running after it is stopped and
+  becomes a `timeout-<sha1>` finding.
 
 - engine:
 
@@ -108,3 +111,18 @@ A `zufuzz_result`, a list with:
 - `artifact_dir`: where the artifacts are.
 
 - `stdout`, `stderr`: the child's output.
+
+## Details
+
+**Hangs and deaths under `"none"`.** Run-once writes the input it is
+about to run to `inflight-<pid>-<n>` in the artifact directory and
+removes it when the input returns. `fuzz_file()` watches that file. An
+input that runs past `timeout` is stopped by killing the child, and
+becomes `timeout-<sha1>`. An input that ends the R process (a segfault,
+a fatal sanitizer report, a C stack overflow,
+[`quit()`](https://rdrr.io/r/base/quit.html)) becomes `crash-<sha1>`,
+described from one re-run of it. Either artifact holds exactly the
+input's bytes, has a sidecar and is reported among `findings`, and the
+rest of the inputs then run in a fresh child. A timeout's fingerprint is
+the same for every timeout: nothing says where it hung. Reaching
+`time_limit` is not a finding, and what was in flight then is discarded.

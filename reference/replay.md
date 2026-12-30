@@ -36,7 +36,8 @@ replay(harness, input, instrument = FALSE, expect = NULL, timeout = 60)
 - timeout:
 
   Seconds before the child is killed. Every `timeout` in zufuzz is in
-  seconds.
+  seconds. Left out for a `timeout-` artifact whose sidecar records the
+  per-input timeout it was found with, that one is used.
 
 ## Value
 
@@ -47,7 +48,8 @@ A `zufuzz_replay`, a list with:
   no report), `"timeout"`, `"normal"` (the input ran to completion) or
   `"infrastructure"` (the harness did not run).
 
-- `fingerprint`: this run's fingerprint, or `NULL`.
+- `fingerprint`: this run's fingerprint, or `NULL`. A `"timeout"` has
+  the fingerprint every timeout has, which a recorded timeout confirms.
 
 - `confirmed`: whether it equals `expected`, the fingerprint asked for.
 

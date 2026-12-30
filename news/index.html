@@ -39,6 +39,12 @@
     </div>
 
     <div class="section level2">
+<h2 class="pkg-version" data-toc-text="development version" id="zufuzz-development-version">zufuzz (development version)<a class="anchor" aria-label="anchor" href="#zufuzz-development-version"></a></h2>
+<ul><li>
+<code><a href="../reference/fuzz_file.html">fuzz_file()</a></code> under run-once stops an input that runs past a per-input <code>timeout</code>, in seconds and 25 by default, and records it as a <code>timeout-&lt;sha1&gt;</code> finding holding that input, with a sidecar and a fingerprint shared by every timeout; the rest of the inputs then run in a fresh child. <code><a href="../reference/replay.html">replay()</a></code> confirms a recorded timeout, under the timeout it was found with (<a href="https://github.com/pedrobtz/zufuzz/issues/205" class="external-link">#205</a>).</li>
+<li>Run-once writes each input to <code>inflight-&lt;pid&gt;-&lt;n&gt;</code> in the artifact directory while it runs, so an input that kills R (a segfault, a fatal sanitizer report, a C stack overflow) is no longer lost. <code><a href="../reference/fuzz_file.html">fuzz_file()</a></code> turns it into a <code>crash-&lt;sha1&gt;</code> finding described from one re-run, and runs the inputs after it; a harness run directly leaves the file (<a href="https://github.com/pedrobtz/zufuzz/issues/208" class="external-link">#208</a>).</li>
+</ul></div>
+    <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.1.0" id="zufuzz-010">zufuzz 0.1.0<a class="anchor" aria-label="anchor" href="#zufuzz-010"></a></h2>
 <p>First release.</p>
 <ul><li>
@@ -162,7 +168,8 @@
 <li><p>Coverage counter region with its three sink modes (roadmap Stage 1), and the <code>R_RegisterCCallable()</code> interface the companion engine package uses to reach it. Still internal: no user-facing functions yet.</p></li>
 <li><p>Package foundation (roadmap Stage 0). No user-facing functions yet; the native layer registers its routines, reports whether this build can attach to an AFL supervisor, and is guarded by a symbol scan asserting that it cannot end the R process, signal it, write to its standard streams, or reference a fuzzing-engine or sanitizer symbol.</p></li>
 </ul></div>
-  </main></div>
+  </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>
+    </nav></aside></div>
 
 
     <footer><div class="pkgdown-footer-left">
