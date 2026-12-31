@@ -17,8 +17,12 @@
 # five minutes per R harness on the weekly run in zufuzz's Saturday slot and
 # on dispatch: `gh workflow run fuzz.yaml --ref <branch>`.
 on:
+  # On a pull request, only `full-ci` runs this, once; the next push does
+  # not (ci.md, Lean PRs). A push still starts the workflow, with every job
+  # skipped and no runner taken, so that it cancels a full run of the commit
+  # it replaces.
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [synchronize, labeled]
   schedule:
     - cron: "23 14 * * 6"
   workflow_dispatch:
@@ -34,6 +38,10 @@ permissions:
 
 jobs:
   provider:
+    if: >-
+      github.event_name != 'pull_request'
+      || (github.event.action != 'synchronize'
+        && contains(github.event.pull_request.labels.*.name, 'full-ci'))
     uses: pedrobtz/r-actions/.github/workflows/fuzz.yml@v1
     with:
       harness: tools/fdp/harness.cpp
@@ -57,10 +65,8 @@ jobs:
     # Labels are decided here, without a runner (ci.md, Labels).
     if: >-
       github.event_name != 'pull_request'
-      || contains(github.event.pull_request.labels.*.name, 'full-ci')
-      || !(contains(github.event.pull_request.labels.*.name, 'ci:docs')
-        || contains(github.event.pull_request.labels.*.name, 'ci:minimal')
-        || contains(github.event.pull_request.labels.*.name, 'skip-ci:fuzz'))
+      || (github.event.action != 'synchronize'
+        && contains(github.event.pull_request.labels.*.name, 'full-ci'))
     uses: pedrobtz/r-actions/.github/workflows/changes.yml@v1
     with:
       name: fuzz
